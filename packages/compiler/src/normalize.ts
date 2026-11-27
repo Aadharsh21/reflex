@@ -1,0 +1,229 @@
+import type { EffectClass } from '@reflex/core/effects';
+import { classifyShell } from '@reflex/core/effects';
+import { sha256 } from '@reflex/core/hash';
+import type { Action, ActionKind, EditHunk, ResultSummary } from '@reflex/core/ir';
+import { isTruncated, type JournalLine, textOf } from '@reflex/core/journal';
+import { relativize } from '@reflex/core/paths';
+
+/**
+ * Turns captured tool calls into IR actions: repo-relative POSIX paths, parsed shell commands
+ * with effect classes, edits as structured hunks, everything else as generic actions.
+ */
+
+const READ_VERBS =
+  /(?:^|_)(?:get|list|search|read|fetch|query|find|lookup|describe|show|view|status|count)(?:_|$)/i;
+const WRITE_VERBS =
+  /(?:^|_)(?:create|update|delete|remove|send|post|put|patch|write|set|add|merge|close|comment|publish|deploy|upload|move|rename|assign|invite|archive)(?:_|$)/i;
+
+/** Effect of an MCP tool, guessed from its name (`mcp__server__tool`). */
+export function mcpEffect(tool: string): EffectClass {
+  const name = tool.split('__').pop() ?? tool;
+  if (WRITE_VERBS.test(name)) return 'external';
+  if (READ_VERBS.test(name)) return 'read';
+  return 'unknown';
+}
+
+function obj(v: unknown): Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : {};
+}
+
+function str(v: unknown): string | undefined {
+  return typeof v === 'string' ? v : undefined;
+}
+
+function resultOf(tool: string, response: unknown, failed: boolean, error: unknown): ResultSummary {
+  const r = obj(response);
+  let output: string;
+  let truncated = false;
+  let digest: string | undefined;
+  const take = (v: unknown): string => {
+    if (isTruncated(v)) {
+      truncated = true;
+      digest = v.sha256;
+    }
+    return textOf(v);
+  };
+  if (tool === 'Bash') {
+    const out = take(r.stdout);
+    const errText = take(r.stderr);
+    output = errText ? (out ? `${out}\n${errText}` : errText) : out;
+    if (output === '' && typeof response === 'string') output = response;
+  } else if (tool === 'Read' && r.file) {
+    output = take(obj(r.file).content);
+  } else if (Array.isArray(r.filenames)) {
+    output = r.filenames.map((f) => textOf(f)).join('\n');
+  } else if (typeof r.content === 'string' || isTruncated(r.content)) {
+    output = take(r.content);
+  } else {
+    output = response === null || response === undefined ? '' : take(response);
+  }
+  const exitCode =
+    typeof r.exit_code === 'number'
+      ? r.exit_code
+      : typeof r.exitCode === 'number'
+        ? r.exitCode
+        : undefined;
+  const summary: ResultSummary = {
+    status: failed ? 'error' : 'ok',
+    output,
+    truncated,
+    changedFiles: [],
+  };
+  if (exitCode !== undefined) summary.exitCode = exitCode;
+  else if (tool === 'Bash') summary.exitCode = failed ? 1 : 0;
+  if (failed) summary.error = textOf(error) || 'failed';
+  if (digest) summary.digest = digest;
+  return summary;
+}
+
+function hunks(input: Record<string, unknown>): EditHunk[] {
+  if (Array.isArray(input.edits)) {
+    return input.edits.map((e) => {
+      const o = obj(e);
+      return {
+        old: textOf(o.old_string),
+        new: textOf(o.new_string),
+        replaceAll: o.replace_all === true,
+      };
+    });
+  }
+  return [
+    {
+      old: textOf(input.old_string),
+      new: textOf(input.new_string),
+      replaceAll: input.replace_all === true,
+    },
+  ];
+}
+
+/** Strip the repo root from paths in output text so they match repo-relative arguments. */
+function rootRelativeOutput(r: ResultSummary, root: string): ResultSummary {
+  const posix = root.replace(/\\/g, '/').replace(/\/+$/, '');
+  if (posix === '' || posix === '/') return r;
+  let out = r.output.split(`${posix}/`).join('');
+  const win = root.replace(/\//g, '\\').replace(/\\+$/, '');
+  if (win !== posix) out = out.split(`${win}\\`).join('');
+  return { ...r, output: out };
+}
+
+/** Normalize one tool-call journal line. Returns null for lines that are not tool calls. */
+export function normalizeToolCall(line: JournalLine, root: string, seq: number): Action | null {
+  if (line.event !== 'post-tool-use' && line.event !== 'post-tool-use-failure') return null;
+  const d = line.data;
+  const tool = str(d.tool) ?? 'unknown';
+  const failed = line.event === 'post-tool-use-failure';
+  const input = obj(d.input);
+  const rel = (p: unknown) => (typeof p === 'string' ? relativize(p, root) : undefined);
+  const base = {
+    id: `${line.session}:${line.ts}:${seq}`,
+    seq,
+    tool,
+    failed,
+    pruned: null,
+    ts: line.ts,
+    result: rootRelativeOutput(resultOf(tool, d.response, failed, d.error), root),
+  } as const;
+  const extra: { toolUseId?: string; durationMs?: number } = {};
+  if (typeof d.toolUseId === 'string') extra.toolUseId = d.toolUseId;
+  if (typeof d.durationMs === 'number') extra.durationMs = d.durationMs;
+
+  if (d.ignored === true) {
+    return { ...base, ...extra, kind: 'other', args: {}, effect: 'unknown', pruned: 'ignored' };
+  }
+
+  let kind: ActionKind = 'other';
+  let effect: EffectClass = 'unknown';
+  let args: Record<string, unknown> = {};
+  const result = { ...base.result };
+
+  switch (tool) {
+    case 'Bash': {
+      const command = textOf(input.command);
+      const shell = classifyShell(command);
+      kind = 'shell';
+      effect = shell.effect;
+      args = {
+        command,
+        commands: shell.commands.map((c) => ({ argv: c.argv, effect: c.effect })),
+        parsed: shell.parsed,
+      };
+      if (typeof input.description === 'string') args.description = input.description;
+      if (input.run_in_background === true) args.background = true;
+      break;
+    }
+    case 'Read':
+      kind = 'read';
+      effect = 'read';
+      args = { path: rel(input.file_path) };
+      if (typeof input.offset === 'number') args.offset = input.offset;
+      if (typeof input.limit === 'number') args.limit = input.limit;
+      break;
+    case 'Write': {
+      kind = 'write';
+      const path = rel(input.file_path) ?? '';
+      effect = path.startsWith('/') || /^[A-Za-z]:\//.test(path) ? 'unknown' : 'local-write';
+      args = { path, content: input.content ?? '' };
+      result.changedFiles = [path];
+      break;
+    }
+    case 'Edit':
+    case 'MultiEdit': {
+      kind = 'edit';
+      const path = rel(input.file_path) ?? '';
+      effect = path.startsWith('/') || /^[A-Za-z]:\//.test(path) ? 'unknown' : 'local-write';
+      args = { path, hunks: hunks(input) };
+      const original = obj(d.response).originalFile;
+      if (isTruncated(original)) args.baseHash = original.sha256;
+      else if (typeof original === 'string') args.baseHash = sha256(original);
+      result.changedFiles = [path];
+      break;
+    }
+    case 'NotebookEdit': {
+      kind = 'edit';
+      const path = rel(input.notebook_path) ?? '';
+      effect = 'local-write';
+      args = {
+        path,
+        cell: input.cell_id ?? null,
+        mode: input.edit_mode ?? 'replace',
+        source: input.new_source ?? '',
+      };
+      result.changedFiles = [path];
+      break;
+    }
+    case 'Grep':
+    case 'Glob': {
+      kind = 'search';
+      effect = 'read';
+      args = { ...input };
+      if (typeof input.path === 'string') args.path = rel(input.path);
+      break;
+    }
+    case 'WebFetch':
+    case 'WebSearch':
+      kind = 'web';
+      effect = 'read';
+      args = { ...input };
+      break;
+    case 'TodoWrite':
+    case 'ExitPlanMode':
+    case 'EnterPlanMode':
+      kind = 'other';
+      effect = 'pure';
+      args = {};
+      break;
+    default:
+      if (tool.startsWith('mcp__')) {
+        kind = 'mcp';
+        effect = mcpEffect(tool);
+        args = { ...input };
+      } else {
+        kind = 'other';
+        effect = 'unknown';
+        args = { ...input };
+      }
+  }
+  return { ...base, ...extra, kind, effect, args, result };
+}

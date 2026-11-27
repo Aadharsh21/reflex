@@ -1,0 +1,661 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { classifyShell, type EffectClass, needsConfirmation } from '@reflex/core/effects';
+import { compileGlob } from '@reflex/core/glob';
+import { newId } from '@reflex/core/hash';
+import { z } from 'zod';
+import type {
+  DefinedReflex,
+  EditSpec,
+  GitHelpers,
+  Holes,
+  HttpRequest,
+  HttpResponse,
+  ReflexFs,
+  ReflexHttp,
+  RunContext,
+  RunMode,
+  Sh,
+  ShellCommand,
+  ShellOptions,
+  StepFn,
+} from './define.ts';
+import {
+  AbortError,
+  AssertionFailedError,
+  ConfirmationRequiredError,
+  EditMismatchError,
+  HoleUnavailableError,
+  MissingRecordingError,
+  ShellError,
+  UndeclaredEffectError,
+} from './errors.ts';
+import { buildCommand, execBash, type ShResult } from './shell.ts';
+
+/** Recorded results that make verification deterministic and offline. */
+export interface Cassette {
+  version: 1;
+  now?: number;
+  sh: { command: string; result: ShResult }[];
+  http: {
+    method: string;
+    url: string;
+    status: number;
+    headers: Record<string, string>;
+    text: string;
+  }[];
+  holes: { name: string; answer: unknown }[];
+}
+
+export function emptyCassette(): Cassette {
+  return { version: 1, sh: [], http: [], holes: [] };
+}
+
+export type RunStatus = 'ok' | 'failed' | 'aborted' | 'held';
+
+export type RunEvent =
+  | {
+      t: 'start';
+      runId: string;
+      script: string;
+      mode: RunMode;
+      params: unknown;
+      cwd: string;
+      sourceHash?: string;
+      at: number;
+    }
+  | { t: 'step-start'; index: number; name: string; external: boolean }
+  | {
+      t: 'step';
+      index: number;
+      name: string;
+      status: 'ok' | 'error';
+      durationMs: number;
+      replayed?: boolean;
+      output?: unknown;
+      error?: string;
+    }
+  | {
+      t: 'op';
+      kind: 'sh' | 'fs' | 'http' | 'hole';
+      effect: EffectClass;
+      detail: string;
+      outcome: 'ran' | 'stubbed' | 'replayed';
+      durationMs: number;
+      exitCode?: number;
+      quiet?: boolean;
+      step?: number;
+    }
+  | { t: 'log'; message: string }
+  | { t: 'end'; status: RunStatus; error?: string; errorName?: string; durationMs: number };
+
+export type OpEvent = Extract<RunEvent, { t: 'op' }>;
+export type StepEvent = Extract<RunEvent, { t: 'step' }>;
+
+export type HoleHandler = (kind: keyof Holes, name: string, args: unknown[]) => Promise<unknown>;
+
+export interface RunOptions {
+  cwd: string;
+  mode?: RunMode;
+  /** Raw parameters; validated with the script's zod schema. */
+  params?: unknown;
+  runId?: string;
+  sourceHash?: string;
+  /** Append every event to this JSONL file (the run journal used by `rfx resume`). */
+  journalFile?: string;
+  /** Ask the user before an external effect. Without it, external effects hold the run. */
+  confirm?: (preview: string, effect: EffectClass) => Promise<boolean>;
+  /** The user allowed this script to run external effects unattended. */
+  allowExternal?: boolean;
+  /** Recordings to replay in verify mode. */
+  cassette?: Cassette;
+  /** Events of an earlier run; its completed steps are skipped and their outputs reused. */
+  resumeFrom?: RunEvent[];
+  holes?: HoleHandler;
+  env?: Record<string, string | undefined>;
+  onEvent?: (e: RunEvent) => void;
+}
+
+export interface RunResult {
+  runId: string;
+  status: RunStatus;
+  error?: string;
+  errorName?: string;
+  durationMs: number;
+  steps: StepEvent[];
+  ops: OpEvent[];
+  returned?: unknown;
+  /** Filled in record mode. */
+  cassette?: Cassette;
+}
+
+const DEFAULT_EFFECTS: EffectClass[] = ['read', 'local-write'];
+
+function jsonSafe(v: unknown): unknown {
+  try {
+    return v === undefined ? null : JSON.parse(JSON.stringify(v));
+  } catch {
+    return { __unserializable: true };
+  }
+}
+
+function errText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
+
+/** Read a run journal back into events (skipping torn lines from a killed process). */
+export function parseRunJournal(text: string): RunEvent[] {
+  const out: RunEvent[] = [];
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      out.push(JSON.parse(line) as RunEvent);
+    } catch {
+      // a line cut short by a crash
+    }
+  }
+  return out;
+}
+
+/** Execute a script definition under the chosen mode and policy. */
+export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<RunResult> {
+  const mode: RunMode = opts.mode ?? 'live';
+  const runId = opts.runId ?? newId('run_');
+  const cwd = resolve(opts.cwd);
+  const declared = new Set<EffectClass>(def.effects ?? DEFAULT_EFFECTS);
+  const started = performance.now();
+  const steps: StepEvent[] = [];
+  const ops: OpEvent[] = [];
+  const recorded: Cassette | undefined = mode === 'record' ? emptyCassette() : undefined;
+  const cassette = opts.cassette;
+  const used = { sh: new Set<number>(), http: new Set<number>(), holes: new Set<number>() };
+  const stepScope = new AsyncLocalStorage<{ index: number; approved: boolean }>();
+  const fixedNow = mode === 'verify' && cassette?.now !== undefined ? cassette.now : undefined;
+  if (recorded) recorded.now = Date.now();
+
+  if (opts.journalFile) mkdirSync(dirname(opts.journalFile), { recursive: true });
+  const emit = (e: RunEvent) => {
+    if (e.t === 'op') ops.push(e);
+    if (e.t === 'step') steps.push(e);
+    if (opts.journalFile) appendFileSync(opts.journalFile, `${JSON.stringify(e)}\n`);
+    opts.onEvent?.(e);
+  };
+
+  const done = new Map<string, unknown>();
+  for (const e of opts.resumeFrom ?? []) {
+    if (
+      e.t === 'step' &&
+      e.status === 'ok' &&
+      !(e.output as { __unserializable?: boolean } | null)?.__unserializable
+    ) {
+      done.set(`${e.index}:${e.name}`, e.output);
+    }
+  }
+
+  const allows = (effect: EffectClass): boolean => {
+    if (effect === 'pure') return true;
+    if (declared.has(effect)) return true;
+    if (effect === 'read') return declared.has('local-write');
+    if (effect === 'unknown') return declared.has('external');
+    return false;
+  };
+
+  const confirmExternal = async (preview: string, effect: EffectClass) => {
+    if (opts.allowExternal) return;
+    if (!opts.confirm) throw new ConfirmationRequiredError(preview, false);
+    if (!(await opts.confirm(preview, effect))) throw new ConfirmationRequiredError(preview, true);
+  };
+
+  /** Decide what to do with an effect: run it, stub it, or replay a recording. */
+  const gate = async (
+    effect: EffectClass,
+    detail: string,
+    kind: OpEvent['kind'],
+  ): Promise<'ran' | 'stubbed' | 'replayed'> => {
+    if (!allows(effect)) throw new UndeclaredEffectError(effect, detail);
+    if (mode === 'dry-run') return effect === 'pure' || effect === 'read' ? 'ran' : 'stubbed';
+    if (mode === 'verify') {
+      if (kind === 'http' || kind === 'hole') return 'replayed';
+      return needsConfirmation(effect) ? 'replayed' : 'ran';
+    }
+    if (needsConfirmation(effect) && !stepScope.getStore()?.approved)
+      await confirmExternal(detail, effect);
+    return 'ran';
+  };
+
+  const op = (e: Omit<OpEvent, 't' | 'step'>) => {
+    const s = stepScope.getStore();
+    const ev: OpEvent = { t: 'op', ...e };
+    if (s) ev.step = s.index;
+    emit(ev);
+  };
+
+  // ---- sh -------------------------------------------------------------------------------
+  const makeSh = (base: ShellOptions, override?: EffectClass): Sh => {
+    const create = (command: string): ShellCommand => {
+      let nothrow = false;
+      let quiet = false;
+      let promise: Promise<ShResult> | null = null;
+      const exec = async (): Promise<ShResult> => {
+        const effect = override ?? classifyShell(command).effect;
+        const t0 = performance.now();
+        const outcome = await gate(effect, command, 'sh');
+        let result: ShResult;
+        if (outcome === 'stubbed') {
+          result = { command, stdout: '', stderr: '', exitCode: 0, stubbed: true };
+        } else if (outcome === 'replayed') {
+          const i =
+            cassette?.sh.findIndex((r, k) => !used.sh.has(k) && r.command === command) ?? -1;
+          if (i >= 0) {
+            used.sh.add(i);
+            result = { ...cassette!.sh[i]!.result, command, stubbed: true };
+          } else {
+            result = { command, stdout: '', stderr: '', exitCode: 0, stubbed: true };
+          }
+        } else {
+          const execOpts: Parameters<typeof execBash>[1] = {
+            cwd: base.cwd ? resolve(cwd, base.cwd) : cwd,
+          };
+          const env = { ...opts.env, ...base.env };
+          if (Object.keys(env).length) execOpts.env = env;
+          if (base.timeoutMs) execOpts.timeoutMs = base.timeoutMs;
+          if (base.input !== undefined) execOpts.input = base.input;
+          result = await execBash(command, execOpts);
+          recorded?.sh.push({ command, result });
+        }
+        op({
+          kind: 'sh',
+          effect,
+          detail: command,
+          outcome,
+          durationMs: performance.now() - t0,
+          exitCode: result.exitCode,
+          quiet,
+        });
+        if (result.exitCode !== 0 && !nothrow) throw new ShellError(result);
+        return result;
+      };
+      const cmd: ShellCommand = {
+        nothrow() {
+          nothrow = true;
+          return cmd;
+        },
+        quiet() {
+          quiet = true;
+          return cmd;
+        },
+        // biome-ignore lint/suspicious/noThenProperty: a lazy thenable is the point: commands run when awaited
+        then(onFulfilled, onRejected) {
+          promise ??= exec();
+          return promise.then(onFulfilled, onRejected);
+        },
+      };
+      return cmd;
+    };
+    const sh = ((strings: TemplateStringsArray, ...values: unknown[]) =>
+      create(buildCommand(strings, values))) as Sh;
+    sh.raw = (command: string) => create(command);
+    sh.as = (effect: EffectClass) => makeSh(base, effect);
+    sh.with = (more: ShellOptions) =>
+      makeSh({ ...base, ...more, env: { ...base.env, ...more.env } }, override);
+    return sh;
+  };
+  const sh = makeSh({});
+
+  // ---- fs -------------------------------------------------------------------------------
+  const abs = (p: string) => (isAbsolute(p) ? p : resolve(cwd, p));
+  const inside = (p: string) => {
+    const a = abs(p);
+    return a === cwd || a.startsWith(cwd.endsWith(sep) ? cwd : cwd + sep);
+  };
+  const writeEffect = (p: string): EffectClass => (inside(p) ? 'local-write' : 'unknown');
+  const fsOp = async <T>(
+    effect: EffectClass,
+    detail: string,
+    fn: () => Promise<T>,
+    stub: T,
+  ): Promise<T> => {
+    const t0 = performance.now();
+    let outcome = await gate(effect, detail, 'fs');
+    if (outcome === 'replayed') outcome = 'stubbed'; // writes outside the workspace never run in verify
+    const r = outcome === 'ran' ? await fn() : stub;
+    op({ kind: 'fs', effect, detail, outcome, durationMs: performance.now() - t0 });
+    return r;
+  };
+  const applyEdits = (path: string, text: string, edits: EditSpec[]): string => {
+    let out = text;
+    for (const e of edits) {
+      const count = e.old === '' ? 0 : out.split(e.old).length - 1;
+      if (count === 0 || (count > 1 && !e.replaceAll)) throw new EditMismatchError(path, e.old);
+      out = e.replaceAll ? out.split(e.old).join(e.new) : out.replace(e.old, () => e.new);
+    }
+    return out;
+  };
+  const walk = async (dir: string, out: string[]) => {
+    for (const ent of await readdir(dir, { withFileTypes: true })) {
+      if (ent.name === '.git' || ent.name === 'node_modules') continue;
+      const p = resolve(dir, ent.name);
+      if (ent.isDirectory()) await walk(p, out);
+      else out.push(relative(cwd, p).split(sep).join('/'));
+    }
+  };
+  const fs: ReflexFs = {
+    read: (p) => fsOp('read', `read ${p}`, () => readFile(abs(p), 'utf8'), ''),
+    readJson: async <T>(p: string) => JSON.parse(await fs.read(p)) as T,
+    exists: (p) =>
+      fsOp(
+        'read',
+        `exists ${p}`,
+        () =>
+          readFile(abs(p)).then(
+            () => true,
+            (e: NodeJS.ErrnoException) => e.code === 'EISDIR',
+          ),
+        false,
+      ),
+    glob: (pattern) =>
+      fsOp(
+        'read',
+        `glob ${pattern}`,
+        async () => {
+          const re = compileGlob(pattern.includes('/') ? pattern : `/${pattern}`).regex;
+          const files: string[] = [];
+          await walk(cwd, files);
+          return files.filter((f) => re.test(f)).sort();
+        },
+        [],
+      ),
+    write: (p, content) =>
+      fsOp(
+        writeEffect(p),
+        `write ${p}`,
+        async () => {
+          await mkdir(dirname(abs(p)), { recursive: true });
+          await writeFile(abs(p), content);
+        },
+        undefined,
+      ),
+    writeJson: (p, value) => fs.write(p, `${JSON.stringify(value, null, 2)}\n`),
+    append: (p, content) =>
+      fsOp(
+        writeEffect(p),
+        `append ${p}`,
+        async () => {
+          await mkdir(dirname(abs(p)), { recursive: true });
+          await writeFile(abs(p), content, { flag: 'a' });
+        },
+        undefined,
+      ),
+    prepend: (p, content) =>
+      fsOp(
+        writeEffect(p),
+        `prepend ${p}`,
+        async () => {
+          const old = await readFile(abs(p), 'utf8').catch(() => '');
+          await writeFile(abs(p), content + old);
+        },
+        undefined,
+      ),
+    edit: async (p, ...edits) => {
+      // Check the targets even in dry runs, so drift shows up before anything is changed.
+      const current = await readFile(abs(p), 'utf8');
+      const next = applyEdits(p, current, edits);
+      return fsOp(
+        writeEffect(p),
+        `edit ${p} (${edits.length} change${edits.length === 1 ? '' : 's'})`,
+        () => writeFile(abs(p), next),
+        undefined,
+      );
+    },
+    remove: (p) =>
+      fsOp(
+        writeEffect(p),
+        `remove ${p}`,
+        () => rm(abs(p), { recursive: true, force: true }),
+        undefined,
+      ),
+    mkdir: (p) =>
+      fsOp(
+        writeEffect(p),
+        `mkdir ${p}`,
+        () => mkdir(abs(p), { recursive: true }).then(() => undefined),
+        undefined,
+      ),
+  };
+
+  // ---- http -----------------------------------------------------------------------------
+  const response = (
+    status: number,
+    headers: Record<string, string>,
+    text: string,
+  ): HttpResponse => ({
+    status,
+    headers,
+    text,
+    json: <T>() => JSON.parse(text) as T,
+  });
+  const request = async (url: string, init: HttpRequest = {}): Promise<HttpResponse> => {
+    const method = (init.method ?? 'GET').toUpperCase();
+    const effect: EffectClass =
+      method === 'GET' || method === 'HEAD' || method === 'OPTIONS' ? 'read' : 'external';
+    const detail = `${method} ${url}`;
+    const t0 = performance.now();
+    const outcome = await gate(effect, detail, 'http');
+    let res: HttpResponse;
+    if (outcome === 'stubbed') {
+      res = response(0, {}, '');
+    } else if (outcome === 'replayed') {
+      const i =
+        cassette?.http.findIndex(
+          (r, k) => !used.http.has(k) && r.method === method && r.url === url,
+        ) ?? -1;
+      if (i >= 0) {
+        used.http.add(i);
+        const r = cassette!.http[i]!;
+        res = response(r.status, r.headers, r.text);
+      } else if (effect === 'read') {
+        throw new MissingRecordingError(`No recording for ${detail}; verification runs offline.`);
+      } else {
+        res = response(0, {}, '');
+      }
+    } else {
+      const headers: Record<string, string> = { ...init.headers };
+      let body: string | undefined;
+      if (init.body !== undefined) {
+        body = typeof init.body === 'string' ? init.body : JSON.stringify(init.body);
+        if (typeof init.body !== 'string') headers['content-type'] ??= 'application/json';
+      }
+      const r = await fetch(url, { method, headers, ...(body === undefined ? {} : { body }) });
+      const text = await r.text();
+      const h: Record<string, string> = {};
+      r.headers.forEach((v, k) => {
+        h[k] = v;
+      });
+      res = response(r.status, h, text);
+      recorded?.http.push({ method, url, status: r.status, headers: h, text });
+    }
+    op({ kind: 'http', effect, detail, outcome, durationMs: performance.now() - t0 });
+    return res;
+  };
+  const http: ReflexHttp = {
+    request,
+    get: (url, headers) => request(url, headers ? { headers } : {}),
+    post: (url, body, headers) =>
+      request(url, { method: 'POST', body, ...(headers ? { headers } : {}) } as HttpRequest),
+  };
+
+  // ---- holes ----------------------------------------------------------------------------
+  const callHole = async (kind: keyof Holes, name: string, args: unknown[]): Promise<unknown> => {
+    const t0 = performance.now();
+    let answer: unknown;
+    let outcome: OpEvent['outcome'] = 'ran';
+    if (mode === 'verify') {
+      const i = cassette?.holes.findIndex((h, k) => !used.holes.has(k) && h.name === name) ?? -1;
+      if (i < 0) throw new MissingRecordingError(`No recorded answer for hole "${name}".`);
+      used.holes.add(i);
+      answer = cassette!.holes[i]!.answer;
+      outcome = 'replayed';
+    } else if (opts.holes) {
+      answer = await opts.holes(kind, name, args);
+    } else {
+      throw new HoleUnavailableError(
+        `AI hole "${name}" needs the hole backend, which is not configured.`,
+      );
+    }
+    recorded?.holes.push({ name, answer: jsonSafe(answer) });
+    op({
+      kind: 'hole',
+      effect: 'pure',
+      detail: `${kind} ${name}`,
+      outcome,
+      durationMs: performance.now() - t0,
+    });
+    return answer;
+  };
+  const hole: Holes = {
+    write: (name, o) => callHole('write', name, [o]) as Promise<string>,
+    choose: (name, options, o) => callHole('choose', name, [options, o]) as Promise<never>,
+    judge: (name, o) =>
+      callHole('judge', name, [o]) as Promise<{ answer: boolean; reason: string }>,
+    extract: async (name, schema, o) => schema.parse(await callHole('extract', name, [o])),
+    fix: (name, o) => callHole('fix', name, [o]) as Promise<string>,
+  };
+
+  // ---- steps ----------------------------------------------------------------------------
+  let stepCounter = 0;
+  const runStep = async <T>(
+    name: string,
+    fn: () => T | PromiseLike<T>,
+    external: boolean,
+  ): Promise<T> => {
+    const index = stepCounter++;
+    const key = `${index}:${name}`;
+    if (done.has(key)) {
+      const output = done.get(key);
+      emit({ t: 'step', index, name, status: 'ok', durationMs: 0, replayed: true, output });
+      return output as T;
+    }
+    const parent = stepScope.getStore();
+    let approved = parent?.approved ?? false;
+    if (external) {
+      if (!allows('external')) throw new UndeclaredEffectError('external', `step "${name}"`);
+      if ((mode === 'live' || mode === 'record') && !approved) {
+        await confirmExternal(name, 'external');
+        approved = true;
+      }
+    }
+    emit({ t: 'step-start', index, name, external });
+    const t0 = performance.now();
+    try {
+      const out = await stepScope.run({ index, approved }, async () => fn());
+      emit({
+        t: 'step',
+        index,
+        name,
+        status: 'ok',
+        durationMs: performance.now() - t0,
+        output: jsonSafe(out),
+      });
+      return out;
+    } catch (err) {
+      emit({
+        t: 'step',
+        index,
+        name,
+        status: 'error',
+        durationMs: performance.now() - t0,
+        error: errText(err),
+      });
+      throw err;
+    }
+  };
+  const step = (<T>(name: string, fn: () => T | PromiseLike<T>) =>
+    runStep(name, fn, false)) as StepFn;
+  step.external = (name, fn) => runStep(name, fn, true);
+
+  // ---- helpers --------------------------------------------------------------------------
+  const readSh = sh.as('read');
+  const git: GitHelpers = {
+    root: async () => (await readSh`git rev-parse --show-toplevel`.quiet()).stdout.trim(),
+    head: async () => (await readSh`git rev-parse HEAD`.quiet()).stdout.trim(),
+    branch: async () => (await readSh`git rev-parse --abbrev-ref HEAD`.quiet()).stdout.trim(),
+    isClean: async () => (await readSh`git status --porcelain`.quiet()).stdout.trim() === '',
+    lastTag: async () => {
+      const r = await readSh`git describe --tags --abbrev=0`.nothrow().quiet();
+      return r.exitCode === 0 ? r.stdout.trim() : null;
+    },
+  };
+  const now = () => new Date(fixedNow ?? Date.now());
+  const env = {
+    get: (name: string) => opts.env?.[name] ?? process.env[name],
+    cwd,
+    os: process.platform,
+    now,
+    today: () => now().toISOString().slice(0, 10),
+  };
+
+  // ---- run ------------------------------------------------------------------------------
+  let parsedParams: unknown;
+  emit({
+    t: 'start',
+    runId,
+    script: def.name,
+    mode,
+    params: jsonSafe(opts.params ?? {}),
+    cwd,
+    ...(opts.sourceHash ? { sourceHash: opts.sourceHash } : {}),
+    at: Date.now(),
+  });
+  let status: RunStatus = 'ok';
+  let error: string | undefined;
+  let errorName: string | undefined;
+  let returned: unknown;
+  try {
+    if (def.params) {
+      const r = def.params.safeParse(opts.params ?? {});
+      if (!r.success) throw new TypeError(`Invalid params:\n${z.prettifyError(r.error)}`);
+      parsedParams = r.data;
+    } else {
+      parsedParams = opts.params ?? {};
+    }
+    const ctx: RunContext<unknown> = {
+      params: parsedParams,
+      mode,
+      sh,
+      fs,
+      http,
+      hole,
+      step,
+      git,
+      env,
+      log: (message) => emit({ t: 'log', message }),
+      abort: (message) => {
+        throw new AbortError(message);
+      },
+      assert: (condition, message) => {
+        if (!condition) throw new AssertionFailedError(message);
+      },
+    };
+    returned = await def.run(ctx as RunContext<never>);
+  } catch (err) {
+    error = errText(err);
+    errorName = err instanceof Error ? err.name : 'Error';
+    if (err instanceof AbortError) status = 'aborted';
+    else if (err instanceof ConfirmationRequiredError) status = err.denied ? 'aborted' : 'held';
+    else status = 'failed';
+  }
+  const durationMs = performance.now() - started;
+  const end: RunEvent = { t: 'end', status, durationMs };
+  if (error !== undefined) end.error = error;
+  if (errorName !== undefined) end.errorName = errorName;
+  emit(end);
+
+  const result: RunResult = { runId, status, durationMs, steps, ops };
+  if (error !== undefined) result.error = error;
+  if (errorName !== undefined) result.errorName = errorName;
+  if (returned !== undefined) result.returned = jsonSafe(returned);
+  if (recorded) result.cassette = recorded;
+  return result;
+}

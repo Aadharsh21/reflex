@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Git identity for fixture repos
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.com"
+          git config --global init.defaultBranch main
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm bundle
+      - name: Bundles are committed and current
+        if: runner.os == 'Linux'
+        run: git diff --exit-code -- packages/plugin/dist
+      - run: pnpm validate:plugin
+      - run: pnpm coverage
+      - name: Capture hook latency budget
+        run: pnpm bench:hooks

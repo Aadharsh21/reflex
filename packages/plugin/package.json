@@ -1,0 +1,9 @@
+{
+  "name": "@reflex/plugin",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Aadharsh Arunn",
+  "description": "Reflex Claude Code plugin: hooks, skills and the rfx binary (prebuilt bundles in dist/)",
+  "type": "module"
+}

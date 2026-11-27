@@ -1,0 +1,40 @@
+{
+  "name": "reflex-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Aadharsh Arunn",
+  "description": "Reflex turns Claude Code work into verified, replayable scripts.",
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "pnpm typecheck && node scripts/build.mjs",
+    "bundle": "node scripts/build.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "coverage": "vitest run --coverage",
+    "bench:hooks": "node scripts/bench-hooks.mjs",
+    "validate:plugin": "node scripts/validate-plugin.mjs",
+    "check:bundle": "node scripts/build.mjs && git diff --exit-code -- packages/plugin/dist"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^24.19.4",
+    "@vitest/coverage-v8": "^5.1.2",
+    "esbuild": "^0.28.2",
+    "fast-check": "^4.11.0",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}

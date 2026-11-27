@@ -1,0 +1,15 @@
+{
+  "name": "@reflex/core",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Aadharsh Arunn",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "zod": "^4.1.0"
+  }
+}

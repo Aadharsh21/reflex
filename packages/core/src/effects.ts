@@ -1,0 +1,703 @@
+import { allCommands, argv, type CommandList, type SimpleCommand, tryParseBash } from './bash.ts';
+
+/**
+ * Effect classes, from harmless to dangerous.
+ * - pure: computes only
+ * - read: reads local files, env, git state, or does a network GET
+ * - local-write: changes files in the workspace (undoable with a snapshot)
+ * - unknown: could do anything; treated like external until proven otherwise
+ * - external: network writes, git push, publish, deploy, messages, payments
+ */
+export type EffectClass = 'pure' | 'read' | 'local-write' | 'unknown' | 'external';
+
+export const EFFECT_ORDER: readonly EffectClass[] = [
+  'pure',
+  'read',
+  'local-write',
+  'unknown',
+  'external',
+];
+
+/** The more dangerous of two effects. */
+export function maxEffect(a: EffectClass, b: EffectClass): EffectClass {
+  return EFFECT_ORDER.indexOf(a) >= EFFECT_ORDER.indexOf(b) ? a : b;
+}
+
+/** True when running this effect needs a confirmation (or an explicit unattended allowance). */
+export function needsConfirmation(e: EffectClass): boolean {
+  return e === 'external' || e === 'unknown';
+}
+
+export interface CommandEffect {
+  argv: string[];
+  effect: EffectClass;
+  reason: string;
+}
+
+export interface ShellEffect {
+  effect: EffectClass;
+  commands: CommandEffect[];
+  parsed: boolean;
+}
+
+type Rule = (args: string[]) => [EffectClass, string] | EffectClass;
+
+const PURE = new Set(
+  'echo printf true false test [ expr basename dirname seq sleep cd pwd export unset set shift exit return printenv env date whoami id hostname uname which type command hash alias true :'.split(
+    ' ',
+  ),
+);
+const READ = new Set(
+  'cat head tail less more grep egrep fgrep rg ag ack find fd ls ll tree du df stat file wc sort uniq cut tr awk jq yq diff cmp comm column nl od xxd hexdump strings md5sum sha1sum sha256sum shasum cksum realpath readlink ps top htop lsof free uptime history man tldr git-log nproc locale tty'.split(
+    ' ',
+  ),
+);
+const LOCAL_WRITE = new Set(
+  'rm rmdir mv cp mkdir touch chmod chown chgrp ln tee truncate patch unzip gunzip gzip bzip2 xz zip install shred dos2unix'.split(
+    ' ',
+  ),
+);
+const EXTERNAL = new Set(
+  'ssh scp sftp ftp telnet nc netcat mail sendmail mutt twine vercel netlify firebase flyctl fly heroku wrangler surge'.split(
+    ' ',
+  ),
+);
+const UNKNOWN = new Set(
+  'bash sh zsh fish pwsh powershell cmd source . eval exec make cmake just task xdg-open open start kill pkill killall reboot shutdown crontab'.split(
+    ' ',
+  ),
+);
+
+/** Package-manager scripts whose names suggest they reach the outside world. */
+const EXTERNAL_SCRIPT = /(?:deploy|publish|release|push|upload|ship)/i;
+
+function flagValue(args: string[], ...names: string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    for (const n of names) {
+      if (a === n) return args[i + 1];
+      if (a.startsWith(`${n}=`)) return a.slice(n.length + 1);
+      if (n.length === 2 && a.startsWith(n) && !a.startsWith('--')) return a.slice(2);
+    }
+  }
+  return undefined;
+}
+
+function has(args: string[], ...flags: string[]): boolean {
+  return args.some((a) => flags.some((f) => a === f || a.startsWith(`${f}=`)));
+}
+
+/** First non-flag argument. */
+function sub(args: string[], skipWithValue: string[] = []): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (skipWithValue.includes(a)) {
+      i++;
+      continue;
+    }
+    if (!a.startsWith('-')) return a;
+  }
+  return undefined;
+}
+
+const git: Rule = (args) => {
+  const s = sub(args, ['-C', '-c', '--git-dir', '--work-tree']) ?? '';
+  const rest = args.slice(args.indexOf(s) + 1);
+  switch (s) {
+    case 'push':
+      return ['external', 'git push sends commits to a remote'];
+    case 'send-email':
+    case 'request-pull':
+      return 'external';
+    case 'status':
+    case 'log':
+    case 'diff':
+    case 'show':
+    case 'rev-parse':
+    case 'describe':
+    case 'blame':
+    case 'ls-files':
+    case 'ls-remote':
+    case 'shortlog':
+    case 'grep':
+    case 'reflog':
+    case 'rev-list':
+    case 'cat-file':
+    case 'show-ref':
+    case 'for-each-ref':
+    case 'merge-base':
+    case 'name-rev':
+    case 'whatchanged':
+    case 'fetch':
+    case 'version':
+    case 'help':
+    case 'check-ignore':
+      return 'read';
+    case 'branch':
+      return has(rest, '-d', '-D', '-m', '-M', '--delete', '--move', '-c', '-C') ||
+        rest.some((a) => !a.startsWith('-'))
+        ? 'local-write'
+        : 'read';
+    case 'tag':
+      return rest.some((a) => !a.startsWith('-')) && !has(rest, '-l', '--list')
+        ? 'local-write'
+        : 'read';
+    case 'remote':
+      return ['add', 'remove', 'rm', 'rename', 'set-url'].includes(sub(rest) ?? '')
+        ? 'local-write'
+        : 'read';
+    case 'stash':
+      return ['list', 'show'].includes(sub(rest) ?? '') ? 'read' : 'local-write';
+    case 'config':
+      return has(rest, '--get', '--list', '-l', '--get-all') ||
+        rest.filter((a) => !a.startsWith('-')).length <= 1
+        ? 'read'
+        : 'local-write';
+    case 'worktree':
+      return sub(rest) === 'list' ? 'read' : 'local-write';
+    case '':
+      return 'read';
+    default:
+      // add, commit, checkout, switch, merge, rebase, reset, restore, rm, mv, init, clone,
+      // pull, cherry-pick, revert, am, apply, clean, gc, submodule ...
+      return 'local-write';
+  }
+};
+
+const packageManager: Rule = (args) => {
+  const s = sub(args, ['--filter', '-F', '-C', '--dir', '--prefix', '-w', '--workspace']) ?? '';
+  const rest = args.slice(args.indexOf(s) + 1);
+  switch (s) {
+    case 'publish':
+    case 'unpublish':
+    case 'deprecate':
+    case 'login':
+    case 'adduser':
+    case 'logout':
+    case 'owner':
+    case 'access':
+    case 'dist-tag':
+    case 'token':
+      return ['external', `${s} talks to the registry`];
+    case 'view':
+    case 'info':
+    case 'show':
+    case 'ls':
+    case 'list':
+    case 'outdated':
+    case 'audit':
+    case 'why':
+    case 'explain':
+    case 'search':
+    case 'whoami':
+    case 'config':
+    case 'get':
+    case 'help':
+    case 'root':
+    case 'bin':
+    case 'prefix':
+    case 'licenses':
+    case 'doctor':
+    case 'pack':
+      return s === 'pack' ? 'local-write' : 'read';
+    case 'run':
+    case 'run-script': {
+      const script = sub(rest) ?? '';
+      return EXTERNAL_SCRIPT.test(script)
+        ? ['external', `script "${script}" looks like a release step`]
+        : 'local-write';
+    }
+    case 'npm':
+      // yarn berry: `yarn npm publish`, `yarn npm login`
+      return packageManager(rest);
+    case 'exec':
+    case 'dlx':
+    case 'x':
+      return classifyArgv(rest.filter((a, i) => i > 0 || a !== '--'));
+    case '':
+      return 'local-write';
+    default:
+      // install, i, ci, add, remove, update, version, test, build, start, init, create, link ...
+      return EXTERNAL_SCRIPT.test(s)
+        ? ['external', `script "${s}" looks like a release step`]
+        : 'local-write';
+  }
+};
+
+const npx: Rule = (args) => {
+  const rest = args.filter((a) => !['-y', '--yes', '--no-install', '-p', '--package'].includes(a));
+  return classifyArgv(rest);
+};
+
+const docker: Rule = (args) => {
+  let s = sub(args) ?? '';
+  let rest = args.slice(args.indexOf(s) + 1);
+  if (s === 'compose' || s === 'image' || s === 'container' || s === 'buildx') {
+    const inner = sub(rest) ?? '';
+    rest = rest.slice(rest.indexOf(inner) + 1);
+    s = inner;
+  }
+  if (['push', 'login', 'logout'].includes(s)) return 'external';
+  if (
+    [
+      'ps',
+      'images',
+      'logs',
+      'inspect',
+      'version',
+      'info',
+      'ls',
+      'top',
+      'stats',
+      'history',
+      'config',
+      'port',
+      'events',
+    ].includes(s)
+  ) {
+    return 'read';
+  }
+  return 'local-write';
+};
+
+const gh: Rule = (args) => {
+  const group = sub(args) ?? '';
+  const rest = args.slice(args.indexOf(group) + 1);
+  const action = sub(rest) ?? '';
+  if (group === 'api') {
+    const method = (flagValue(rest, '-X', '--method') ?? '').toUpperCase();
+    const hasFields = has(rest, '-f', '-F', '--field', '--raw-field', '--input');
+    if (method && method !== 'GET') return ['external', `gh api ${method}`];
+    if (!method && hasFields) return ['external', 'gh api with fields defaults to POST'];
+    return 'read';
+  }
+  if (group === 'auth') return action === 'status' || action === 'token' ? 'read' : 'external';
+  const reads = [
+    'view',
+    'list',
+    'status',
+    'diff',
+    'checks',
+    'search',
+    'watch',
+    'download',
+    'browse',
+    'ls',
+  ];
+  if (group === 'repo' && action === 'clone') return 'local-write';
+  if (group === 'pr' && action === 'checkout') return 'local-write';
+  if (group === 'run' && action === 'download') return 'local-write';
+  if (
+    reads.includes(action) ||
+    group === 'search' ||
+    group === 'status' ||
+    group === 'help' ||
+    group === ''
+  ) {
+    return 'read';
+  }
+  return ['external', `gh ${group} ${action} changes GitHub`];
+};
+
+const curl: Rule = (args) => {
+  const method = (flagValue(args, '-X', '--request') ?? '').toUpperCase();
+  if (method && !['GET', 'HEAD', 'OPTIONS'].includes(method)) return ['external', `curl ${method}`];
+  if (
+    has(
+      args,
+      '-d',
+      '--data',
+      '--data-raw',
+      '--data-binary',
+      '--data-urlencode',
+      '-F',
+      '--form',
+      '-T',
+      '--upload-file',
+      '--json',
+    )
+  ) {
+    return ['external', 'curl sends a request body'];
+  }
+  if (args.some((a) => /^-[a-zA-Z]*[dFT]/.test(a) && !a.startsWith('--')))
+    return ['external', 'curl sends a request body'];
+  if (has(args, '-o', '--output', '-O', '--remote-name')) return 'local-write';
+  return 'read';
+};
+
+const wget: Rule = (args) => {
+  if (
+    args.some((a) => /^--post-(?:data|file)/.test(a)) ||
+    /^(?:POST|PUT|PATCH|DELETE)$/i.test(flagValue(args, '--method') ?? '')
+  ) {
+    return 'external';
+  }
+  if (has(args, '-O', '--output-document') && flagValue(args, '-O', '--output-document') === '-')
+    return 'read';
+  if (has(args, '--spider')) return 'read';
+  return 'local-write';
+};
+
+const kubectl: Rule = (args) => {
+  const s = sub(args, ['-n', '--namespace', '--context', '-l']) ?? '';
+  if (
+    [
+      'get',
+      'describe',
+      'logs',
+      'top',
+      'explain',
+      'version',
+      'api-resources',
+      'api-versions',
+      'cluster-info',
+      'auth',
+      'diff',
+    ].includes(s)
+  )
+    return 'read';
+  if (s === 'config') {
+    const a = sub(args.slice(args.indexOf(s) + 1)) ?? '';
+    return a.startsWith('view') || a.startsWith('get') || a === 'current-context'
+      ? 'read'
+      : 'local-write';
+  }
+  return ['external', `kubectl ${s} changes the cluster`];
+};
+
+const terraform: Rule = (args) => {
+  const s = sub(args) ?? '';
+  if (
+    ['apply', 'destroy', 'import', 'taint', 'untaint', 'login', 'logout', 'force-unlock'].includes(
+      s,
+    )
+  )
+    return 'external';
+  if (s === 'state')
+    return ['list', 'show', 'pull'].includes(sub(args.slice(args.indexOf(s) + 1)) ?? '')
+      ? 'read'
+      : 'external';
+  if (['plan', 'validate', 'show', 'output', 'version', 'providers', 'graph'].includes(s))
+    return 'read';
+  if (s === 'fmt') return has(args, '-check') ? 'read' : 'local-write';
+  return 'local-write';
+};
+
+const helm: Rule = (args) => {
+  const s = sub(args) ?? '';
+  if (['install', 'upgrade', 'uninstall', 'delete', 'rollback', 'push', 'registry'].includes(s))
+    return 'external';
+  if (
+    [
+      'template',
+      'lint',
+      'list',
+      'ls',
+      'status',
+      'get',
+      'history',
+      'show',
+      'search',
+      'version',
+      'env',
+    ].includes(s)
+  )
+    return 'read';
+  return 'local-write';
+};
+
+const cloudCli: Rule = (args) => {
+  const words = args.filter((a) => !a.startsWith('-'));
+  const verb = words.find((w) => /^(?:describe|get|list|ls|show|wait|help|version|whoami)/.test(w));
+  if (words[0] === 's3' || words[0] === 'storage') {
+    const op = words[1] ?? '';
+    if (op === 'ls') return 'read';
+    if (op === 'cp' || op === 'mv' || op === 'sync') {
+      const dest = words[words.length - 1] ?? '';
+      return /^(?:s3|gs):\/\//.test(dest) ? 'external' : 'local-write';
+    }
+    return 'external';
+  }
+  if (words.includes('configure') || words.includes('config')) return 'local-write';
+  return verb ? 'read' : 'external';
+};
+
+const sed: Rule = (args) =>
+  args.some((a) => a === '-i' || a.startsWith('-i') || a === '--in-place') ? 'local-write' : 'read';
+const tsc: Rule = (args) =>
+  has(args, '--noEmit', '--version', '-v', '--help', '--showConfig') ? 'read' : 'local-write';
+const formatter: Rule = (args) =>
+  has(args, '--write', '-w', '--fix', '--apply', '--apply-unsafe') ? 'local-write' : 'read';
+const tar: Rule = (args) => {
+  const first = args[0] ?? '';
+  return /x|c|r|u/.test(first.replace(/^-/, '')) || has(args, '--extract', '--create', '-x', '-c')
+    ? 'local-write'
+    : 'read';
+};
+const rsync: Rule = (args) =>
+  args.some((a) => /^[^/\s]+@?[^/\s]*:/.test(a) && !/^[A-Za-z]:[\\/]/.test(a))
+    ? 'external'
+    : 'local-write';
+const pip: Rule = (args) => {
+  const s = sub(args) ?? '';
+  if (
+    ['list', 'show', 'freeze', 'check', 'search', 'help', 'config', 'debug', 'inspect'].includes(s)
+  )
+    return 'read';
+  return 'local-write';
+};
+const cargo: Rule = (args) => {
+  const s = sub(args) ?? '';
+  if (['publish', 'login', 'logout', 'owner', 'yank'].includes(s)) return 'external';
+  if (
+    [
+      'check',
+      'tree',
+      'metadata',
+      'search',
+      'version',
+      'help',
+      'verify-project',
+      'locate-project',
+    ].includes(s)
+  )
+    return 'read';
+  return 'local-write';
+};
+const goTool: Rule = (args) => {
+  const s = sub(args) ?? '';
+  if (['version', 'env', 'list', 'doc', 'vet', 'help'].includes(s)) return 'read';
+  return 'local-write';
+};
+const python: Rule = (args) => {
+  if (has(args, '--version', '-V')) return 'read';
+  const m = args.indexOf('-m');
+  if (m !== -1) {
+    const mod = args[m + 1] ?? '';
+    if (mod === 'pip') return pip(args.slice(m + 2));
+    if (mod === 'pytest' || mod === 'unittest' || mod === 'mypy') return 'local-write';
+    if (mod === 'json.tool') return 'read';
+    if (mod === 'twine') return 'external';
+  }
+  return ['unknown', 'runs arbitrary code'];
+};
+const node: Rule = (args) =>
+  has(args, '--version', '-v', '--help', '-h') ? 'read' : ['unknown', 'runs arbitrary code'];
+const testRunner: Rule = (args) =>
+  has(args, '--version', '--help', '--list', '--listTests') ? 'read' : 'local-write';
+const gem: Rule = (args) => {
+  const s = sub(args) ?? '';
+  if (['push', 'yank', 'owner', 'signin'].includes(s)) return 'external';
+  if (['list', 'search', 'info', 'contents', 'env', 'help', 'which', 'outdated'].includes(s))
+    return 'read';
+  return 'local-write';
+};
+const brew: Rule = (args) => {
+  const s = sub(args) ?? '';
+  return [
+    'list',
+    'info',
+    'search',
+    'outdated',
+    'deps',
+    'config',
+    'doctor',
+    'leaves',
+    '--version',
+  ].includes(s)
+    ? 'read'
+    : 'local-write';
+};
+const deployer: Rule = (args) => {
+  const s = sub(args) ?? '';
+  return ['ls', 'list', 'logs', 'inspect', 'whoami', 'env', 'status', 'help', '--version'].includes(
+    s,
+  ) && s !== 'env'
+    ? 'read'
+    : ['external', 'deploy tool'];
+};
+const timeoutRule: Rule = (args) => {
+  const rest = args.filter((a) => !a.startsWith('-'));
+  return classifyArgv(rest.slice(1));
+};
+
+const TABLE: Record<string, Rule> = {
+  git,
+  npm: packageManager,
+  pnpm: packageManager,
+  yarn: packageManager,
+  bun: packageManager,
+  npx,
+  bunx: npx,
+  docker,
+  podman: docker,
+  'docker-compose': (a) => docker(['compose', ...a]),
+  gh,
+  curl,
+  wget,
+  kubectl,
+  terraform,
+  tofu: terraform,
+  helm,
+  aws: cloudCli,
+  gcloud: cloudCli,
+  gsutil: (a) => cloudCli(['storage', ...a]),
+  az: cloudCli,
+  sed,
+  tsc,
+  eslint: formatter,
+  prettier: formatter,
+  biome: formatter,
+  ruff: formatter,
+  black: (a) => (has(a, '--check', '--diff') ? 'read' : 'local-write'),
+  gofmt: (a) => (has(a, '-w') ? 'local-write' : 'read'),
+  rustfmt: (a) => (has(a, '--check') ? 'read' : 'local-write'),
+  tar,
+  rsync,
+  pip,
+  pip3: pip,
+  uv: (a) => (sub(a) === 'publish' ? 'external' : 'local-write'),
+  poetry: (a) =>
+    sub(a) === 'publish'
+      ? 'external'
+      : ['show', 'check', 'env', 'version'].includes(sub(a) ?? '')
+        ? 'read'
+        : 'local-write',
+  cargo,
+  go: goTool,
+  python,
+  python3: python,
+  node,
+  deno: (a) =>
+    sub(a) === 'publish' || sub(a) === 'deploy'
+      ? 'external'
+      : sub(a) === 'fmt'
+        ? 'local-write'
+        : ['unknown', 'runs arbitrary code'],
+  ruby: node,
+  vitest: testRunner,
+  jest: testRunner,
+  mocha: testRunner,
+  pytest: testRunner,
+  playwright: testRunner,
+  gem,
+  brew,
+  vercel: deployer,
+  netlify: deployer,
+  firebase: deployer,
+  wrangler: deployer,
+  fly: deployer,
+  flyctl: deployer,
+  timeout: timeoutRule,
+  awk: (a) => (has(a, '-i') ? 'local-write' : 'read'),
+  sort: (a) => (has(a, '-o') ? 'local-write' : 'read'),
+  xargs: (a) => {
+    const rest = [];
+    for (let i = 0; i < a.length; i++) {
+      const x = a[i]!;
+      if (['-I', '-n', '-P', '-L', '-d', '-s', '-E'].includes(x)) i++;
+      else if (!x.startsWith('-') || rest.length) rest.push(x);
+    }
+    return rest.length ? classifyArgv(rest) : 'pure';
+  },
+};
+
+/** Wrappers that run the rest of their arguments as a command. */
+const WRAPPERS: Record<string, (args: string[]) => string[]> = {
+  sudo: (a) => a.filter((x, i) => !(x.startsWith('-') && i < 2)),
+  doas: (a) => a,
+  nohup: (a) => a,
+  time: (a) => a.filter((x) => !x.startsWith('-')),
+  nice: (a) => (a[0] === '-n' ? a.slice(2) : a.filter((x) => !/^-\d+$/.test(x))),
+  command: (a) => a.filter((x) => !x.startsWith('-')),
+  builtin: (a) => a,
+  env: (a) => {
+    let i = 0;
+    while (i < a.length && (a[i]!.startsWith('-') || /^[A-Za-z_][A-Za-z0-9_]*=/.test(a[i]!))) i++;
+    return a.slice(i);
+  },
+  'cross-env': (a) => a.filter((x) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(x)),
+  dotenv: (a) => (a.includes('--') ? a.slice(a.indexOf('--') + 1) : a),
+};
+
+function head(cmd: string): string {
+  const base = cmd.replace(/\\/g, '/').split('/').pop() ?? cmd;
+  return base.replace(/\.(?:exe|cmd|bat|ps1)$/i, '').toLowerCase();
+}
+
+/** Classify one command given as argv. */
+export function classifyArgv(args: string[]): [EffectClass, string] {
+  if (args.length === 0) return ['pure', 'empty command'];
+  const name = head(args[0]!);
+  const rest = args.slice(1);
+  if (name in WRAPPERS) {
+    const inner = WRAPPERS[name]!(rest);
+    if (inner.length === 0)
+      return name === 'env' ? ['read', 'prints the environment'] : ['pure', name];
+    const [e, why] = classifyArgv(inner);
+    return name === 'sudo' || name === 'doas'
+      ? [maxEffect(e, 'unknown'), `sudo: ${why}`]
+      : [e, why];
+  }
+  const rule = TABLE[name];
+  if (rule) {
+    const r = rule(rest);
+    return Array.isArray(r) ? r : [r, `${name} rule`];
+  }
+  if (PURE.has(name)) return ['pure', `${name} is pure`];
+  if (READ.has(name)) return ['read', `${name} reads`];
+  if (LOCAL_WRITE.has(name)) return ['local-write', `${name} changes files`];
+  if (EXTERNAL.has(name)) return ['external', `${name} reaches other machines`];
+  if (UNKNOWN.has(name)) return ['unknown', `${name} can run anything`];
+  if (/^\.{0,2}\//.test(args[0]!) || args[0]!.endsWith('.sh'))
+    return ['unknown', 'runs a local script'];
+  return ['unknown', `no rule for ${name}`];
+}
+
+function redirectEffect(cmd: SimpleCommand): EffectClass {
+  let e: EffectClass = 'pure';
+  for (const r of cmd.redirects) {
+    if (r.op.includes('>') && !r.op.includes('&')) {
+      const t = r.target.value;
+      if (
+        t !== '/dev/null' &&
+        t !== '/dev/stderr' &&
+        t !== '/dev/stdout' &&
+        t.toLowerCase() !== 'nul'
+      )
+        e = maxEffect(e, 'local-write');
+    } else if (r.op === '&>' || r.op === '&>>') {
+      if (r.target.value !== '/dev/null') e = maxEffect(e, 'local-write');
+    } else if (r.op === '<') {
+      e = maxEffect(e, 'read');
+    }
+  }
+  return e;
+}
+
+/** Classify a parsed command list: the most dangerous command decides. */
+export function classifyList(list: CommandList): ShellEffect {
+  const commands: CommandEffect[] = [];
+  let effect: EffectClass = 'pure';
+  for (const cmd of allCommands(list)) {
+    const args = argv(cmd);
+    let [e, reason] = args.length
+      ? classifyArgv(args)
+      : (['pure', 'assignment only'] as [EffectClass, string]);
+    const re = redirectEffect(cmd);
+    if (re !== 'pure' && maxEffect(e, re) !== e) {
+      e = re;
+      reason = 'redirects output to a file';
+    }
+    commands.push({ argv: args, effect: e, reason });
+    effect = maxEffect(effect, e);
+  }
+  return { effect, commands, parsed: true };
+}
+
+/** Classify a Bash command string. Unparseable input is `unknown`. */
+export function classifyShell(command: string): ShellEffect {
+  const list = tryParseBash(command);
+  if (!list) return { effect: 'unknown', commands: [], parsed: false };
+  return classifyList(list);
+}

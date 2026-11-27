@@ -1,0 +1,75 @@
+# Reflex: Status
+
+Last updated: 2026-11-27
+
+## Understanding (10 lines)
+
+1. Reflex records Claude Code sessions through plugin hooks, locally and with secrets redacted.
+2. Journals become episodes of normalized actions (shell, read, write, edit, search, MCP, web) with effect classes.
+3. Repeated or saved episodes compile into readable TypeScript scripts against a small runtime SDK.
+4. A verifier replays each script in a sandbox before it is trusted; external effects are never executed there.
+5. `rfx <task>` inside Claude Code runs scripts through a prompt hook for zero model tokens.
+6. Judgment calls become typed, budgeted AI holes through `claude -p` on Aadharsh's subscription.
+7. Broken scripts heal by patching, then re-verifying against a regression suite.
+8. A local dashboard and a landing page show measured savings; numbers come only from the eval harness.
+9. Windows is first-class; installs are a folder copy with no native compilation.
+10. Private repo, UNLICENSED, every commit and file authored by Aadharsh Arunn.
+
+Milestone order: M0 to M12 as in PLAN.md section 6. Nothing blocks the work.
+
+## Current milestone
+
+M0 to M3 are built and tested. Next: M4 (compiler v1: `/reflex:save`, synthesis, verifier v1).
+
+## Done
+
+### M0 Foundation
+- [x] F0.1 pnpm monorepo, TypeScript strict (erasable syntax only), Biome, Vitest + fast-check, coverage. `pnpm i && pnpm build && pnpm test` passes on Linux.
+- [x] F0.2 CI matrix (ubuntu, macos, windows; Node 24): lint, typecheck, bundle freshness, manifest validation, tests with coverage, hook latency budget. Not yet run on GitHub (see open questions).
+- [x] F0.3 `rfx --version`, `rfx --help`, global `--json`.
+
+### M1 Capture
+- [x] F1.1 Plugin with exec-form hooks for six events; hook bundle is 11 KB with only `node:` imports; in-process p95 about 8 ms (ADR 0006). `claude plugin validate` passes.
+- [x] F1.2 Redaction: 23 fake-secret cases (GitHub, OpenAI, Anthropic, AWS, Stripe, Slack, Google, npm, JWT, auth headers, URL passwords, env assignments, quoted secrets, private keys, high entropy) all redacted; 31 normal code and log lines untouched; secret-named env var values and `.env` files handled.
+- [x] F1.3 Recursion guard: `REFLEX_INTERNAL=1` makes the hook exit before reading input (tested on the real bundle).
+- [x] F1.4 `rfx sessions`, `show`, `pause`, `resume`, `forget`, `.reflexignore` (paths and whole repo).
+- [x] F1.5 `rfx doctor` with pass/warn/fail and a fix for: Node, Claude Code, plugin enabled, hooks (fires a real test event), Git Bash or bash, REFLEX_HOME, daemon, `claude -p` (only with `--live`, since it costs a call).
+- [ ] F1.6 Token baseline adapter (P1): episodes carry an `estimated` baseline placeholder; transcript adapter moves to M10 where it is first needed.
+
+### M2 IR and episodes
+- [x] F2.1 Idempotent ingestion into `node:sqlite` (partial last lines left for later).
+- [x] F2.2 Segmentation: 95.1% of labeled boundaries on 20 sessions (ADR 0004).
+- [x] F2.3 Normalization: repo-relative POSIX paths (Windows drive letters handled), own Bash parser with round-trip tests (37 real-world commands plus 2,000 generated cases), edits as hunks with base hashes, MCP and web as generic actions.
+- [x] F2.4 Effect classification: 201-command table test; `git push`, `npm publish`, `gh pr create`, `curl -X POST` are external.
+- [x] F2.5 Pruning: 100% precision, zero useful steps removed, on 10 labeled episodes.
+
+### M3 Runtime and manual scripts
+- [x] F3.1 Runtime SDK: `defineReflex`, `sh` (lazy, quoted, Git Bash on Windows), `fs`, `http`, `hole` (stub with cassette replay), `step`, `step.external`, `git`, `env`, `log`, `assert`, `abort`; modes live, dry-run, verify, record. The ARCHITECTURE.md example runs in all four against a fixture repo with a local bare remote; dry run performs zero writes.
+- [x] F3.2 Effect policy (ADR 0005); undeclared `git push` blocked even with `--yes`.
+- [x] F3.3 Run journal and `rfx resume <run-id>`: a run killed mid-step resumes without repeating finished steps (end-to-end test with SIGKILL).
+- [x] F3.4 `rfx new`, `run`, `list`, `edit`, `rm`, plus `rfx runs`.
+
+Coverage (lines): core 90.5%, compiler 89.6%, runtime 92.4%, store 95.3%, capture 84.3% (its entry file is tested through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
+
+## Next (M4 plan)
+
+1. `rfx save [episode]` and the `/reflex:save` skill: literal-to-source substitution, then one `claude -p` call for parameter names, checked deterministically.
+2. Deterministic synthesis from an episode to a script that type-checks (ship a runtime `.d.ts`).
+3. Verifier v1: git worktree or temp copy, cassette from the recorded episode, effect-trace and file-diff comparison, mutation tests (wrong command, wrong file, missing step must fail).
+4. Refusal for mostly-judgment episodes.
+
+## Assumptions made
+
+- `rfx resume` with no argument resumes capture; with a run id it resumes that run (FEATURES.md uses the name for both).
+- Commits use `Aadharsh21@users.noreply.github.com`. If GitHub does not link that address to the account, rewrite with the command in the open questions.
+- The token baseline adapter (F1.6, P1) is deferred to M10, where savings are first measured.
+
+## Risks
+
+- Hook payload field names are from the docs; no real session has run with the plugin yet (ADR 0003).
+- Windows behavior is designed for (Git Bash lookup, exec-form hooks, `.cmd` and `.ps1` launchers, LF bundles) but has not run on Windows yet. The CI matrix is the first proof.
+
+## Open questions for Aadharsh
+
+1. This build session could read the GitHub repo but not push to it, so the commits are in a git bundle. Push them with the steps in the progress update, then CI runs on all three OSes.
+2. Commit email: is `Aadharsh21@users.noreply.github.com` right, or do you want your `ID+Aadharsh21@users.noreply.github.com` address? To switch later: `git rebase --root --exec 'git commit --amend --no-edit --reset-author'` after setting `git config user.email`.

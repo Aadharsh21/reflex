@@ -1,0 +1,39 @@
+# Reflex
+
+Reflex turns work Claude Code has already done into verified scripts that replay for near-zero tokens. Claude is only asked about small, budgeted judgment calls.
+
+Status: early development (M0 to M3 of 12). See `docs/plan/STATUS.md`.
+
+## Try it from a clone
+
+```bash
+pnpm install
+pnpm build            # typecheck and bundle the plugin
+pnpm test
+
+# Record sessions with the plugin loaded
+claude --plugin-dir packages/plugin
+
+# Then, from any repo
+node <path-to-reflex>/packages/plugin/dist/rfx.mjs sessions
+```
+
+Inside Claude Code the plugin puts `rfx` on the Bash tool's PATH. Outside it, add `packages/plugin/bin` to your PATH (it has `rfx`, `rfx.cmd` and `rfx.ps1`).
+
+## Commands so far
+
+| Command | What it does |
+| --- | --- |
+| `rfx sessions` / `rfx show <id>` | list captured sessions, print one as episodes and actions |
+| `rfx pause` / `rfx resume` / `rfx forget <id>` | control and delete capture |
+| `rfx doctor` | check the setup (`--live` also tests `claude -p`) |
+| `rfx new <name>` | scaffold `.reflex/scripts/<name>/script.ts` (`-g` for the global library) |
+| `rfx run <name> --key value` | run a script (`--dry-run`, `--yes` to allow external effects) |
+| `rfx list`, `rfx edit`, `rfx rm`, `rfx runs` | manage scripts and runs |
+| `rfx resume <run-id>` | continue a failed or killed run from its failed step |
+
+## Requirements
+
+Node.js 24 or newer. On Windows, Git for Windows (scripts replay Bash commands through Git Bash, as Claude Code does).
+
+Author: Aadharsh Arunn. Private and unlicensed.

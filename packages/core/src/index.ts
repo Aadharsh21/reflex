@@ -6,4 +6,5 @@ export * from './home.ts';
 export * from './ir.ts';
 export * from './journal.ts';
 export * from './paths.ts';
+export * from './powershell.ts';
 export * from './redact.ts';

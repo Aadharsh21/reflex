@@ -144,7 +144,8 @@ function eventData(
         transcriptPath: str(p.transcript_path),
       };
     case 'user-prompt-submit':
-      return { prompt: str(p.prompt) ?? '' };
+      // The commit each task starts from, so verification can rebuild that state.
+      return { prompt: str(p.prompt) ?? '', gitHead: readGitHead(cwd) };
     case 'post-tool-use':
       return {
         tool: str(p.tool_name) ?? 'unknown',

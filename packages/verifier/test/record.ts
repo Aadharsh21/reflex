@@ -1,13 +1,14 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { segment } from '@reflex/compiler/segment';
 import type { Episode } from '@reflex/core/ir';
 import type { JournalLine } from '@reflex/core/journal';
-import { execBashSync } from '@reflex/runtime/shell';
+import { execBashSync, findPowerShell } from '@reflex/runtime/shell';
 
 export type RecordedStep =
   | { bash: string; description?: string }
+  | { powershell: string; description?: string }
   | { read: string }
   | { write: string; content: string }
   | { edit: string; old: string; new: string };
@@ -38,7 +39,28 @@ export function recordTask(
     line('user-prompt-submit', { prompt, gitHead: head }),
   ];
   for (const s of steps) {
-    if ('bash' in s) {
+    if ('powershell' in s) {
+      const ps = findPowerShell();
+      if (!ps) throw new Error('PowerShell is not installed');
+      const r = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-Command', s.powershell], {
+        cwd: root,
+        encoding: 'utf8',
+      });
+      const input: Record<string, unknown> = { command: s.powershell };
+      if (s.description) input.description = s.description;
+      if (r.status !== 0)
+        lines.push(
+          line('post-tool-use-failure', { tool: 'PowerShell', input, error: r.stderr || r.stdout }),
+        );
+      else
+        lines.push(
+          line('post-tool-use', {
+            tool: 'PowerShell',
+            input,
+            response: { stdout: r.stdout, stderr: r.stderr },
+          }),
+        );
+    } else if ('bash' in s) {
       const r = execBashSync(s.bash, root);
       const input: Record<string, unknown> = { command: s.bash };
       if (s.description) input.description = s.description;

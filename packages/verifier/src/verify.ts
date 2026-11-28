@@ -1,4 +1,5 @@
 import { allCommands, argv, canonicalCommand, tryParseBash } from '@reflex/core/bash';
+import { canonicalPowerShell, parsePowerShell } from '@reflex/core/powershell';
 import type { DefinedReflex } from '@reflex/runtime';
 import { type Cassette, type OpEvent, type RunResult, runScript } from '@reflex/runtime/runner';
 import {
@@ -44,6 +45,7 @@ const WRITE_OP = /^(?:write|append|prepend|edit|remove|mkdir) /;
 export function effectTrace(ops: OpEvent[]): string[] {
   return ops.flatMap((o) => {
     if (o.kind === 'sh') return [`sh ${canonicalCommand(o.detail)}`];
+    if (o.kind === 'ps') return [`ps ${canonicalPowerShell(o.detail)}`];
     if (o.kind === 'fs' && WRITE_OP.test(o.detail)) return [`fs ${o.detail}`];
     if (o.kind === 'http' && !/^(?:GET|HEAD|OPTIONS) /.test(o.detail)) return [`http ${o.detail}`];
     return [];
@@ -75,12 +77,24 @@ export function compareTraces(expected: string[], actual: string[]): string[] {
 }
 
 /** Tags and branches the recorded commands create (`git tag x`, `git checkout -b x`, ...). */
-export function refsCreatedBy(commands: string[]): CreatedRefs {
+export function refsCreatedBy(
+  commands: (string | { command: string; shell?: 'bash' | 'powershell' })[],
+): CreatedRefs {
   const out: CreatedRefs = { tags: [], branches: [] };
-  for (const command of commands) {
-    const list = tryParseBash(command);
-    for (const c of list ? allCommands(list) : []) {
-      const a = argv(c);
+  for (const entry of commands) {
+    const { command, shell } =
+      typeof entry === 'string' ? { command: entry, shell: 'bash' } : entry;
+    let argvs: string[][] = [];
+    if (shell === 'powershell') {
+      argvs =
+        parsePowerShell(command)?.items.flatMap((i) =>
+          i.commands.map((c) => c.words.map((w) => w.value)),
+        ) ?? [];
+    } else {
+      const list = tryParseBash(command);
+      argvs = list ? allCommands(list).map(argv) : [];
+    }
+    for (const a of argvs) {
       if (a[0] !== 'git') continue;
       const rest = a.slice(2);
       const positional = rest.filter((x) => !x.startsWith('-'));
@@ -110,7 +124,7 @@ const externalRan = (r: RunResult) =>
 
 export async function verify(input: VerifyInput): Promise<Verdict> {
   const t0 = performance.now();
-  const created = refsCreatedBy(input.cassette.sh.map((s) => s.command));
+  const created = refsCreatedBy(input.cassette.sh);
   const a = createSandbox(input.root, input.head, created);
   let b: Sandbox | null = null;
   try {

@@ -1,0 +1,734 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { allCommands, argv, parseBash, quoteArg, tryParseBash } from '@reflex/core/bash';
+import { EFFECT_ORDER, type EffectClass } from '@reflex/core/effects';
+import type { Action, EditHunk, Episode } from '@reflex/core/ir';
+import { textOf } from '@reflex/core/journal';
+import type {
+  Binding,
+  Extraction,
+  Part,
+  ScriptPlan,
+  StepPlan,
+  Template,
+  Transform,
+} from './plan.ts';
+import { lit } from './plan.ts';
+import { salientTokens } from './prune.ts';
+
+/**
+ * Single-episode generalization (ARCHITECTURE.md section 7.1 step 8): literal-to-source
+ * substitution, greedy and longest match first. Literals found in the prompt become
+ * parameters, dates become env values, values visible in an earlier step's output become
+ * derived values with a learned extraction, and prose written from earlier output becomes an
+ * AI hole. Everything else stays literal.
+ */
+
+const COMMON = new Set(
+  `a an the and or but to of in on at for with from by into onto as is are be been it its this that these those my your our their me you we us them i
+please can could would should will just then now also do does did make run get set use add update change create remove delete write read show list
+new old file files folder dir directory repo repository project code test tests version versions branch commit commits tag tags release script
+all any some each every one two first last next previous same other more less few many much very really quick quickly again here there
+what when where which who why how if else not no yes ok okay thanks thank`.split(/\s+/),
+);
+
+/** Files every project of a kind has; naming one in a prompt does not make it a parameter. */
+const WELL_KNOWN_FILES = new Set(
+  'package.json package-lock.json pnpm-lock.yaml yarn.lock tsconfig.json README.md CHANGELOG.md LICENSE Cargo.toml go.mod pyproject.toml requirements.txt Gemfile Makefile Dockerfile .gitignore .env.example'.split(
+    ' ',
+  ),
+);
+
+const SEMVER = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const PROSE_FILE =
+  /(?:\.(?:md|mdx|txt|rst|adoc)|(?:^|\/)(?:CHANGELOG|README|NOTES|HISTORY|RELEASE[_-]?NOTES)[^/]*)$/i;
+
+function isSpecific(tok: string): boolean {
+  return /[0-9A-Z./_@:-]/.test(tok) && tok.length >= 2;
+}
+
+/** Literal values a user typed that could be parameters. */
+export function promptCandidates(prompts: string[]): string[] {
+  const text = prompts.join('\n');
+  const out = new Set<string>();
+  for (const m of text.matchAll(/"([^"\n]{2,200})"|'([^'\n]{2,200})'|`([^`\n]{2,200})`/g)) {
+    out.add((m[1] ?? m[2] ?? m[3])!);
+  }
+  for (const m of text.matchAll(/[A-Za-z0-9_][A-Za-z0-9._/@:+-]*[A-Za-z0-9_]|[0-9]/g)) {
+    const t = m[0];
+    if (!COMMON.has(t.toLowerCase())) out.add(t);
+  }
+  return [...out];
+}
+
+function boundaryOk(text: string, start: number, value: string): boolean {
+  const before = text[start - 1] ?? '';
+  const after = text[start + value.length] ?? '';
+  const first = value[0] ?? '';
+  const last = value[value.length - 1] ?? '';
+  const startBad = /[0-9]/.test(first)
+    ? /[0-9.]/.test(before)
+    : /[A-Za-z0-9_]/.test(first) && /[A-Za-z0-9_]/.test(before);
+  const endBad = /[0-9]/.test(last)
+    ? /[0-9]/.test(after) || (after === '.' && /[0-9]/.test(text[start + value.length + 1] ?? ''))
+    : /[A-Za-z0-9_]/.test(last) && /[A-Za-z0-9_]/.test(after);
+  return !startBad && !endBad;
+}
+
+/** Replace binding values inside `text` with references, longest value first. */
+export function substitute(
+  text: string,
+  bindings: Binding[],
+  allow: (b: Binding) => boolean = () => true,
+): Template {
+  const usable = bindings
+    .filter((b) => b.value.length > 0 && allow(b))
+    .sort((a, b) => b.value.length - a.value.length);
+  const taken: { start: number; end: number; ref: string }[] = [];
+  for (const b of usable) {
+    let from = 0;
+    for (;;) {
+      const i = text.indexOf(b.value, from);
+      if (i === -1) break;
+      from = i + 1;
+      const end = i + b.value.length;
+      if (!boundaryOk(text, i, b.value)) continue;
+      if (taken.some((t) => i < t.end && end > t.start)) continue;
+      taken.push({ start: i, end, ref: b.id });
+    }
+  }
+  taken.sort((a, b) => a.start - b.start);
+  const out: Part[] = [];
+  let pos = 0;
+  for (const t of taken) {
+    if (t.start > pos) out.push({ lit: text.slice(pos, t.start) });
+    out.push({ ref: t.ref });
+    pos = t.end;
+  }
+  if (pos < text.length) out.push({ lit: text.slice(pos) });
+  return out;
+}
+
+/** Run an extraction against an output; null when it finds nothing. */
+export function applyExtraction(how: Extraction, output: string): string | null {
+  switch (how.type) {
+    case 'trim':
+      return output.trim() || null;
+    case 'regex': {
+      const m = new RegExp(how.source, 'm').exec(output);
+      return m?.[1] ?? null;
+    }
+    case 'json': {
+      try {
+        let v: unknown = JSON.parse(output);
+        for (const k of how.path) v = (v as Record<string | number, unknown>)?.[k];
+        return typeof v === 'string' || typeof v === 'number' ? String(v) : null;
+      } catch {
+        return null;
+      }
+    }
+  }
+}
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+}
+
+function findJsonPath(
+  v: unknown,
+  target: string,
+  path: (string | number)[] = [],
+): (string | number)[] | null {
+  if ((typeof v === 'string' || typeof v === 'number') && String(v) === target) return path;
+  if (v && typeof v === 'object') {
+    for (const [k, child] of Object.entries(v)) {
+      const p = findJsonPath(child, target, [...path, Array.isArray(v) ? Number(k) : k]);
+      if (p) return p;
+    }
+  }
+  return null;
+}
+
+/** Learn how to pull `value` out of `output`, checked against the recording. */
+export function learnExtraction(output: string, value: string): Extraction | null {
+  if (output.trim() === value) return { type: 'trim' };
+  try {
+    const path = findJsonPath(JSON.parse(output), value);
+    if (path && path.length > 0) return { type: 'json', path };
+  } catch {
+    // not JSON
+  }
+  const idx = output.indexOf(value);
+  if (idx === -1) return null;
+  const lineStart = output.lastIndexOf('\n', idx) + 1;
+  const left = output.slice(lineStart, idx);
+  const shape = /^v?\d+(?:\.\d+)*$/.test(value)
+    ? value.startsWith('v')
+      ? 'v\\d+(?:\\.\\d+)*'
+      : '\\d+(?:\\.\\d+)*'
+    : '[^\\s"\',;]+';
+  // Prefer a short anchor that still finds exactly this value in the recorded output.
+  for (const n of [12, 6, 24, left.length, 3, 0]) {
+    if (n > left.length) continue;
+    const ctx = left.slice(left.length - n);
+    const source = `${n === left.length && n > 0 ? '^' : ''}${escapeRe(ctx)}(${shape})`;
+    const m = new RegExp(source, 'm').exec(output);
+    if (m && m[1] === value) return { type: 'regex', source };
+  }
+  return null;
+}
+
+export function bumpVersion(v: string, part: 'patch' | 'minor' | 'major'): string {
+  const prefix = v.startsWith('v') ? 'v' : '';
+  const [maj, min, pat] = v.replace(/^v/, '').split(/[.-]/).map(Number) as [number, number, number];
+  if (part === 'major') return `${prefix}${maj + 1}.0.0`;
+  if (part === 'minor') return `${prefix}${maj}.${min + 1}.0`;
+  return `${prefix}${maj}.${min}.${pat + 1}`;
+}
+
+function applyTransform(t: Transform, v: string): string {
+  switch (t) {
+    case 'lower':
+      return v.toLowerCase();
+    case 'upper':
+      return v.toUpperCase();
+    case 'capitalize':
+      return v.charAt(0).toUpperCase() + v.slice(1);
+    default:
+      return bumpVersion(v, t.slice(5) as 'patch' | 'minor' | 'major');
+  }
+}
+
+/** Where each action's text inputs live, for scanning. */
+function inputsOf(a: Action): string[] {
+  switch (a.kind) {
+    case 'shell':
+      return [String(a.args.command ?? '')];
+    case 'write':
+      return [String(a.args.path ?? ''), textOf(a.args.content)];
+    case 'edit':
+      return [
+        String(a.args.path ?? ''),
+        ...((a.args.hunks as EditHunk[] | undefined) ?? []).flatMap((h) => [h.old, h.new]),
+      ];
+    default:
+      return [];
+  }
+}
+
+/** Shell argument values (not command names) per kept shell action. */
+function shellArgs(a: Action): Set<string> {
+  const list = tryParseBash(String(a.args.command ?? ''));
+  const out = new Set<string>();
+  if (!list) return out;
+  for (const c of allCommands(list)) {
+    argv(c).forEach((w, i) => {
+      const sub = i === 1 && !w.startsWith('-');
+      if (i > 0 && !sub) out.add(w);
+    });
+  }
+  return out;
+}
+
+function nameFromValue(
+  value: string,
+  a: Action | undefined,
+  prompts: string,
+  used: Set<string>,
+): string {
+  const camel = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+([a-z0-9])/g, (_, c: string) => c.toUpperCase())
+      .replace(/^[^a-z]+/, '');
+  let base = '';
+  if (a?.kind === 'shell') {
+    const list = tryParseBash(String(a.args.command ?? ''));
+    for (const c of list ? allCommands(list) : []) {
+      const args = argv(c);
+      const i = args.indexOf(value);
+      const prev = args[i - 1];
+      if (i > 0 && prev?.startsWith('--')) base = camel(prev.slice(2));
+      else if (i > 0 && prev === '-m') base = 'message';
+    }
+  }
+  if (!base && /^(?:patch|minor|major|prerelease)$/.test(value)) base = 'bump';
+  if (!base) {
+    const words = prompts.split(/[^A-Za-z0-9._/-]+/);
+    const i = words.indexOf(value);
+    const prev = (words[i - 1] ?? '').toLowerCase();
+    const next = (words[i + 1] ?? '').toLowerCase();
+    if (i >= 0 && (prev === 'since' || prev === 'from' || prev === 'after')) base = 'since';
+    else if (
+      i >= 0 &&
+      prev &&
+      /^[a-z]+$/.test(prev) &&
+      ![
+        'a',
+        'an',
+        'the',
+        'to',
+        'for',
+        'of',
+        'with',
+        'and',
+        'in',
+        'on',
+        'at',
+        'into',
+        'as',
+      ].includes(prev)
+    )
+      base = camel(prev);
+    else if (i >= 0 && next && /^[a-z]+$/.test(next) && !COMMON.has(next))
+      base = `${camel(next)}Name`;
+  }
+  if (!base && SEMVER.test(value)) base = 'version';
+  if (!base && /[/\\]|\.[a-z0-9]{1,5}$/i.test(value))
+    base = a?.kind === 'write' ? 'outputPath' : 'path';
+  if (!base || /^\d/.test(base)) base = 'value';
+  let name = base;
+  for (let n = 2; used.has(name); n++) name = `${base}${n}`;
+  used.add(name);
+  return name;
+}
+
+const SLUG_SKIP = new Set(
+  'the a an to and please of for my it its with from in on at into this that these those one like since by as then also just can you could would'.split(
+    ' ',
+  ),
+);
+
+function slug(text: string): string {
+  const words = text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w && !SLUG_SKIP.has(w));
+  return [...new Set(words)].slice(0, 4).join('-').replace(/-+/g, '-').slice(0, 48) || 'task';
+}
+
+export interface PlanOptions {
+  name?: string;
+  description?: string;
+  /** Keep every literal (no params, no holes): the reference replay the verifier compares to. */
+  literal?: boolean;
+}
+
+export type PlanResult =
+  | { ok: true; plan: ScriptPlan; warnings: string[] }
+  | { ok: false; reason: string };
+
+const UNSUPPORTED: Record<string, string> = {
+  mcp: 'an MCP tool',
+  web: 'a web fetch or search',
+  other: 'a tool scripts cannot replay',
+};
+
+export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
+  const warnings: string[] = [];
+  const kept = ep.actions.filter(
+    (a) => a.pruned === null && a.kind !== 'search' && !(a.kind === 'other' && a.effect === 'pure'),
+  );
+  const blocker = kept.find((a) => a.kind in UNSUPPORTED);
+  if (blocker)
+    return {
+      ok: false,
+      reason: `This task uses ${UNSUPPORTED[blocker.kind]} (${blocker.tool}), which Reflex cannot turn into a script yet.`,
+    };
+  const changes = kept.filter(
+    (a) =>
+      a.kind === 'write' ||
+      a.kind === 'edit' ||
+      (a.kind === 'shell' && a.effect !== 'read' && a.effect !== 'pure'),
+  );
+  if (changes.length === 0 && (ep.finalMessage ?? '').length > 280) {
+    return {
+      ok: false,
+      reason:
+        'This task is mostly judgment (the result was an answer, not changes); a script would not save much.',
+    };
+  }
+  if (kept.length === 0)
+    return {
+      ok: false,
+      reason: 'Nothing in this task changed anything or produced output worth replaying.',
+    };
+
+  const prompts = ep.prompts.join('\n');
+  const bindings: Binding[] = [];
+  const used = new Set<string>();
+  let nextId = 1;
+  const add = (b: Omit<Binding, 'id'>): Binding => {
+    const full = { ...b, id: `b${nextId++}` };
+    bindings.push(full);
+    return full;
+  };
+  const outputOf = (a: Action) => a.result.output;
+  const literal = opts.literal === true;
+
+  if (!literal) {
+    // 1. Parameters: literals the user typed that show up in what Claude did.
+    const allInputs = kept.flatMap((a) => inputsOf(a).map((text) => ({ a, text })));
+    const args = new Set(kept.flatMap((a) => (a.kind === 'shell' ? [...shellArgs(a)] : [])));
+    for (const value of promptCandidates(ep.prompts).sort((x, y) => y.length - x.length)) {
+      if (WELL_KNOWN_FILES.has(value)) continue;
+      const plainWord = !isSpecific(value);
+      const hit = allInputs.find(({ text }) => {
+        if (plainWord) return args.has(value) && text.includes(value);
+        const i = text.indexOf(value);
+        return i >= 0 && boundaryOk(text, i, value);
+      });
+      if (!hit || bindings.some((b) => b.value.includes(value))) continue;
+      const smallVocab = /^(?:patch|minor|major|prerelease|true|false|yes|no|on|off)$/.test(value);
+      add({
+        value,
+        kind: 'param',
+        name: nameFromValue(value, hit.a, prompts, used),
+        param: smallVocab
+          ? /^(?:patch|minor|major|prerelease)$/.test(value)
+            ? {
+                type: 'enum',
+                options: ['patch', 'minor', 'major'],
+                required: false,
+                description: 'which part of the version to bump',
+              }
+            : { type: 'boolean', required: false, description: '' }
+          : {
+              type: /^\d+$/.test(value) ? 'number' : 'string',
+              required: true,
+              description: `for example ${value}`,
+            },
+      });
+    }
+
+    // 2. Case variants of parameters ("Card" typed, "card" used in a class name).
+    for (const p of [...bindings]) {
+      for (const t of ['lower', 'capitalize', 'upper'] as Transform[]) {
+        const v = applyTransform(t, p.value);
+        if (v === p.value || bindings.some((b) => b.value === v)) continue;
+        if (allInputs.some(({ text }) => text.includes(v)))
+          add({
+            value: v,
+            kind: 'derived',
+            name: `${p.name}${t === 'lower' ? 'Lower' : t === 'upper' ? 'Upper' : 'Cap'}`,
+            derived: { of: p.id, transform: t },
+          });
+      }
+    }
+
+    // 3. Env: the date the task ran.
+    const d = new Date(ep.startedAt);
+    const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (allInputs.some(({ text }) => text.includes(today)))
+      add({ value: today, kind: 'env', name: 'today', env: 'env.today()' });
+
+    // 4. Derived: specific tokens produced by an earlier step's output.
+    kept.forEach((a, idx) => {
+      for (const text of inputsOf(a)) {
+        for (const tok of salientTokens(text)) {
+          if (!isSpecific(tok) || bindings.some((b) => b.value === tok || b.value.includes(tok)))
+            continue;
+          if (existsSync(join(ep.repo.root, tok))) continue; // a path in the repo is a constant
+          for (let j = idx - 1; j >= 0; j--) {
+            const src = kept[j]!;
+            if (src.failed) continue;
+            const out = outputOf(src);
+            const how = out.includes(tok) ? learnExtraction(out, tok) : null;
+            if (how && applyExtraction(how, out) === tok) {
+              add({
+                value: tok,
+                kind: 'derived',
+                name: nameFromValue(tok, a, prompts, used),
+                derived: { from: src.seq, how },
+              });
+              break;
+            }
+          }
+          // A version one bump past a derived or typed version.
+          if (SEMVER.test(tok) && !bindings.some((b) => b.value === tok)) {
+            for (const b of [...bindings]) {
+              if (!SEMVER.test(b.value)) continue;
+              const part = (['patch', 'minor', 'major'] as const).find(
+                (p) => bumpVersion(b.value, p) === tok,
+              );
+              if (part) {
+                add({
+                  value: tok,
+                  kind: 'derived',
+                  name: `next${b.name.charAt(0).toUpperCase()}${b.name.slice(1)}`,
+                  derived: { of: b.id, transform: `bump-${part}` },
+                });
+                break;
+              }
+            }
+          }
+        }
+      }
+    });
+  }
+
+  // 5. Steps.
+  const steps: StepPlan[] = [];
+  const stepNames = new Set<string>();
+  const uniqueName = (n: string) => {
+    let name = n;
+    for (let i = 2; stepNames.has(name); i++) name = `${n} (${i})`;
+    stepNames.add(name);
+    return name;
+  };
+  const varNames = new Set<string>([...used]);
+  const outVar = (a: Action) => {
+    const camelize = (s: string) =>
+      s.replace(/[^A-Za-z0-9]+(.)?/g, (_, c?: string) => (c ? c.toUpperCase() : ''));
+    let base: string;
+    if (a.kind === 'read')
+      base = `${camelize(
+        String(a.args.path ?? 'file')
+          .split('/')
+          .pop()!,
+      )}Text`;
+    else {
+      const words = ((a.args.commands as { argv: string[] }[] | undefined)?.[0]?.argv ?? [])
+        .filter((w) => /^[a-z][a-z0-9-]*$/i.test(w))
+        .slice(0, 2);
+      base = camelize(words.join('-')) || `step${a.seq}`;
+    }
+    base = base.charAt(0).toLowerCase() + base.slice(1);
+    base = base.replace(/^[^a-zA-Z_]+/, '') || `step${a.seq}`;
+    let name = base;
+    for (let n = 2; varNames.has(name); n++) name = `${base}${n}`;
+    varNames.add(name);
+    return name;
+  };
+
+  for (const a of kept) {
+    if (a.kind === 'read') {
+      steps.push({ kind: 'read', seq: a.seq, path: String(a.args.path), outputVar: outVar(a) });
+      continue;
+    }
+    if (a.kind === 'shell') {
+      const command = String(a.args.command ?? '');
+      const description = typeof a.args.description === 'string' ? a.args.description : undefined;
+      const words = (a.args.commands as { argv: string[] }[] | undefined)?.[0]?.argv ?? [];
+      const step: StepPlan = {
+        kind: 'sh',
+        seq: a.seq,
+        name: uniqueName(description ?? `run ${words.slice(0, 2).join(' ')}`.trim()),
+        command,
+        template: literal ? lit(command) : shellTemplate(command, bindings),
+        external: a.effect === 'external' || a.effect === 'unknown',
+      };
+      if (description && description !== step.name) step.comment = description;
+      step.outputVar = outVar(a);
+      steps.push(step);
+      continue;
+    }
+    if (a.kind === 'write') {
+      const path = String(a.args.path ?? '');
+      const content = textOf(a.args.content);
+      let tpl = literal ? lit(content) : substitute(content, bindings);
+      if (!literal && PROSE_FILE.test(path)) {
+        const hole = judgmentFor(content, a, kept, ep, used, add);
+        if (hole) tpl = [{ ref: hole.id }];
+      }
+      steps.push({
+        kind: 'write',
+        seq: a.seq,
+        name: uniqueName(`write ${path}`),
+        path: literal ? lit(path) : substitute(path, bindings),
+        content: tpl,
+      });
+      continue;
+    }
+    if (a.kind === 'edit') {
+      const path = String(a.args.path ?? '');
+      const hunks = ((a.args.hunks as EditHunk[] | undefined) ?? []).map((h) => {
+        let newT = literal ? lit(h.new) : substitute(h.new, bindings);
+        if (
+          !literal &&
+          PROSE_FILE.test(path) &&
+          h.new.startsWith(h.old) &&
+          h.new.length > h.old.length
+        ) {
+          const inserted = h.new.slice(h.old.length);
+          const hole = judgmentFor(inserted, a, kept, ep, used, add);
+          if (hole) newT = [...lit(h.old), { ref: hole.id }];
+        }
+        return {
+          old: literal ? lit(h.old) : substitute(h.old, bindings),
+          new: newT,
+          replaceAll: h.replaceAll,
+        };
+      });
+      steps.push({
+        kind: 'edit',
+        seq: a.seq,
+        name: uniqueName(`edit ${path}`),
+        path: literal ? lit(path) : substitute(path, bindings),
+        hunks,
+      });
+    }
+  }
+
+  // Drop bindings nothing refers to (a derived value only used by a dropped step, say).
+  const referenced = new Set<string>();
+  const visit = (t: Template) => {
+    for (const r of t.flatMap((p) => ('ref' in p ? [p.ref] : []))) {
+      if (referenced.has(r)) continue;
+      referenced.add(r);
+      const b = bindings.find((x) => x.id === r);
+      if (b?.derived && 'of' in b.derived) visit([{ ref: b.derived.of }]);
+    }
+  };
+  for (const s of steps) {
+    if (s.kind === 'sh') visit(s.template);
+    if (s.kind === 'write') {
+      visit(s.path);
+      visit(s.content);
+    }
+    if (s.kind === 'edit') {
+      visit(s.path);
+      for (const h of s.hunks) {
+        visit(h.old);
+        visit(h.new);
+      }
+    }
+  }
+  const live = bindings.filter((b) => referenced.has(b.id));
+  const liveFrom = new Set(
+    live.flatMap((b) => (b.derived && 'from' in b.derived ? [b.derived.from] : [])),
+  );
+  const liveInputs = new Set(live.flatMap((b) => b.judgment?.inputs ?? []));
+  const finalSteps = steps.filter(
+    (s) => s.kind !== 'read' || liveFrom.has(s.seq) || liveInputs.has(s.seq),
+  );
+  for (const s of finalSteps) {
+    if (s.kind === 'sh' && !liveFrom.has(s.seq) && !liveInputs.has(s.seq)) {
+      delete s.outputVar;
+      // A read-only command kept by pruning was there for its output: show it.
+      const a = kept.find((x) => x.seq === s.seq)!;
+      if (a.effect === 'read' || a.effect === 'pure') s.logOutput = true;
+    }
+  }
+
+  const judgments = live.filter((b) => b.kind === 'judgment').length;
+  const changing = finalSteps.filter((s) => s.kind !== 'read').length;
+  if (judgments > 0 && judgments * 2 > changing) {
+    return {
+      ok: false,
+      reason:
+        'This task is mostly judgment (most of its output had to be written fresh); a script would not save much.',
+    };
+  }
+
+  const effects = new Set<EffectClass>();
+  for (const a of kept) {
+    if (a.kind === 'read' && !finalSteps.some((s) => s.seq === a.seq)) continue;
+    if (a.effect !== 'pure') effects.add(a.effect);
+  }
+  if (effects.has('unknown')) effects.add('external');
+  if (effects.has('external') || effects.has('local-write')) effects.add('read');
+  const intent = ep.prompts[0] ?? ep.intent;
+  // Name and describe the general task, not this run of it: "tag <tag> and push the tag".
+  let general = (intent.split('\n')[0] ?? '').slice(0, 160);
+  let bare = general;
+  for (const b of live
+    .filter((x) => x.kind === 'param')
+    .sort((x, y) => y.value.length - x.value.length)) {
+    general = general.split(b.value).join(`<${b.name}>`);
+    bare = bare.split(b.value).join(' ');
+  }
+  const plan: ScriptPlan = {
+    name: opts.name ?? slug(bare),
+    description: opts.description ?? general.slice(0, 120),
+    intent: ep.intent,
+    episodeId: ep.id,
+    recordedAt: ep.startedAt,
+    bindings: live,
+    steps: finalSteps,
+    effects: EFFECT_ORDER.filter((e) => effects.has(e)),
+  };
+  return { ok: true, plan, warnings };
+}
+
+/** Bash source for a recorded command with binding references spliced into its words. */
+export function shellTemplate(command: string, bindings: Binding[]): Template {
+  if (bindings.length === 0) return lit(command);
+  const list = tryParseBash(command);
+  if (!list || /<</.test(command)) return lit(command);
+  const out: Part[] = [];
+  let pos = 0;
+  const words = list.items.flatMap((i) =>
+    i.pipeline.commands.flatMap((c) =>
+      c.type === 'command'
+        ? [...c.assignments, ...c.words, ...c.redirects.map((r) => r.target)]
+        : [],
+    ),
+  );
+  for (const w of words) {
+    if (w.expands) continue;
+    const start = command.indexOf(w.text, pos);
+    if (start === -1) continue;
+    const parts = substitute(w.value, bindings);
+    if (!parts.some((p) => 'ref' in p)) continue;
+    if (start > pos) out.push({ lit: command.slice(pos, start) });
+    for (const p of parts)
+      out.push('ref' in p ? p : { lit: quoteArg(p.lit) === p.lit ? p.lit : quoteArg(p.lit) });
+    pos = start + w.text.length;
+  }
+  if (pos < command.length) out.push({ lit: command.slice(pos) });
+  // Sanity: the template must still parse once references are filled with their values.
+  const filled = out
+    .map((p) => ('ref' in p ? quoteArg(bindings.find((b) => b.id === p.ref)?.value ?? '') : p.lit))
+    .join('');
+  try {
+    parseBash(filled);
+  } catch {
+    return lit(command);
+  }
+  return out;
+}
+
+function judgmentFor(
+  text: string,
+  a: Action,
+  kept: Action[],
+  ep: Episode,
+  used: Set<string>,
+  add: (b: Omit<Binding, 'id'>) => Binding,
+): Binding | null {
+  const toks = [...salientTokens(text)];
+  if (toks.length < 3) return null;
+  let best: { a: Action; share: number } | null = null;
+  for (const src of kept) {
+    if (src.seq >= a.seq || src.failed || src.kind === 'write' || src.kind === 'edit') continue;
+    const out = src.result.output;
+    if (out.includes(text.trim())) continue;
+    const share = toks.filter((t) => out.includes(t)).length / toks.length;
+    if (share >= 0.4 && (!best || share > best.share)) best = { a: src, share };
+  }
+  if (!best) return null;
+  const path = String(a.args.path ?? 'the file');
+  let name = 'entry';
+  const base = /changelog/i.test(path)
+    ? 'changelogEntry'
+    : /readme/i.test(path)
+      ? 'readmeSection'
+      : 'content';
+  name = base;
+  for (let n = 2; used.has(name); n++) name = `${base}${n}`;
+  used.add(name);
+  const example = text.length > 1500 ? `${text.slice(0, 1500)}\n...` : text;
+  return add({
+    value: text,
+    kind: 'judgment',
+    name,
+    judgment: {
+      purpose: `${a.kind === 'edit' ? 'new section for' : 'content of'} ${path}`,
+      inputs: [best.a.seq],
+      instructions: `Task: ${ep.prompts[0] ?? ep.intent}\nWrite the ${a.kind === 'edit' ? 'text to insert into' : 'full content of'} ${path} from the input. Match the format of this earlier result:\n${example}`,
+      maxOutputTokens: Math.min(2000, Math.max(200, Math.ceil(text.length / 2))),
+    },
+  });
+}

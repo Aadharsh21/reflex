@@ -71,6 +71,7 @@ export function isFollowUp(prompt: string, first: string, actionsSoFar: number):
 
 interface Draft {
   prompts: string[];
+  head: string | null;
   lines: JournalLine[];
   startedAt: number;
   endedAt: number;
@@ -110,6 +111,7 @@ export function segment(lines: JournalLine[], opts: SegmentOptions): Episode[] {
   const open = (prompt: string | null, ts: number): Draft => {
     const d: Draft = {
       prompts: prompt === null ? [] : [prompt],
+      head,
       lines: [],
       startedAt: ts,
       endedAt: ts,
@@ -131,6 +133,7 @@ export function segment(lines: JournalLine[], opts: SegmentOptions): Episode[] {
           cur.prompts.push(prompt);
           cur.stopped = false;
         } else {
+          if (typeof line.data.gitHead === 'string') head = line.data.gitHead;
           cur = open(prompt, line.ts);
         }
         cur.endedAt = line.ts;
@@ -155,7 +158,6 @@ export function segment(lines: JournalLine[], opts: SegmentOptions): Episode[] {
     }
   }
 
-  const repo: RepoFingerprint = { root: opts.root, head, markers: opts.markers ?? [] };
   return drafts
     .filter((d) => d.prompts.length > 0 || d.lines.length > 0)
     .map((d, index) => {
@@ -167,7 +169,11 @@ export function segment(lines: JournalLine[], opts: SegmentOptions): Episode[] {
         id: `${session}#${index}`,
         sessionId: session,
         index,
-        repo,
+        repo: {
+          root: opts.root,
+          head: d.head,
+          markers: opts.markers ?? [],
+        } satisfies RepoFingerprint,
         prompts: d.prompts,
         intent: d.prompts.join('\n'),
         actions,

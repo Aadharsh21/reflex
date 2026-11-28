@@ -10,6 +10,11 @@
     "./*": "./src/*.ts"
   },
   "dependencies": {
-    "@reflex/core": "workspace:*"
+    "@reflex/core": "workspace:*",
+    "@reflex/llm": "workspace:*"
+  },
+  "devDependencies": {
+    "@aadharsh21/reflex": "workspace:*",
+    "@reflex/runtime": "workspace:*"
   }
 }

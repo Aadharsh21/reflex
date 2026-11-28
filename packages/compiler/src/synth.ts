@@ -1,0 +1,309 @@
+// biome-ignore-all lint/suspicious/noTemplateCurlyInString: this file writes TypeScript source that contains template literals
+import { substitute } from './generalize.ts';
+import type { Binding, Extraction, ScriptPlan, StepPlan, Template } from './plan.ts';
+
+/**
+ * Deterministic code generation: a ScriptPlan becomes one readable TypeScript file against the
+ * runtime SDK. Named steps, a comment for each step Claude described, params with
+ * descriptions, and small helpers only when used.
+ */
+
+function quote(s: string): string {
+  return `'${s.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r').replace(/\t/g, '\\t')}'`;
+}
+
+function escapeTemplate(s: string): string {
+  return s.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${');
+}
+
+function regexLiteral(source: string): string {
+  return `/${source.replace(/(^|[^\\])\//g, '$1\\/')}/m`;
+}
+
+interface Ctx {
+  byId: Map<string, Binding>;
+  sourceVar: Map<number, string>;
+  helpers: Set<'pick' | 'bump'>;
+  uses: Set<string>;
+}
+
+function expr(id: string, ctx: Ctx): string {
+  const b = ctx.byId.get(id);
+  if (!b) throw new Error(`unknown binding ${id}`);
+  switch (b.kind) {
+    case 'param':
+      ctx.uses.add('params');
+      return `params.${b.name}`;
+    case 'env':
+      ctx.uses.add('env');
+      return b.env ?? 'env.today()';
+    case 'judgment':
+      return b.name;
+    case 'derived': {
+      const d = b.derived!;
+      if ('from' in d) return b.name;
+      const inner = expr(d.of, ctx);
+      switch (d.transform) {
+        case 'lower':
+          return `${inner}.toLowerCase()`;
+        case 'upper':
+          return `${inner}.toUpperCase()`;
+        case 'capitalize':
+          return `(${inner}.charAt(0).toUpperCase() + ${inner}.slice(1))`;
+        default:
+          ctx.helpers.add('bump');
+          return `bumpVersion(${inner}, '${d.transform.slice(5)}')`;
+      }
+    }
+  }
+}
+
+/** A JS string expression for a template. */
+function jsString(t: Template, ctx: Ctx): string {
+  if (t.length === 0) return "''";
+  if (t.length === 1 && 'ref' in t[0]!) return expr(t[0].ref, ctx);
+  if (t.every((p) => 'lit' in p) && !t.some((p) => 'lit' in p && p.lit.includes('\n'))) {
+    return quote(t.map((p) => ('lit' in p ? p.lit : '')).join(''));
+  }
+  return `\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${${expr(p.ref, ctx)}}`)).join('')}\``;
+}
+
+/** An `sh` tagged template: literal parts are Bash source, references are quoted by `sh`. */
+function shTemplate(t: Template, ctx: Ctx): string {
+  return `sh\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${${expr(p.ref, ctx)}}`)).join('')}\``;
+}
+
+function extraction(how: Extraction, source: string, what: string, ctx: Ctx): string {
+  ctx.helpers.add('pick');
+  switch (how.type) {
+    case 'trim':
+      return `pick(${source}.trim(), ${quote(what)})`;
+    case 'regex':
+      return `pick(${regexLiteral(how.source)}.exec(${source})?.[1], ${quote(what)})`;
+    case 'json': {
+      const path = how.path
+        .map((k) =>
+          typeof k === 'number'
+            ? `[${k}]`
+            : /^[A-Za-z_$][\w$]*$/.test(k)
+              ? `.${k}`
+              : `[${quote(k)}]`,
+        )
+        .join('?.');
+      return `pick(JSON.parse(${source})?${path.startsWith('[') ? '.' : ''}${path}, ${quote(what)})`;
+    }
+  }
+}
+
+function paramSchema(b: Binding): string {
+  const p = b.param!;
+  const desc = p.description || `recorded as ${b.value}`;
+  let s: string;
+  switch (p.type) {
+    case 'enum': {
+      const options = p.options?.includes(b.value) ? p.options : [...(p.options ?? []), b.value];
+      s = `z.enum([${options.map(quote).join(', ')}])`;
+      break;
+    }
+    case 'boolean':
+      s = 'z.boolean()';
+      break;
+    case 'number':
+      s = 'z.number()';
+      break;
+    default:
+      s = 'z.string().min(1)';
+  }
+  if (!p.required) {
+    const v =
+      p.type === 'boolean'
+        ? String(/^(?:true|yes|on)$/.test(b.value))
+        : p.type === 'number'
+          ? b.value
+          : quote(b.value);
+    s += `.default(${v})`;
+  }
+  return `${s}.describe(${quote(desc)})`;
+}
+
+function header(plan: ScriptPlan): string {
+  const lines = [
+    `${plan.intent.split('\n')[0]}`,
+    '',
+    `Compiled by Reflex from episode ${plan.episodeId}, recorded ${new Date(plan.recordedAt).toISOString().slice(0, 10)}.`,
+  ];
+  const params = plan.bindings.filter((b) => b.kind === 'param');
+  const holes = plan.bindings.filter((b) => b.kind === 'judgment');
+  if (params.length) {
+    lines.push('', 'Parameters (recorded values):');
+    for (const b of params) lines.push(`  ${b.name}: ${JSON.stringify(b.value)}`);
+  }
+  if (holes.length)
+    lines.push('', `AI holes: ${holes.map((h) => h.judgment!.purpose).join('; ')}.`);
+  return `/**\n${lines.map((l) => ` *${l ? ` ${l.replace(/\*\//g, '*\\/')}` : ''}`).join('\n')}\n */`;
+}
+
+export function synthesize(plan: ScriptPlan): string {
+  const ctx: Ctx = {
+    byId: new Map(plan.bindings.map((b) => [b.id, b])),
+    sourceVar: new Map(),
+    helpers: new Set(),
+    uses: new Set(),
+  };
+  const body: string[] = [];
+  const declared = new Set<string>();
+
+  const declareDerived = (seq: number, source: string, label: string) => {
+    for (const b of plan.bindings) {
+      if (
+        b.kind === 'derived' &&
+        b.derived &&
+        'from' in b.derived &&
+        b.derived.from === seq &&
+        !declared.has(b.id)
+      ) {
+        declared.add(b.id);
+        body.push(
+          `    const ${b.name} = ${extraction(b.derived.how, source, `${b.name} in ${label}`, ctx)};`,
+        );
+      }
+    }
+  };
+
+  const declareHoles = (s: StepPlan) => {
+    const refs: string[] = [];
+    if (s.kind === 'write') refs.push(...s.content.flatMap((p) => ('ref' in p ? [p.ref] : [])));
+    if (s.kind === 'edit')
+      refs.push(...s.hunks.flatMap((h) => h.new.flatMap((p) => ('ref' in p ? [p.ref] : []))));
+    for (const r of refs) {
+      const b = ctx.byId.get(r);
+      if (b?.kind !== 'judgment' || declared.has(b.id)) continue;
+      declared.add(b.id);
+      ctx.uses.add('hole');
+      const j = b.judgment!;
+      const inputs = j.inputs
+        .map((seq) => ctx.sourceVar.get(seq))
+        .filter((v): v is string => v !== undefined);
+      const input =
+        inputs.length === 1
+          ? inputs[0]!
+          : `{ ${inputs.map((v, i) => `input${i + 1}: ${v}`).join(', ')} }`;
+      body.push(`    // Judgment: written fresh each run from the step output above.`);
+      body.push(`    const ${b.name} = await hole.write(${quote(j.purpose)}, {`);
+      body.push(`      input: ${input},`);
+      body.push(
+        `      instructions: ${jsString(
+          substitute(j.instructions, plan.bindings, (x) => x.kind === 'param'),
+          ctx,
+        )},`,
+      );
+      body.push(`      maxOutputTokens: ${j.maxOutputTokens},`);
+      body.push('    });');
+    }
+  };
+
+  for (const s of plan.steps) {
+    if (body.length > 0) body.push('');
+    declareHoles(s);
+    switch (s.kind) {
+      case 'read': {
+        ctx.uses.add('fs');
+        body.push(`    const ${s.outputVar} = await fs.read(${quote(s.path)});`);
+        ctx.sourceVar.set(s.seq, s.outputVar);
+        declareDerived(s.seq, s.outputVar, s.path);
+        break;
+      }
+      case 'sh': {
+        ctx.uses.add('sh');
+        ctx.uses.add('step');
+        if (s.comment) body.push(`    // ${s.comment.replace(/\n/g, ' ')}`);
+        const call = `${s.external ? 'step.external' : 'step'}(${quote(s.name)}, () => ${shTemplate(s.template, ctx)})`;
+        const v = s.outputVar ?? (s.logOutput ? `out${s.seq}` : undefined);
+        body.push(v ? `    const ${v} = await ${call};` : `    await ${call};`);
+        if (v) {
+          ctx.sourceVar.set(s.seq, `${v}.stdout`);
+          declareDerived(s.seq, `${v}.stdout`, `the output of ${s.name}`);
+        }
+        if (s.logOutput) {
+          ctx.uses.add('log');
+          body.push(`    log(${v}.stdout.trim());`);
+        }
+        break;
+      }
+      case 'write':
+        ctx.uses.add('fs');
+        ctx.uses.add('step');
+        body.push(
+          `    await step(${quote(s.name)}, () => fs.write(${jsString(s.path, ctx)}, ${jsString(s.content, ctx)}));`,
+        );
+        break;
+      case 'edit': {
+        ctx.uses.add('fs');
+        ctx.uses.add('step');
+        const hunks = s.hunks.map(
+          (h) =>
+            `{ old: ${jsString(h.old, ctx)}, new: ${jsString(h.new, ctx)}${h.replaceAll ? ', replaceAll: true' : ''} }`,
+        );
+        body.push(`    await step(${quote(s.name)}, () =>`);
+        body.push(`      fs.edit(${jsString(s.path, ctx)}, ${hunks.join(', ')}),`);
+        body.push('    );');
+        break;
+      }
+    }
+  }
+
+  const params = plan.bindings.filter((b) => b.kind === 'param');
+  const order = ['params', 'sh', 'fs', 'hole', 'step', 'env', 'log'];
+  const destructure = order.filter((k) => ctx.uses.has(k));
+  const helpers: string[] = [];
+  if (ctx.helpers.has('pick')) {
+    helpers.push(
+      [
+        '',
+        '/** A value read from an earlier step; stops the run with a clear message if it is missing. */',
+        'function pick(found: unknown, what: string): string {',
+        "  if (typeof found !== 'string' && typeof found !== 'number') throw new Error(`Could not find ${what}`);",
+        "  if (found === '') throw new Error(`Could not find ${what}`);",
+        '  return String(found);',
+        '}',
+      ].join('\n'),
+    );
+  }
+  if (ctx.helpers.has('bump')) {
+    helpers.push(
+      [
+        '',
+        '/** The next semantic version: bumpVersion("1.4.2", "minor") is "1.5.0". */',
+        "function bumpVersion(version: string, part: 'patch' | 'minor' | 'major'): string {",
+        "  const prefix = version.startsWith('v') ? 'v' : '';",
+        "  const [major = 0, minor = 0, patch = 0] = version.replace(/^v/, '').split(/[.-]/).map(Number);",
+        "  if (part === 'major') return `${prefix}${major + 1}.0.0`;",
+        "  if (part === 'minor') return `${prefix}${major}.${minor + 1}.0`;",
+        '  return `${prefix}${major}.${minor}.${patch + 1}`;',
+        '}',
+      ].join('\n'),
+    );
+  }
+
+  const imports = params.length ? 'defineReflex, z' : 'defineReflex';
+  const lines = [
+    `import { ${imports} } from '@aadharsh21/reflex/runtime';`,
+    '',
+    header(plan),
+    'export default defineReflex({',
+    `  name: ${quote(plan.name)},`,
+    `  description: ${quote(plan.description)},`,
+  ];
+  if (params.length) {
+    lines.push('  params: z.object({');
+    for (const b of params) lines.push(`    ${b.name}: ${paramSchema(b)},`);
+    lines.push('  }),');
+  }
+  lines.push(`  effects: [${plan.effects.map(quote).join(', ')}],`);
+  lines.push('');
+  lines.push(`  async run(${destructure.length ? `{ ${destructure.join(', ')} }` : ''}) {`);
+  lines.push(...body);
+  lines.push('  },');
+  lines.push('});');
+  return `${lines.join('\n')}${helpers.join('\n')}\n`;
+}

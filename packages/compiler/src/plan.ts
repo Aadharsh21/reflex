@@ -1,0 +1,105 @@
+import type { EffectClass } from '@reflex/core/effects';
+
+/** A piece of generated text: a literal, or a reference to a binding. */
+export type Part = { lit: string } | { ref: string };
+export type Template = Part[];
+
+/** How a derived value is pulled out of an earlier step's output. */
+export type Extraction =
+  | { type: 'json'; path: (string | number)[] }
+  | { type: 'regex'; source: string }
+  | { type: 'trim' };
+
+export type Transform =
+  | 'lower'
+  | 'upper'
+  | 'capitalize'
+  | 'bump-patch'
+  | 'bump-minor'
+  | 'bump-major';
+
+export interface ParamSpec {
+  type: 'string' | 'number' | 'boolean' | 'enum';
+  options?: string[];
+  /** Required params must be given each run; optional ones default to the recorded value. */
+  required: boolean;
+  description: string;
+}
+
+/**
+ * A literal from the recorded episode that varies between runs, and where its value comes from
+ * (ARCHITECTURE.md section 7.1 step 6).
+ */
+export interface Binding {
+  id: string;
+  /** The value seen in the recording. */
+  value: string;
+  kind: 'param' | 'env' | 'derived' | 'judgment';
+  /** Parameter or variable name in the generated code. */
+  name: string;
+  param?: ParamSpec;
+  /** TypeScript expression for env values, e.g. `env.today()`. */
+  env?: string;
+  derived?: { from: number; how: Extraction } | { of: string; transform: Transform };
+  judgment?: { purpose: string; inputs: number[]; instructions: string; maxOutputTokens: number };
+}
+
+export interface ShStep {
+  kind: 'sh';
+  seq: number;
+  name: string;
+  comment?: string;
+  /** The recorded command. */
+  command: string;
+  /** Bash source with references; literal parts are raw Bash. */
+  template: Template;
+  external: boolean;
+  /** Variable holding the result, when later steps read its output. */
+  outputVar?: string;
+  /** Print the output (read-only steps whose output was the point of the task). */
+  logOutput?: boolean;
+}
+
+export interface ReadStep {
+  kind: 'read';
+  seq: number;
+  path: string;
+  outputVar: string;
+}
+
+export interface WriteStep {
+  kind: 'write';
+  seq: number;
+  name: string;
+  path: Template;
+  content: Template;
+}
+
+export interface EditStep {
+  kind: 'edit';
+  seq: number;
+  name: string;
+  path: Template;
+  hunks: { old: Template; new: Template; replaceAll: boolean }[];
+}
+
+export type StepPlan = ShStep | ReadStep | WriteStep | EditStep;
+
+export interface ScriptPlan {
+  name: string;
+  description: string;
+  intent: string;
+  episodeId: string;
+  recordedAt: number;
+  bindings: Binding[];
+  steps: StepPlan[];
+  effects: EffectClass[];
+}
+
+export function lit(s: string): Template {
+  return s === '' ? [] : [{ lit: s }];
+}
+
+export function refsOf(t: Template): string[] {
+  return t.flatMap((p) => ('ref' in p ? [p.ref] : []));
+}

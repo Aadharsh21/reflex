@@ -22,7 +22,11 @@ AGENT.md asks for every hook field, CLI flag and plugin key to be checked and pi
 | Plugin skills in `skills/<name>/SKILL.md` with `disable-model-invocation`, `argument-hint`, `allowed-tools` frontmatter give `/reflex:<name>` | `claude plugin validate packages/plugin` passes |
 | CI on GitHub Actions (Windows, macOS, Linux, Node 24) passes the full suite | first run after the M0 to M3 push |
 
-## Not yet verified (needs Aadharsh's machine)
+## Verified in a real session (Windows, 2026-11-28)
+
+On Aadharsh's laptop, with `claude --plugin-dir packages/plugin`: the hooks fired and wrote a journal, `rfx` was on the shell tool's PATH (the `.cmd`/`.ps1` launchers), and `/reflex:save` ran. The shell tool there was **PowerShell** (`tool_name: "PowerShell"`, `tool_input.command`), which led to ADR 0011. The exact `tool_response` shape of the PowerShell tool is still read defensively (`stdout`, `output`, or plain text).
+
+## Originally not verified
 
 The build environment has no Claude login, so a real session with the plugin loaded could not run. Before M1 is called done on real data: run `claude --plugin-dir packages/plugin`, do two tool calls, then `rfx sessions` and `rfx show <id>`. Payload field names the hook reads (`tool_input`, `tool_response`, `tool_use_id`, `duration_ms`, `last_assistant_message`, `error`) come from the docs and are read defensively: a missing field becomes empty, never a crash.
 

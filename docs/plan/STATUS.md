@@ -53,6 +53,7 @@ M0 to M4 are built and tested; CI passes on Windows, macOS and Linux. Next: M5 (
 - [x] F4.1 `rfx save [episode]` and `/reflex:save [name]` (plugin skill). Literal-to-source substitution plus one optional `claude -p` naming call whose proposals are checked (ADR 0008, 0010). 5 of 5 fixture tasks recorded once produce verified scripts with the expected params (bar: 4 of 5).
 - [x] F4.2 Deterministic synthesis: named steps, Claude's step descriptions as comments, typed zod params with descriptions, `step.external` for anything external, helpers only when used. Generated scripts pass `tsc` strict and `biome lint` in tests. The optional Claude readability pass is not built (see ADR 0010).
 - [x] F4.3 Verifier v1: shared-clone sandbox with its own refs and dead remotes (ADR 0009), literal replay as the reference, offline replay of external, unknown and network commands and holes, effect-trace plus full file comparison. Wrong command, wrong file, wrong contents and missing step are all rejected; 0 external effects executed, checked against a local bare remote.
+- [x] Windows: tasks Claude runs through its PowerShell tool compile to `ps` steps and verify (ADR 0011).
 - [x] F4.4 Refusal: open-ended code review, tasks with MCP or web tools, and hole-heavy tasks get a one-line reason.
 
 Coverage (lines): compiler 95.0%, verifier 96.3%, runtime 93.9%, store 95.3%, core 90.6%, llm 88.2%, capture 84.3% (its entry file is tested through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
@@ -72,7 +73,7 @@ Coverage (lines): compiler 95.0%, verifier 96.3%, runtime 93.9%, store 95.3%, co
 
 ## Risks
 
-- Hook payload field names are from the docs; no real session has run with the plugin yet (ADR 0003). This is the biggest open risk: please run one real session (steps in ADR 0003).
+- First real session (Windows) confirmed hooks, journals and `rfx` on PATH, and showed Claude used the PowerShell tool; PowerShell support was added (ADR 0011). Next real check: save the same task again and paste `rfx show <session>` so the PowerShell tool's output shape is confirmed.
 - Scripts in a user's repo do not type-check in their editor yet: the runtime ships no `.d.ts`. They run fine; editor types are planned with M7's runtime hardening.
 - A task that started from uncommitted changes verifies as "inconclusive" (ADR 0009); the draft is kept for review.
 

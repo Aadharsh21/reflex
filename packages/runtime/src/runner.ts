@@ -2,7 +2,13 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { classifyShell, type EffectClass, needsConfirmation } from '@reflex/core/effects';
+import { canonicalCommand } from '@reflex/core/bash';
+import {
+  classifyShell,
+  type EffectClass,
+  needsConfirmation,
+  usesNetwork,
+} from '@reflex/core/effects';
 import { compileGlob } from '@reflex/core/glob';
 import { newId } from '@reflex/core/hash';
 import { z } from 'zod';
@@ -141,6 +147,12 @@ function jsonSafe(v: unknown): unknown {
   }
 }
 
+/** YYYY-MM-DD in the machine's local time zone (what a user means by "today"). */
+export function localDate(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -218,7 +230,9 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
     if (mode === 'dry-run') return effect === 'pure' || effect === 'read' ? 'ran' : 'stubbed';
     if (mode === 'verify') {
       if (kind === 'http' || kind === 'hole') return 'replayed';
-      return needsConfirmation(effect) ? 'replayed' : 'ran';
+      // Verification is offline: anything external, unknown or network-bound replays a recording.
+      if (needsConfirmation(effect) || (kind === 'sh' && usesNetwork(detail))) return 'replayed';
+      return 'ran';
     }
     if (needsConfirmation(effect) && !stepScope.getStore()?.approved)
       await confirmExternal(detail, effect);
@@ -246,8 +260,11 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
         if (outcome === 'stubbed') {
           result = { command, stdout: '', stderr: '', exitCode: 0, stubbed: true };
         } else if (outcome === 'replayed') {
+          const key = canonicalCommand(command);
           const i =
-            cassette?.sh.findIndex((r, k) => !used.sh.has(k) && r.command === command) ?? -1;
+            cassette?.sh.findIndex(
+              (r, k) => !used.sh.has(k) && canonicalCommand(r.command) === key,
+            ) ?? -1;
           if (i >= 0) {
             used.sh.add(i);
             result = { ...cassette!.sh[i]!.result, command, stubbed: true };
@@ -593,7 +610,7 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
     cwd,
     os: process.platform,
     now,
-    today: () => now().toISOString().slice(0, 10),
+    today: () => localDate(now()),
   };
 
   // ---- run ------------------------------------------------------------------------------

@@ -136,7 +136,7 @@ export interface EnvHelpers {
   readonly os: NodeJS.Platform;
   /** Current time; pinned to the recorded time during verification. */
   now(): Date;
-  /** Today's date as YYYY-MM-DD. */
+  /** Today's date as YYYY-MM-DD in the local time zone. */
   today(): string;
 }
 

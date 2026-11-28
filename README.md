@@ -2,7 +2,7 @@
 
 Reflex turns work Claude Code has already done into verified scripts that replay for near-zero tokens. Claude is only asked about small, budgeted judgment calls.
 
-Status: early development (M0 to M3 of 12). See `docs/plan/STATUS.md`.
+Status: early development (M0 to M4 of 12). See `docs/plan/STATUS.md`.
 
 ## Try it from a clone
 
@@ -27,6 +27,7 @@ Inside Claude Code the plugin puts `rfx` on the Bash tool's PATH. Outside it, ad
 | `rfx sessions` / `rfx show <id>` | list captured sessions, print one as episodes and actions |
 | `rfx pause` / `rfx resume` / `rfx forget <id>` | control and delete capture |
 | `rfx doctor` | check the setup (`--live` also tests `claude -p`) |
+| `rfx save [task]` or `/reflex:save [name]` | turn the last task you did with Claude into a verified script |
 | `rfx new <name>` | scaffold `.reflex/scripts/<name>/script.ts` (`-g` for the global library) |
 | `rfx run <name> --key value` | run a script (`--dry-run`, `--yes` to allow external effects) |
 | `rfx list`, `rfx edit`, `rfx rm`, `rfx runs` | manage scripts and runs |

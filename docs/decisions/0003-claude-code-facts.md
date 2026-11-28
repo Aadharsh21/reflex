@@ -18,6 +18,9 @@ AGENT.md asks for every hook field, CLI flag and plugin key to be checked and pi
 | Hook events used: SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, Stop, SessionEnd | hooks reference event table |
 | `claude -p --output-format json` returns `usage`, `total_cost_usd`, `is_error`, `result`, `session_id` | observed in a real (unauthenticated) call in this environment |
 | `--bare` skips hooks and needs `ANTHROPIC_API_KEY` | `claude --help` text |
+| `--json-schema`, `--tools ""`, `--strict-mcp-config`, `--disable-slash-commands`, `--no-session-persistence`, `--max-budget-usd`, `--system-prompt` exist; `--max-turns` does not appear | `claude --help` (ADR 0008) |
+| Plugin skills in `skills/<name>/SKILL.md` with `disable-model-invocation`, `argument-hint`, `allowed-tools` frontmatter give `/reflex:<name>` | `claude plugin validate packages/plugin` passes |
+| CI on GitHub Actions (Windows, macOS, Linux, Node 24) passes the full suite | first run after the M0 to M3 push |
 
 ## Not yet verified (needs Aadharsh's machine)
 

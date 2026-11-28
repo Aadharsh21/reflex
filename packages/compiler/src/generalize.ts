@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { allCommands, argv, parseBash, quoteArg, tryParseBash } from '@reflex/core/bash';
+import { parseBash, quoteArg, tryParseBash } from '@reflex/core/bash';
 import { EFFECT_ORDER, type EffectClass } from '@reflex/core/effects';
 import type { Action, EditHunk, Episode } from '@reflex/core/ir';
 import { textOf } from '@reflex/core/journal';
+import { canonicalPowerShell, parsePowerShell, quotePs } from '@reflex/core/powershell';
 import type {
   Binding,
   Extraction,
@@ -56,6 +57,8 @@ export function promptCandidates(prompts: string[]): string[] {
   }
   for (const m of text.matchAll(/[A-Za-z0-9_][A-Za-z0-9._/@:+-]*[A-Za-z0-9_]|[0-9]/g)) {
     const t = m[0];
+    // `--no-git-tag-version` typed in a prompt is a flag, not a value.
+    if (text[(m.index ?? 0) - 1] === '-') continue;
     if (!COMMON.has(t.toLowerCase())) out.add(t);
   }
   return [...out];
@@ -216,13 +219,16 @@ function inputsOf(a: Action): string[] {
   }
 }
 
+/** argv of every command in a shell action, as parsed at normalization (Bash or PowerShell). */
+function argvLists(a: Action): string[][] {
+  return ((a.args.commands as { argv: string[] }[] | undefined) ?? []).map((c) => c.argv);
+}
+
 /** Shell argument values (not command names) per kept shell action. */
 function shellArgs(a: Action): Set<string> {
-  const list = tryParseBash(String(a.args.command ?? ''));
   const out = new Set<string>();
-  if (!list) return out;
-  for (const c of allCommands(list)) {
-    argv(c).forEach((w, i) => {
+  for (const args of argvLists(a)) {
+    args.forEach((w, i) => {
       const sub = i === 1 && !w.startsWith('-');
       if (i > 0 && !sub) out.add(w);
     });
@@ -243,9 +249,7 @@ function nameFromValue(
       .replace(/^[^a-z]+/, '');
   let base = '';
   if (a?.kind === 'shell') {
-    const list = tryParseBash(String(a.args.command ?? ''));
-    for (const c of list ? allCommands(list) : []) {
-      const args = argv(c);
+    for (const args of argvLists(a)) {
       const i = args.indexOf(value);
       const prev = args[i - 1];
       if (i > 0 && prev?.startsWith('--')) base = camel(prev.slice(2));
@@ -304,7 +308,9 @@ function slug(text: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w && !SLUG_SKIP.has(w));
+    .filter((w) => !w.startsWith('-'))
+    .map((w) => w.replace(/-+$/g, ''))
+    .filter((w) => /[a-z0-9]/.test(w) && !SLUG_SKIP.has(w));
   return [...new Set(words)].slice(0, 4).join('-').replace(/-+/g, '-').slice(0, 48) || 'task';
 }
 
@@ -511,12 +517,14 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
       const command = String(a.args.command ?? '');
       const description = typeof a.args.description === 'string' ? a.args.description : undefined;
       const words = (a.args.commands as { argv: string[] }[] | undefined)?.[0]?.argv ?? [];
+      const shell = a.args.shell === 'powershell' ? 'powershell' : 'bash';
       const step: StepPlan = {
         kind: 'sh',
         seq: a.seq,
         name: uniqueName(description ?? `run ${words.slice(0, 2).join(' ')}`.trim()),
         command,
-        template: literal ? lit(command) : shellTemplate(command, bindings),
+        shell,
+        template: literal ? lit(command) : shellTemplate(command, bindings, shell),
         external: a.effect === 'external' || a.effect === 'unknown',
       };
       if (description && description !== step.name) step.comment = description;
@@ -652,9 +660,42 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
   return { ok: true, plan, warnings };
 }
 
-/** Bash source for a recorded command with binding references spliced into its words. */
-export function shellTemplate(command: string, bindings: Binding[]): Template {
+/** PowerShell source for a recorded command with binding references spliced into its words. */
+function powerShellTemplate(command: string, bindings: Binding[]): Template {
+  const list = parsePowerShell(command);
+  if (!list) return lit(command);
+  const words = list.items.flatMap((i) =>
+    i.commands.flatMap((c) => [
+      ...c.words,
+      ...c.redirects.flatMap((r) => (r.target ? [r.target] : [])),
+    ]),
+  );
+  const out: Part[] = [];
+  let pos = 0;
+  for (const w of words.sort((x, y) => x.start - y.start)) {
+    if (w.expands) continue;
+    const parts = substitute(w.value, bindings);
+    if (!parts.some((p) => 'ref' in p)) continue;
+    if (w.start > pos) out.push({ lit: command.slice(pos, w.start) });
+    // Literal pieces next to a value are quoted, so PowerShell still reads one argument.
+    for (const p of parts) out.push('ref' in p ? p : { lit: quotePs(p.lit) });
+    pos = w.end;
+  }
+  if (pos < command.length) out.push({ lit: command.slice(pos) });
+  const filled = out
+    .map((p) => ('ref' in p ? quotePs(bindings.find((b) => b.id === p.ref)?.value ?? '') : p.lit))
+    .join('');
+  return canonicalPowerShell(filled) === canonicalPowerShell(command) ? out : lit(command);
+}
+
+/** Shell source for a recorded command with binding references spliced into its words. */
+export function shellTemplate(
+  command: string,
+  bindings: Binding[],
+  shell: 'bash' | 'powershell' = 'bash',
+): Template {
   if (bindings.length === 0) return lit(command);
+  if (shell === 'powershell') return powerShellTemplate(command, bindings);
   const list = tryParseBash(command);
   if (!list || /<</.test(command)) return lit(command);
   const out: Part[] = [];

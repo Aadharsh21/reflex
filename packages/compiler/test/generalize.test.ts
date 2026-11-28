@@ -210,3 +210,83 @@ describe('plans and synthesis', () => {
     expect(c.source).toContain('retries: z.number()');
   });
 });
+
+describe('PowerShell recordings (Windows)', () => {
+  const psEpisode = (prompt: string, commands: [string, string][]) => {
+    const b = new SessionBuilder().prompt(prompt);
+    for (const [command, stdout] of commands)
+      b.tool(
+        'PowerShell',
+        { command, description: `Run ${command.split(' ')[0]}` },
+        { stdout, stderr: '' },
+      );
+    return segment(b.stop('Done.').lines, { root: ROOT })[0]!;
+  };
+
+  it('compiles the real-session example into a ps step with a param', async () => {
+    const ep = psEpisode('bump the version with npm version minor --no-git-tag-version', [
+      ['npm version minor --no-git-tag-version', 'v1.1.0'],
+    ]);
+    expect(ep.actions[0]).toMatchObject({
+      kind: 'shell',
+      effect: 'local-write',
+      args: { shell: 'powershell' },
+    });
+    const c = await compileEpisode(ep);
+    if (!c.ok) throw new Error(c.reason);
+    expect(c.source).toContain('ps`npm version ${params.bump} --no-git-tag-version`');
+    expect(c.source).toContain('async run({ params, ps, step })');
+    expect(c.params).toEqual({ bump: 'minor' });
+    expect(c.cassette.sh[0]).toMatchObject({ shell: 'powershell' });
+  });
+
+  it('splices params into quoted PowerShell arguments', async () => {
+    const ep = psEpisode('tag v2.3.0 and push it', [
+      ["git tag 'v2.3.0'", ''],
+      ['git push origin "v2.3.0"', ''],
+    ]);
+    const c = await compileEpisode(ep);
+    if (!c.ok) throw new Error(c.reason);
+    expect(c.source).toContain('ps`git tag ${params.tag}`');
+    expect(c.source).toContain(
+      "step.external('Run git (2)', () => ps`git push origin ${params.tag}`)",
+    );
+  });
+
+  it('keeps complex PowerShell verbatim and treats it as unknown', async () => {
+    const ep = psEpisode('clean up', [
+      ['Get-ChildItem *.log | ForEach-Object { Remove-Item $_ }', ''],
+    ]);
+    const c = await compileEpisode(ep);
+    if (!c.ok) throw new Error(c.reason);
+    expect(c.plan.effects).toContain('unknown');
+    expect(c.source).toContain('ps`Get-ChildItem *.log | ForEach-Object { Remove-Item $_ }`');
+  });
+
+  it('reads PowerShell results in other shapes', () => {
+    const b = new SessionBuilder()
+      .prompt('x')
+      .tool('PowerShell', { command: 'git status' }, 'On branch main');
+    b.tool('PowerShell', { command: 'git log -1' }, { output: 'abc fix' });
+    b.tool('PowerShell', { command: 'git rev-parse HEAD' }, { text: 'deadbeef' });
+    const ep = segment(b.lines, { root: ROOT })[0]!;
+    expect(ep.actions.map((a) => a.result.output)).toEqual([
+      'On branch main',
+      'abc fix',
+      '{"text":"deadbeef"}',
+    ]);
+  });
+});
+
+describe('flags typed in prompts', () => {
+  it('are not parameters (Bash too)', async () => {
+    const b = new SessionBuilder()
+      .prompt('bump the version with npm version minor --no-git-tag-version')
+      .bash('npm version minor --no-git-tag-version', 'v1.1.0')
+      .stop();
+    const c = await compileEpisode(segment(b.lines, { root: ROOT })[0]!);
+    if (!c.ok) throw new Error(c.reason);
+    expect(c.params).toEqual({ bump: 'minor' });
+    expect(c.plan.name).toBe('bump-version-npm');
+  });
+});

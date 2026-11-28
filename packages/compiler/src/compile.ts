@@ -10,6 +10,8 @@ export interface EpisodeCassette {
   now: number;
   sh: {
     command: string;
+    /** Absent means Bash. */
+    shell?: 'bash' | 'powershell';
     result: { command: string; stdout: string; stderr: string; exitCode: number };
   }[];
   http: never[];
@@ -43,15 +45,15 @@ export function episodeCassette(ep: Episode, plan: ScriptPlan): EpisodeCassette 
       .filter((a) => a.kind === 'shell' && a.pruned === null)
       .map((a) => {
         const command = String(a.args.command ?? '');
-        return {
+        const result = {
           command,
-          result: {
-            command,
-            stdout: a.result.output,
-            stderr: '',
-            exitCode: a.result.exitCode ?? 0,
-          },
+          stdout: a.result.output,
+          stderr: '',
+          exitCode: a.result.exitCode ?? 0,
         };
+        return a.args.shell === 'powershell'
+          ? { command, shell: 'powershell' as const, result }
+          : { command, result };
       }),
     http: [],
     holes: plan.bindings

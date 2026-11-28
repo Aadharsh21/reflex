@@ -4,6 +4,7 @@ import { sha256 } from '@reflex/core/hash';
 import type { Action, ActionKind, EditHunk, ResultSummary } from '@reflex/core/ir';
 import { isTruncated, type JournalLine, textOf } from '@reflex/core/journal';
 import { relativize } from '@reflex/core/paths';
+import { classifyPowerShell } from '@reflex/core/powershell';
 
 /**
  * Turns captured tool calls into IR actions: repo-relative POSIX paths, parsed shell commands
@@ -45,11 +46,14 @@ function resultOf(tool: string, response: unknown, failed: boolean, error: unkno
     }
     return textOf(v);
   };
-  if (tool === 'Bash') {
-    const out = take(r.stdout);
+  if (tool === 'Bash' || tool === 'PowerShell') {
+    const out = take(r.stdout ?? r.output);
     const errText = take(r.stderr);
     output = errText ? (out ? `${out}\n${errText}` : errText) : out;
     if (output === '' && typeof response === 'string') output = response;
+    // Shapes we have not seen yet: keep whatever text there is rather than nothing.
+    else if (output === '' && r.stdout === undefined && r.output === undefined && response)
+      output = take(response);
   } else if (tool === 'Read' && r.file) {
     output = take(obj(r.file).content);
   } else if (Array.isArray(r.filenames)) {
@@ -72,7 +76,7 @@ function resultOf(tool: string, response: unknown, failed: boolean, error: unkno
     changedFiles: [],
   };
   if (exitCode !== undefined) summary.exitCode = exitCode;
-  else if (tool === 'Bash') summary.exitCode = failed ? 1 : 0;
+  else if (tool === 'Bash' || tool === 'PowerShell') summary.exitCode = failed ? 1 : 0;
   if (failed) summary.error = textOf(error) || 'failed';
   if (digest) summary.digest = digest;
   return summary;
@@ -139,9 +143,10 @@ export function normalizeToolCall(line: JournalLine, root: string, seq: number):
   const result = { ...base.result };
 
   switch (tool) {
-    case 'Bash': {
+    case 'Bash':
+    case 'PowerShell': {
       const command = textOf(input.command);
-      const shell = classifyShell(command);
+      const shell = tool === 'PowerShell' ? classifyPowerShell(command) : classifyShell(command);
       kind = 'shell';
       effect = shell.effect;
       args = {
@@ -149,6 +154,7 @@ export function normalizeToolCall(line: JournalLine, root: string, seq: number):
         commands: shell.commands.map((c) => ({ argv: c.argv, effect: c.effect })),
         parsed: shell.parsed,
       };
+      if (tool === 'PowerShell') args.shell = 'powershell';
       if (typeof input.description === 'string') args.description = input.description;
       if (input.run_in_background === true) args.background = true;
       break;

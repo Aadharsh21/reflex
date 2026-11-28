@@ -68,9 +68,9 @@ function jsString(t: Template, ctx: Ctx): string {
   return `\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${${expr(p.ref, ctx)}}`)).join('')}\``;
 }
 
-/** An `sh` tagged template: literal parts are Bash source, references are quoted by `sh`. */
-function shTemplate(t: Template, ctx: Ctx): string {
-  return `sh\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${${expr(p.ref, ctx)}}`)).join('')}\``;
+/** An `sh` or `ps` tagged template: literal parts are shell source, references are quoted. */
+function shTemplate(t: Template, ctx: Ctx, tag = 'sh'): string {
+  return `${tag}\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${${expr(p.ref, ctx)}}`)).join('')}\``;
 }
 
 function extraction(how: Extraction, source: string, what: string, ctx: Ctx): string {
@@ -214,10 +214,11 @@ export function synthesize(plan: ScriptPlan): string {
         break;
       }
       case 'sh': {
-        ctx.uses.add('sh');
+        const tag = s.shell === 'powershell' ? 'ps' : 'sh';
+        ctx.uses.add(tag);
         ctx.uses.add('step');
         if (s.comment) body.push(`    // ${s.comment.replace(/\n/g, ' ')}`);
-        const call = `${s.external ? 'step.external' : 'step'}(${quote(s.name)}, () => ${shTemplate(s.template, ctx)})`;
+        const call = `${s.external ? 'step.external' : 'step'}(${quote(s.name)}, () => ${shTemplate(s.template, ctx, tag)})`;
         const v = s.outputVar ?? (s.logOutput ? `out${s.seq}` : undefined);
         body.push(v ? `    const ${v} = await ${call};` : `    await ${call};`);
         if (v) {
@@ -253,7 +254,7 @@ export function synthesize(plan: ScriptPlan): string {
   }
 
   const params = plan.bindings.filter((b) => b.kind === 'param');
-  const order = ['params', 'sh', 'fs', 'hole', 'step', 'env', 'log'];
+  const order = ['params', 'sh', 'ps', 'fs', 'hole', 'step', 'env', 'log'];
   const destructure = order.filter((k) => ctx.uses.has(k));
   const helpers: string[] = [];
   if (ctx.helpers.has('pick')) {

@@ -51,6 +51,8 @@ export interface ShStep {
   comment?: string;
   /** The recorded command. */
   command: string;
+  /** Which shell Claude ran it in: the Bash tool, or the PowerShell tool on Windows. */
+  shell: 'bash' | 'powershell';
   /** Bash source with references; literal parts are raw Bash. */
   template: Template;
   external: boolean;

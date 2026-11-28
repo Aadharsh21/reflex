@@ -3,12 +3,12 @@ name: save
 description: Compile the task just finished in this session into a verified, replayable Reflex script. Only when the user runs /reflex:save.
 argument-hint: "[script-name]"
 disable-model-invocation: true
-allowed-tools: Bash(rfx save:*)
+allowed-tools: Bash(rfx save:*), PowerShell(rfx save:*)
 ---
 
 Save the most recent task in this repository as a Reflex script.
 
-1. Run exactly one command with the Bash tool:
+1. Run exactly one command with your shell tool (Bash, or PowerShell on Windows):
    - If the user gave a name (`$ARGUMENTS` is not empty): `rfx save --name $ARGUMENTS`
    - Otherwise: `rfx save`
 2. Report the result in two or three lines: whether it was saved and verified, the script name, its parameters, and the "Run it" line from the output.

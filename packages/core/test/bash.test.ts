@@ -122,3 +122,13 @@ describe('bash parser', () => {
     );
   });
 });
+
+describe('canonicalCommand', () => {
+  it('ignores quoting style and spacing', async () => {
+    const { canonicalCommand } = await import('../src/bash.ts');
+    expect(canonicalCommand(`git commit -m "a b"`)).toBe(canonicalCommand(`git  commit -m 'a b'`));
+    expect(canonicalCommand('git commit -m x')).not.toBe(canonicalCommand('git commit -m y'));
+    expect(canonicalCommand('echo "x')).toMatch(/^raw:/);
+    expect(canonicalCommand('(cd a && ls) > out')).toBe(canonicalCommand('( cd a  &&  ls ) >out'));
+  });
+});

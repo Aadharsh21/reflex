@@ -251,3 +251,32 @@ describe('effect classification', () => {
     expect(classifyArgv([])[0]).toBe('pure');
   });
 });
+
+describe('usesNetwork', () => {
+  it('flags commands that reach the network', async () => {
+    const { usesNetwork } = await import('../src/effects.ts');
+    for (const c of [
+      'curl https://x.test',
+      'git fetch',
+      'git push',
+      'npm view react',
+      'gh pr list',
+      'sudo npm install',
+      'npx create-app x',
+      'echo "unparsed',
+    ]) {
+      expect(usesNetwork(c), c).toBe(true);
+    }
+    for (const c of [
+      'git status',
+      'git commit -m x',
+      'npm version patch',
+      'npm test',
+      'npx tsc --noEmit',
+      'ls -la',
+      'cat a | grep b',
+    ]) {
+      expect(usesNetwork(c), c).toBe(false);
+    }
+  });
+});

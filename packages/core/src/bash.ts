@@ -522,3 +522,33 @@ export function quoteArg(value: string): string {
   if (/^[A-Za-z0-9_@%+=:,./-]+$/.test(value)) return value;
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
+
+/**
+ * A quoting-independent key for a command: `git commit -m "a b"` and `git commit -m 'a b'`
+ * get the same key. Used to match replays and compare effect traces. Falls back to the
+ * whitespace-normalized text when the command does not parse.
+ */
+export function canonicalCommand(command: string): string {
+  const list = tryParseBash(command);
+  if (!list) return `raw:${command.trim().replace(/\s+/g, ' ')}`;
+  const cmd = (c: Command): unknown =>
+    c.type === 'command'
+      ? {
+          a: c.assignments.map((w) => w.value),
+          w: c.words.map((w) => w.value),
+          r: c.redirects.map((r) => [r.fd, r.op, r.target.value, r.heredoc?.body ?? null]),
+        }
+      : {
+          g: c.type,
+          b: canonicalCommand(render(c.body)),
+          r: c.redirects.map((r) => [r.fd, r.op, r.target.value]),
+        };
+  return JSON.stringify(
+    list.items.map((i) => [
+      i.pipeline.negated,
+      i.pipeline.commands.map(cmd),
+      i.pipeline.pipes,
+      i.op,
+    ]),
+  );
+}

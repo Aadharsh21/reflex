@@ -701,3 +701,88 @@ export function classifyShell(command: string): ShellEffect {
   if (!list) return { effect: 'unknown', commands: [], parsed: false };
   return classifyList(list);
 }
+
+const NETWORK_HEADS = new Set([
+  'curl',
+  'wget',
+  'gh',
+  'ssh',
+  'scp',
+  'sftp',
+  'rsync',
+  'nc',
+  'telnet',
+  'ftp',
+  'http',
+  'https',
+  'xh',
+]);
+const NETWORK_GIT = new Set(['fetch', 'pull', 'clone', 'ls-remote', 'push', 'submodule']);
+const NETWORK_PM = new Set([
+  'view',
+  'info',
+  'show',
+  'outdated',
+  'audit',
+  'search',
+  'install',
+  'i',
+  'ci',
+  'add',
+  'update',
+  'upgrade',
+  'publish',
+  'login',
+  'whoami',
+  'dlx',
+  'x',
+]);
+
+/**
+ * True when a command probably talks to the network, whatever its effect class. Verification
+ * replays these from recordings instead of running them, so it stays offline and deterministic.
+ */
+export function usesNetwork(command: string): boolean {
+  const list = tryParseBash(command);
+  if (!list) return true;
+  return allCommands(list).some((c) => {
+    const args = argv(c);
+    let name = head(args[0] ?? '');
+    let rest = args.slice(1);
+    while (name in WRAPPERS && rest.length) {
+      const inner = WRAPPERS[name]!(rest);
+      name = head(inner[0] ?? '');
+      rest = inner.slice(1);
+    }
+    if (NETWORK_HEADS.has(name)) return true;
+    if (name === 'git') return NETWORK_GIT.has(sub(rest, ['-C', '-c']) ?? '');
+    if (['npm', 'pnpm', 'yarn', 'bun', 'pip', 'pip3', 'gem', 'cargo', 'go'].includes(name)) {
+      const s = sub(rest) ?? '';
+      return NETWORK_PM.has(s) || (name === 'go' && (s === 'get' || s === 'mod'));
+    }
+    if (
+      [
+        'npx',
+        'bunx',
+        'docker',
+        'podman',
+        'kubectl',
+        'helm',
+        'terraform',
+        'aws',
+        'gcloud',
+        'az',
+        'vercel',
+        'netlify',
+        'firebase',
+      ].includes(name)
+    ) {
+      return !(
+        name === 'npx' &&
+        rest.length > 0 &&
+        ['tsc', 'eslint', 'prettier', 'vitest', 'jest', 'biome'].includes(head(rest[0]!))
+      );
+    }
+    return false;
+  });
+}

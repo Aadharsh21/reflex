@@ -12,6 +12,7 @@ import {
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { homePaths, INTERNAL_ENV } from '@reflex/core/home';
+import { claudeCli } from '@reflex/llm';
 import { findBash } from '@reflex/runtime/shell';
 import { type Ctx, distFile } from '../env.ts';
 import { ago, c } from '../format.ts';
@@ -177,7 +178,7 @@ function checkDaemon(env: NodeJS.ProcessEnv): Check {
       };
 }
 
-function checkHoleBackend(env: NodeJS.ProcessEnv, live: boolean): Check {
+async function checkHoleBackend(live: boolean): Promise<Check> {
   const name = 'claude -p for AI holes';
   if (!live) {
     return {
@@ -187,47 +188,29 @@ function checkHoleBackend(env: NodeJS.ProcessEnv, live: boolean): Check {
       fix: 'rfx doctor --live',
     };
   }
-  const r = run(
-    'claude',
-    [
-      '-p',
-      'Reply with the word ok.',
-      '--model',
-      'haiku',
-      '--max-turns',
-      '1',
-      '--tools',
-      '',
-      '--output-format',
-      'json',
-      '--no-session-persistence',
-    ],
-    {
-      ...env,
-      [INTERNAL_ENV]: '1',
-    },
-  );
   try {
-    const j = JSON.parse(r.out) as { is_error?: boolean; result?: string };
-    if (!j.is_error)
-      return { name, status: 'pass', detail: `answered: ${String(j.result).slice(0, 40)}` };
+    const r = await claudeCli({
+      prompt: 'Reply with the word ok.',
+      system: 'Reply with one word.',
+      maxBudgetUsd: 0.02,
+      timeoutMs: 60_000,
+    });
     return {
       name,
-      status: 'fail',
-      detail: String(j.result),
-      fix: 'Run `claude` once and sign in.',
+      status: 'pass',
+      detail: `answered "${r.text.slice(0, 20)}" for $${r.usage.costUsd.toFixed(4)}`,
     };
-  } catch {
+  } catch (err) {
     return {
       name,
       status: 'fail',
-      detail: r.out.slice(0, 120) || 'no output',
+      detail: (err as Error).message.split('\n')[0] ?? 'failed',
       fix: 'Run `claude` once and sign in.',
     };
   }
 }
 
-export function doctor(ctx: Ctx, opts: { live?: boolean } = {}): number {
+export async function doctor(ctx: Ctx, opts: { live?: boolean } = {}): Promise<number> {
   const checks: Check[] = [
     checkNode(),
     checkClaude(),
@@ -236,7 +219,7 @@ export function doctor(ctx: Ctx, opts: { live?: boolean } = {}): number {
     checkBash(),
     checkHome(ctx.env),
     checkDaemon(ctx.env),
-    checkHoleBackend(ctx.env, opts.live === true),
+    await checkHoleBackend(opts.live === true),
   ];
   if (ctx.json) {
     ctx.out(JSON.stringify(checks, null, 2));

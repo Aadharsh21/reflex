@@ -259,3 +259,78 @@ describe('rfx sessions', () => {
     expect(text).toMatch(/^(pass|warn|fail) {2}Node\.js/m);
   });
 });
+
+describe('rfx save', () => {
+  function hook(event: string, payload: Record<string, unknown>) {
+    const r = spawnSync(process.execPath, [HOOK, event], {
+      input: JSON.stringify({ session_id: 'sess-save-1', cwd: repo.dir, ...payload }),
+      env: env(),
+    });
+    expect(r.status).toBe(0);
+  }
+  function bash(command: string, description: string) {
+    const r = spawnSync('bash', ['-c', command], { cwd: repo.dir, encoding: 'utf8' });
+    hook('post-tool-use', {
+      tool_name: 'Bash',
+      tool_input: { command, description },
+      tool_response: { stdout: r.stdout, stderr: r.stderr },
+    });
+  }
+
+  it('compiles the last task into a verified script that runs with new params', () => {
+    hook('session-start', { source: 'startup' });
+    hook('user-prompt-submit', { prompt: 'tag v2.3.0 and push the tag' });
+    bash('git tag v2.3.0', 'Create the tag');
+    bash('git push origin v2.3.0', 'Push the tag');
+    hook('stop', { last_assistant_message: 'Tagged and pushed v2.3.0.' });
+    // The save request itself is a task too; it must not be the one that gets saved.
+    hook('user-prompt-submit', { prompt: '/reflex:save' });
+    hook('post-tool-use', {
+      tool_name: 'Bash',
+      tool_input: { command: 'rfx save' },
+      tool_response: { stdout: '', stderr: '' },
+    });
+
+    const saved = rfx(['save', '--no-llm']);
+    expect(saved.code, saved.out + saved.err).toBe(0);
+    expect(saved.out).toMatch(
+      /Saved tag-push \(project\): verified 1\/1 episodes, 0 external effects executed/,
+    );
+    expect(saved.out).toContain('Run it: rfx run tag-push --tag v2.3.0');
+    expect(existsSync(join(repo.dir, '.reflex', 'scripts', 'tag-push', 'script.ts'))).toBe(true);
+    expect(readdirSync(join(repo.dir, '.reflex', 'scripts', 'tag-push', 'tests'))).toHaveLength(1);
+
+    const again = rfx(['save', '--no-llm']);
+    expect(again.code).toBe(1);
+    expect(again.err).toContain('already exists');
+
+    const dry = rfx(['run', 'tag-push', '--tag', 'v2.4.0', '--dry-run']);
+    expect(dry.code, dry.err).toBe(0);
+    expect(dry.err).toContain('would git tag v2.4.0');
+    const live = rfx(['run', 'tag-push', '--tag', 'v2.4.0', '--yes']);
+    expect(live.code, live.err).toBe(0);
+    expect(git(repo.remote, 'tag')).toContain('v2.4.0');
+
+    const named = rfx(['--json', 'save', 'sess-save#0', '--name', 'tag-and-push', '--no-llm']);
+    expect(JSON.parse(named.out)).toMatchObject({
+      status: 'verified',
+      name: 'tag-and-push',
+      params: { tag: 'v2.3.0' },
+    });
+    expect(rfx(['save', 'nope']).code).toBe(1);
+    expect(rfx(['save', '--name', 'Bad Name']).code).toBe(1);
+  });
+
+  it('refuses tasks that are mostly judgment', () => {
+    hook('user-prompt-submit', { prompt: 'review index.js for problems' });
+    hook('post-tool-use', {
+      tool_name: 'Read',
+      tool_input: { file_path: join(repo.dir, 'index.js') },
+      tool_response: { file: { content: 'export const x = 1;' } },
+    });
+    hook('stop', { last_assistant_message: 'The module is tiny. '.repeat(30) });
+    const r = rfx(['save', '--no-llm']);
+    expect(r.code).toBe(2);
+    expect(r.out).toContain('Not saved: This task is mostly judgment');
+  });
+});

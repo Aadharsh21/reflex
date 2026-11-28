@@ -1,5 +1,6 @@
 import { Command } from 'commander';
 import { doctor } from './commands/doctor.ts';
+import { saveCommand } from './commands/save.ts';
 import {
   editCommand,
   listCommand,
@@ -134,6 +135,20 @@ export function buildProgram(
         flags.param = params;
         return runCommand(ctx, name, rest, flags);
       }),
+    );
+  program
+    .command('save [episode]')
+    .description(
+      'compile a recorded task into a verified script (default: the latest task in this repo)',
+    )
+    .option('-n, --name <name>', 'script name')
+    .option('-g, --global', 'save to the global library')
+    .option('--no-llm', 'name parameters without asking Claude')
+    .action(
+      wrap(
+        (ctx, episode: string | undefined, o: { name?: string; global?: boolean; llm?: boolean }) =>
+          saveCommand(ctx, episode, o),
+      ),
     );
   program
     .command('list')

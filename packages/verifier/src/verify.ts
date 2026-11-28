@@ -1,0 +1,174 @@
+import { allCommands, argv, canonicalCommand, tryParseBash } from '@reflex/core/bash';
+import type { DefinedReflex } from '@reflex/runtime';
+import { type Cassette, type OpEvent, type RunResult, runScript } from '@reflex/runtime/runner';
+import {
+  type CreatedRefs,
+  createSandbox,
+  diffDigests,
+  type Sandbox,
+  treeDigest,
+} from './sandbox.ts';
+
+/**
+ * Verifier v1 (ARCHITECTURE.md section 11). The recorded episode is replayed literally in one
+ * sandbox (the reference) and the candidate script runs with the recorded parameters in a
+ * second sandbox from the same start commit. Reads and local writes run for real; external,
+ * unknown and network effects and AI holes replay the recording. The candidate passes only if
+ * its effect trace and its final files both match the reference.
+ */
+
+export interface VerifyInput {
+  candidate: DefinedReflex;
+  /** The literal replay of the episode (no params, no holes). */
+  reference: DefinedReflex;
+  params: Record<string, unknown>;
+  cassette: Cassette;
+  root: string;
+  head: string | null;
+}
+
+export interface Verdict {
+  status: 'verified' | 'rejected' | 'inconclusive';
+  episodes: number;
+  verifiedEpisodes: number;
+  externalExecuted: number;
+  durationMs: number;
+  mismatches: string[];
+  summary: string;
+  sandbox: Sandbox['kind'];
+}
+
+const WRITE_OP = /^(?:write|append|prepend|edit|remove|mkdir) /;
+
+/** The parts of a run that must match: commands and file changes, in order. */
+export function effectTrace(ops: OpEvent[]): string[] {
+  return ops.flatMap((o) => {
+    if (o.kind === 'sh') return [`sh ${canonicalCommand(o.detail)}`];
+    if (o.kind === 'fs' && WRITE_OP.test(o.detail)) return [`fs ${o.detail}`];
+    if (o.kind === 'http' && !/^(?:GET|HEAD|OPTIONS) /.test(o.detail)) return [`http ${o.detail}`];
+    return [];
+  });
+}
+
+function shown(sig: string): string {
+  if (!sig.startsWith('sh ')) return sig;
+  try {
+    const items = JSON.parse(sig.slice(3)) as [boolean, { w?: string[] }[]][];
+    return `sh ${items.map((i) => i[1].map((c) => (c.w ?? []).join(' ')).join(' | ')).join(' ; ')}`;
+  } catch {
+    return sig;
+  }
+}
+
+export function compareTraces(expected: string[], actual: string[]): string[] {
+  const out: string[] = [];
+  const n = Math.max(expected.length, actual.length);
+  for (let i = 0; i < n; i++) {
+    if (expected[i] === actual[i]) continue;
+    if (expected[i] === undefined) out.push(`extra step: ${shown(actual[i]!)}`);
+    else if (actual[i] === undefined) out.push(`missing step: ${shown(expected[i]!)}`);
+    else
+      out.push(`step ${i + 1} differs: expected ${shown(expected[i]!)}, got ${shown(actual[i]!)}`);
+    if (out.length >= 5) break;
+  }
+  return out;
+}
+
+/** Tags and branches the recorded commands create (`git tag x`, `git checkout -b x`, ...). */
+export function refsCreatedBy(commands: string[]): CreatedRefs {
+  const out: CreatedRefs = { tags: [], branches: [] };
+  for (const command of commands) {
+    const list = tryParseBash(command);
+    for (const c of list ? allCommands(list) : []) {
+      const a = argv(c);
+      if (a[0] !== 'git') continue;
+      const rest = a.slice(2);
+      const positional = rest.filter((x) => !x.startsWith('-'));
+      if (
+        a[1] === 'tag' &&
+        !rest.some((x) => ['-d', '--delete', '-l', '--list'].includes(x)) &&
+        positional[0]
+      )
+        out.tags.push(positional[0]);
+      if (
+        a[1] === 'branch' &&
+        !rest.some((x) => /^-(?:d|D|m|M|-delete|-move|a|r|-list)$/.test(x)) &&
+        positional[0]
+      )
+        out.branches.push(positional[0]);
+      const b = rest.findIndex((x) => x === '-b' || x === '-B' || x === '-c' || x === '-C');
+      if ((a[1] === 'checkout' || a[1] === 'switch') && b >= 0 && rest[b + 1])
+        out.branches.push(rest[b + 1]!);
+    }
+  }
+  return out;
+}
+
+const externalRan = (r: RunResult) =>
+  r.ops.filter((o) => (o.effect === 'external' || o.effect === 'unknown') && o.outcome === 'ran')
+    .length;
+
+export async function verify(input: VerifyInput): Promise<Verdict> {
+  const t0 = performance.now();
+  const created = refsCreatedBy(input.cassette.sh.map((s) => s.command));
+  const a = createSandbox(input.root, input.head, created);
+  let b: Sandbox | null = null;
+  try {
+    b = createSandbox(input.root, input.head, created);
+    const ref = await runScript(input.reference, {
+      cwd: a.dir,
+      mode: 'verify',
+      cassette: input.cassette,
+    });
+    const finish = (
+      status: Verdict['status'],
+      mismatches: string[],
+      external: number,
+      verified: number,
+    ): Verdict => {
+      const ms = Math.round(performance.now() - t0);
+      const head =
+        status === 'verified'
+          ? `verified ${verified}/1 episodes`
+          : status === 'rejected'
+            ? `rejected (${mismatches.length} mismatch${mismatches.length === 1 ? '' : 'es'})`
+            : 'inconclusive';
+      return {
+        status,
+        episodes: 1,
+        verifiedEpisodes: verified,
+        externalExecuted: external,
+        durationMs: ms,
+        mismatches,
+        summary: `${head}, ${external} external effects executed, ${ms} ms`,
+        sandbox: a.kind,
+      };
+    };
+    if (ref.status !== 'ok') {
+      return finish(
+        'inconclusive',
+        [`the recorded steps do not replay from the start commit: ${ref.error ?? ref.status}`],
+        externalRan(ref),
+        0,
+      );
+    }
+    const cand = await runScript(input.candidate, {
+      cwd: b.dir,
+      mode: 'verify',
+      cassette: input.cassette,
+      params: input.params,
+    });
+    const external = externalRan(ref) + externalRan(cand);
+    const mismatches: string[] = [];
+    if (cand.status !== 'ok') mismatches.push(`script ${cand.status}: ${cand.error ?? ''}`.trim());
+    mismatches.push(...compareTraces(effectTrace(ref.ops), effectTrace(cand.ops)));
+    mismatches.push(...diffDigests(treeDigest(a.dir), treeDigest(b.dir)).map((d) => `file ${d}`));
+    if (external > 0) mismatches.push(`${external} external effects executed (must be 0)`);
+    return mismatches.length === 0
+      ? finish('verified', [], external, 1)
+      : finish('rejected', mismatches, external, 0);
+  } finally {
+    a.cleanup();
+    b?.cleanup();
+  }
+}

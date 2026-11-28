@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type CompileResult, compileEpisode } from '@reflex/compiler/compile';
 import { homePaths, safeFileName } from '@reflex/core/home';
@@ -40,9 +40,17 @@ export function pickEpisode(ctx: Ctx, selector: string | undefined): Episode | s
       ep ?? `Session ${s.id} has no task #${idx}. \`rfx show ${s.id.slice(0, 8)}\` lists its tasks.`
     );
   }
-  // Windows paths compare case-insensitively; everywhere else case matters.
-  const norm = (p: string) =>
-    process.platform === 'win32' ? toPosix(p).toLowerCase() : toPosix(p);
+  // Compare real paths (macOS temp and home folders are reached through symlinks such as
+  // /var -> /private/var). Windows paths compare case-insensitively; elsewhere case matters.
+  const norm = (p: string) => {
+    let real = p;
+    try {
+      real = realpathSync.native(p);
+    } catch {
+      // the recorded folder may be gone; compare it as recorded
+    }
+    return process.platform === 'win32' ? toPosix(real).toLowerCase() : toPosix(real);
+  };
   const root = norm(findRepoRoot(ctx.cwd));
   const ep = store
     .recentEpisodes(50)

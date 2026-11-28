@@ -334,3 +334,26 @@ describe('rfx save', () => {
     expect(r.out).toContain('Not saved: This task is mostly judgment');
   });
 });
+
+describe('rfx save across symlinked paths', () => {
+  it('finds a task recorded through a symlink to the repo (macOS /var -> /private/var)', async () => {
+    const { symlinkSync } = await import('node:fs');
+    const link = join(home.dir, 'repo-link');
+    symlinkSync(repo.dir, link, process.platform === 'win32' ? 'junction' : 'dir');
+    const send = (event: string, payload: Record<string, unknown>) =>
+      spawnSync(process.execPath, [HOOK, event], {
+        input: JSON.stringify({ session_id: 'sess-link', cwd: link, ...payload }),
+        env: env(),
+      });
+    send('user-prompt-submit', { prompt: 'tag v7.0.0' });
+    spawnSync('git', ['tag', 'v7.0.0'], { cwd: repo.dir });
+    send('post-tool-use', {
+      tool_name: 'Bash',
+      tool_input: { command: 'git tag v7.0.0' },
+      tool_response: { stdout: '', stderr: '' },
+    });
+    send('stop', { last_assistant_message: 'Tagged.' });
+    const r = rfx(['save', '--no-llm']);
+    expect(r.code, r.out + r.err).toBe(0);
+  });
+});

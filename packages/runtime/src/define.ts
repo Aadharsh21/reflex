@@ -144,6 +144,11 @@ export interface RunContext<P> {
   params: P;
   mode: RunMode;
   sh: Sh;
+  /**
+   * Tagged-template PowerShell, for commands recorded through Claude Code's PowerShell tool on
+   * Windows. Values are single-quoted; runs `pwsh` when installed, else Windows PowerShell.
+   */
+  ps: Sh;
   fs: ReflexFs;
   http: ReflexHttp;
   hole: Holes;

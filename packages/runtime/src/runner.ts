@@ -11,6 +11,11 @@ import {
 } from '@reflex/core/effects';
 import { compileGlob } from '@reflex/core/glob';
 import { newId } from '@reflex/core/hash';
+import {
+  canonicalPowerShell,
+  classifyPowerShell,
+  powerShellUsesNetwork,
+} from '@reflex/core/powershell';
 import { z } from 'zod';
 import type {
   DefinedReflex,
@@ -38,13 +43,20 @@ import {
   ShellError,
   UndeclaredEffectError,
 } from './errors.ts';
-import { buildCommand, execBash, type ShResult } from './shell.ts';
+import {
+  buildCommand,
+  buildPowerShell,
+  type ExecOptions,
+  execBash,
+  execPowerShell,
+  type ShResult,
+} from './shell.ts';
 
 /** Recorded results that make verification deterministic and offline. */
 export interface Cassette {
   version: 1;
   now?: number;
-  sh: { command: string; result: ShResult }[];
+  sh: { command: string; result: ShResult; shell?: 'bash' | 'powershell' }[];
   http: {
     method: string;
     url: string;
@@ -85,7 +97,7 @@ export type RunEvent =
     }
   | {
       t: 'op';
-      kind: 'sh' | 'fs' | 'http' | 'hole';
+      kind: 'sh' | 'ps' | 'fs' | 'http' | 'hole';
       effect: EffectClass;
       detail: string;
       outcome: 'ran' | 'stubbed' | 'replayed';
@@ -138,6 +150,33 @@ export interface RunResult {
 }
 
 const DEFAULT_EFFECTS: EffectClass[] = ['read', 'local-write'];
+
+/** What differs between `sh` (Bash) and `ps` (PowerShell). */
+interface Dialect {
+  kind: 'sh' | 'ps';
+  shell: 'bash' | 'powershell';
+  classify: (command: string) => { effect: EffectClass };
+  canonical: (command: string) => string;
+  build: (strings: TemplateStringsArray, values: unknown[]) => string;
+  exec: (command: string, opts: ExecOptions) => Promise<ShResult>;
+}
+
+const BASH: Dialect = {
+  kind: 'sh',
+  shell: 'bash',
+  classify: classifyShell,
+  canonical: canonicalCommand,
+  build: buildCommand,
+  exec: execBash,
+};
+const POWERSHELL: Dialect = {
+  kind: 'ps',
+  shell: 'powershell',
+  classify: classifyPowerShell,
+  canonical: canonicalPowerShell,
+  build: buildPowerShell,
+  exec: execPowerShell,
+};
 
 function jsonSafe(v: unknown): unknown {
   try {
@@ -231,7 +270,12 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
     if (mode === 'verify') {
       if (kind === 'http' || kind === 'hole') return 'replayed';
       // Verification is offline: anything external, unknown or network-bound replays a recording.
-      if (needsConfirmation(effect) || (kind === 'sh' && usesNetwork(detail))) return 'replayed';
+      if (
+        needsConfirmation(effect) ||
+        (kind === 'sh' && usesNetwork(detail)) ||
+        (kind === 'ps' && powerShellUsesNetwork(detail))
+      )
+        return 'replayed';
       return 'ran';
     }
     if (needsConfirmation(effect) && !stepScope.getStore()?.approved)
@@ -247,23 +291,26 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
   };
 
   // ---- sh -------------------------------------------------------------------------------
-  const makeSh = (base: ShellOptions, override?: EffectClass): Sh => {
+  const makeSh = (base: ShellOptions, override?: EffectClass, dialect: Dialect = BASH): Sh => {
     const create = (command: string): ShellCommand => {
       let nothrow = false;
       let quiet = false;
       let promise: Promise<ShResult> | null = null;
       const exec = async (): Promise<ShResult> => {
-        const effect = override ?? classifyShell(command).effect;
+        const effect = override ?? dialect.classify(command).effect;
         const t0 = performance.now();
-        const outcome = await gate(effect, command, 'sh');
+        const outcome = await gate(effect, command, dialect.kind);
         let result: ShResult;
         if (outcome === 'stubbed') {
           result = { command, stdout: '', stderr: '', exitCode: 0, stubbed: true };
         } else if (outcome === 'replayed') {
-          const key = canonicalCommand(command);
+          const key = dialect.canonical(command);
           const i =
             cassette?.sh.findIndex(
-              (r, k) => !used.sh.has(k) && canonicalCommand(r.command) === key,
+              (r, k) =>
+                !used.sh.has(k) &&
+                (r.shell ?? 'bash') === dialect.shell &&
+                dialect.canonical(r.command) === key,
             ) ?? -1;
           if (i >= 0) {
             used.sh.add(i);
@@ -272,18 +319,22 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
             result = { command, stdout: '', stderr: '', exitCode: 0, stubbed: true };
           }
         } else {
-          const execOpts: Parameters<typeof execBash>[1] = {
+          const execOpts: ExecOptions = {
             cwd: base.cwd ? resolve(cwd, base.cwd) : cwd,
           };
           const env = { ...opts.env, ...base.env };
           if (Object.keys(env).length) execOpts.env = env;
           if (base.timeoutMs) execOpts.timeoutMs = base.timeoutMs;
           if (base.input !== undefined) execOpts.input = base.input;
-          result = await execBash(command, execOpts);
-          recorded?.sh.push({ command, result });
+          result = await dialect.exec(command, execOpts);
+          recorded?.sh.push(
+            dialect.shell === 'bash'
+              ? { command, result }
+              : { command, result, shell: dialect.shell },
+          );
         }
         op({
-          kind: 'sh',
+          kind: dialect.kind,
           effect,
           detail: command,
           outcome,
@@ -312,14 +363,15 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
       return cmd;
     };
     const sh = ((strings: TemplateStringsArray, ...values: unknown[]) =>
-      create(buildCommand(strings, values))) as Sh;
+      create(dialect.build(strings, values))) as Sh;
     sh.raw = (command: string) => create(command);
-    sh.as = (effect: EffectClass) => makeSh(base, effect);
+    sh.as = (effect: EffectClass) => makeSh(base, effect, dialect);
     sh.with = (more: ShellOptions) =>
-      makeSh({ ...base, ...more, env: { ...base.env, ...more.env } }, override);
+      makeSh({ ...base, ...more, env: { ...base.env, ...more.env } }, override, dialect);
     return sh;
   };
   const sh = makeSh({});
+  const ps = makeSh({}, undefined, POWERSHELL);
 
   // ---- fs -------------------------------------------------------------------------------
   const abs = (p: string) => (isAbsolute(p) ? p : resolve(cwd, p));
@@ -641,6 +693,7 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
       params: parsedParams,
       mode,
       sh,
+      ps,
       fs,
       http,
       hole,

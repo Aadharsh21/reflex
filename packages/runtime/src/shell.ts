@@ -2,6 +2,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { quoteArg } from '@reflex/core/bash';
+import { quotePs } from '@reflex/core/powershell';
 
 /** Result of a shell command. */
 export interface ShResult {
@@ -147,4 +148,122 @@ export function execBashSync(command: string, cwd: string): ShResult {
   if (!bash) throw new Error('bash not found');
   const r = spawnSync(bash, ['-c', command], { cwd, encoding: 'utf8', windowsHide: true });
   return { command, stdout: r.stdout ?? '', stderr: r.stderr ?? '', exitCode: r.status ?? 1 };
+}
+
+let cachedPs: string | null | undefined;
+
+/**
+ * Locate PowerShell: PowerShell 7 (`pwsh`) when installed, otherwise Windows PowerShell 5.1,
+ * the same preference Claude Code's PowerShell tool has. Override with REFLEX_POWERSHELL.
+ */
+export function findPowerShell(
+  env: NodeJS.ProcessEnv = process.env,
+  platform = process.platform,
+): string | null {
+  if (cachedPs !== undefined && env === process.env && platform === process.platform)
+    return cachedPs;
+  let found: string | null = null;
+  if (env.REFLEX_POWERSHELL && existsSync(env.REFLEX_POWERSHELL)) found = env.REFLEX_POWERSHELL;
+  else if (platform === 'win32') {
+    found =
+      onPath('pwsh.exe') ??
+      [
+        env.ProgramFiles && join(env.ProgramFiles, 'PowerShell', '7', 'pwsh.exe'),
+        join(
+          env.SystemRoot ?? 'C:\\Windows',
+          'System32',
+          'WindowsPowerShell',
+          'v1.0',
+          'powershell.exe',
+        ),
+      ].find((c): c is string => typeof c === 'string' && existsSync(c)) ??
+      null;
+  } else {
+    found =
+      onPath('pwsh') ??
+      ['/usr/local/bin/pwsh', '/opt/microsoft/powershell/7/pwsh', '/usr/bin/pwsh'].find((c) =>
+        existsSync(c),
+      ) ??
+      null;
+  }
+  if (env === process.env && platform === process.platform) cachedPs = found;
+  return found;
+}
+
+/** Turn an interpolated value into PowerShell source: one quoted argument, or several for arrays. */
+export function toPowerShellWords(value: unknown): string {
+  if (Array.isArray(value)) return value.map((v) => toPowerShellWords(v)).join(' ');
+  if (value === null || value === undefined)
+    throw new TypeError('ps: cannot interpolate null or undefined');
+  if (
+    typeof value === 'object' &&
+    'stdout' in value &&
+    typeof (value as ShResult).stdout === 'string'
+  ) {
+    return quotePs((value as ShResult).stdout.trim());
+  }
+  return quotePs(String(value));
+}
+
+export function buildPowerShell(
+  strings: TemplateStringsArray | readonly string[],
+  values: unknown[],
+): string {
+  let cmd = strings[0] ?? '';
+  values.forEach((v, i) => {
+    cmd += toPowerShellWords(v) + (strings[i + 1] ?? '');
+  });
+  return cmd;
+}
+
+/**
+ * Run a PowerShell command. It is passed base64-encoded (no quoting surprises), output is
+ * UTF-8, and the exit code is the last native program's code, or 1 after a terminating error.
+ */
+export function execPowerShell(command: string, opts: ExecOptions): Promise<ShResult> {
+  const ps = findPowerShell();
+  if (!ps) {
+    return Promise.reject(
+      new Error(
+        'PowerShell was not found. On macOS or Linux install PowerShell 7 (pwsh) to run scripts recorded on Windows.',
+      ),
+    );
+  }
+  const wrapped = [
+    "$ProgressPreference = 'SilentlyContinue'",
+    '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
+    '$global:LASTEXITCODE = 0',
+    command,
+    'if ($LASTEXITCODE) { exit $LASTEXITCODE }',
+  ].join('\n');
+  const encoded = Buffer.from(wrapped, 'utf16le').toString('base64');
+  return new Promise((resolve, reject) => {
+    const child = spawn(
+      ps,
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encoded],
+      {
+        cwd: opts.cwd,
+        env: { ...process.env, ...opts.env },
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      },
+    );
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let timer: NodeJS.Timeout | undefined;
+    if (opts.timeoutMs) timer = setTimeout(() => child.kill('SIGKILL'), opts.timeoutMs);
+    child.stdout.on('data', (b: Buffer) => out.push(b));
+    child.stderr.on('data', (b: Buffer) => err.push(b));
+    child.on('error', reject);
+    child.on('close', (code, signal) => {
+      if (timer) clearTimeout(timer);
+      resolve({
+        command,
+        stdout: Buffer.concat(out).toString('utf8'),
+        stderr: Buffer.concat(err).toString('utf8') + (signal ? `\n[killed by ${signal}]` : ''),
+        exitCode: code ?? (signal ? 137 : 1),
+      });
+    });
+    child.stdin.end(opts.input ?? '');
+  });
 }

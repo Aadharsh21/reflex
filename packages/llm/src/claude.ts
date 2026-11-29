@@ -103,7 +103,12 @@ export function resolveClaude(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): ClaudeCommand {
-  if (env.REFLEX_CLAUDE_BIN) return { command: env.REFLEX_CLAUDE_BIN, args: [] };
+  if (env.REFLEX_CLAUDE_BIN) {
+    // A .js/.mjs stand-in (tests, demos) runs with this Node on every platform.
+    if (/\.m?js$/i.test(env.REFLEX_CLAUDE_BIN))
+      return { command: process.execPath, args: [env.REFLEX_CLAUDE_BIN] };
+    return { command: env.REFLEX_CLAUDE_BIN, args: [] };
+  }
   if (platform !== 'win32') return { command: 'claude', args: [] };
   const dirs = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
   for (const dir of dirs) {

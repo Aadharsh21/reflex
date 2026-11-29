@@ -10,6 +10,8 @@
 - Windows: tasks Claude ran through its PowerShell tool can be saved and replayed (scripts use `ps` steps).
 - `rfx new`, `rfx run`, `rfx list`, `rfx edit`, `rfx rm`, `rfx runs`, `rfx resume <run-id>`.
 - Repeats: a task you do twice is offered once, at the end of a turn, as one script. `rfx suggest`, `rfx accept <id>`, `rfx dismiss <id>`. What changed between the runs becomes parameters, dates, values read from earlier output, or AI holes; a step only some runs needed becomes an `if`. The script is verified against every run before it is offered.
+- AI holes in scripts now run: each one is a small, cached `claude -p` call on your subscription with a hard budget, and every run shows what it cost. `rfx doctor --holes` tests all five kinds live.
+- Step names show the value used ("Bump patch version"), not a placeholder.
 - Type `rfx <task>` in Claude Code, like `rfx tag v2.5.0 and push it`: Reflex runs the matching script and shows the result without calling the model. Before a push or other external step it shows the command and waits for `rfx yes`. Unclear requests get a short list of likely scripts instead of a guess. `rfx list` and other commands work as prompts too.
 - When an ordinary prompt clearly matches a script, Claude gets a one-line hint to run it instead of redoing the steps.
 - `rfx <task>` works in a terminal as well.

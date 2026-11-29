@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6. Nothing blocks the work.
 
 ## Current milestone
 
-M0 to M6 are built and tested. Next: M7 (healing). Live checks for M6 are listed under risks.
+M7 (AI holes, healing, learning) is in progress, paused at a safe point on 2026-11-28: everything is committed and tests pass.
 
 ## Done
 
@@ -78,12 +78,20 @@ M0 to M6 are built and tested. Next: M7 (healing). Live checks for M6 are listed
 - [x] F6.7 External preview: the run holds at the first external effect and shows it; `rfx yes` resumes without repeating steps, `rfx no` stops.
 - [x] Also: `rfx <task>` in a terminal routes too; `rfx index` refreshes script cards.
 
+### M7 AI holes, healing, learning (in progress)
+- [x] F7.1 Hole types: `write`, `choose`, `judge`, `extract`, `fix` send typed requests (zod schema turned into JSON Schema inside the runtime); answers outside the options or the schema fail the run. Tests with a fake backend, plus an end-to-end run through a stand-in `claude` (`test/fixtures/fake-claude.mjs`).
+- [x] F7.2 Backend (`llm/src/holes.ts`): one `claude -p` call per hole with `--json-schema`, input wrapped as data, recursion guard, cache by script version and inputs, 2 retries with backoff on transient errors only, $0.05 per hole and $0.50 per run (`REFLEX_HOLE_BUDGET_USD`). Each run shows what every hole cost.
+- [ ] F7.1/F7.2 live: run `rfx doctor --holes` on Aadharsh's machine (5 small haiku calls) to record real tokens, cost and overhead per hole type in an ADR.
+- [ ] F7.3 Healing (next): classify failures (transient, precondition, drift, logic); one capped `claude -p` repair that returns the whole script; accept only if it passes the regression suite in the sandbox and the resumed run succeeds; keep versions and add `rfx rollback`; fall back to a normal Claude run. Injected-drift suite (renamed file, changed output format, new required flag) with the fake backend in CI; the live 70% measurement needs approval for the call count.
+- [ ] F7.4 Hole learning (P1), F7.5 `rfx tweak` (P1).
+
 Coverage (lines): compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, core 91.6%, llm 91.7%, capture 76.7% (its entry file runs through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
 
-## Next (M7 plan)
+## Next (when work resumes)
 
-1. Re-read the M7 sections of PLAN.md, ARCHITECTURE.md and FEATURES.md and write the plan here.
-2. Healing: when a step fails, a bounded `claude -p` repair of that step only, verified before it replaces the old version.
+1. Ask Aadharsh to run `rfx doctor --holes` and record the numbers (ADR 0018: hole backend).
+2. Build F7.3 healing in a new `packages/healer`, reusing `verifyAndPromote` for the regression suite and `rfx resume --force` for the live retry. The fake `claude` stand-in already answers `{source}` repair requests (`REFLEX_FAKE_SOURCE`).
+3. Then F7.4 and F7.5 if time allows.
 
 ## Assumptions made
 

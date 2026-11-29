@@ -21,6 +21,21 @@ export function openDatabase(path: string): DatabaseSync {
   // Wait for other rfx processes (the background refresh, a second terminal) instead of
   // failing with "database is locked". The timeout must be set before switching to WAL.
   const db = new sqlite.DatabaseSync(path, { timeout: 10_000 });
-  db.exec('PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  db.exec('PRAGMA busy_timeout = 10000; PRAGMA foreign_keys = ON;');
+  // Switching a new file to WAL needs an exclusive lock, and SQLite can refuse it at once
+  // (no busy wait) while another process is doing the same. WAL sticks to the file, so only
+  // the first opener switches; the others retry briefly until they see it.
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    try {
+      const row = db.prepare('PRAGMA journal_mode').get() as { journal_mode?: string } | undefined;
+      if (row?.journal_mode === 'wal') break;
+      db.exec('PRAGMA journal_mode = WAL');
+      break;
+    } catch (err) {
+      if (!/locked|busy/i.test((err as Error).message) || Date.now() > deadline) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 + Math.random() * 50);
+    }
+  }
   return db;
 }

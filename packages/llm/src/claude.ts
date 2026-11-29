@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { delimiter, dirname, join } from 'node:path';
 import { INTERNAL_ENV } from '@reflex/core/home';
 
 /**
@@ -86,14 +88,49 @@ export function parseClaudeResult(stdout: string): ClaudeResponse {
   return res;
 }
 
+export interface ClaudeCommand {
+  command: string;
+  args: string[];
+}
+
+/**
+ * How to start the `claude` CLI without a shell. On Windows the native installer gives
+ * `claude.exe`, but an npm install gives a `claude.cmd` shim, and starting a `.cmd` with
+ * arguments needs `shell: true`, which Node 24 deprecates (DEP0190) because the arguments are
+ * not escaped. So for the shim we run the JavaScript file it points at with Node directly.
+ */
+export function resolveClaude(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): ClaudeCommand {
+  if (env.REFLEX_CLAUDE_BIN) return { command: env.REFLEX_CLAUDE_BIN, args: [] };
+  if (platform !== 'win32') return { command: 'claude', args: [] };
+  const dirs = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
+  for (const dir of dirs) {
+    const exe = join(dir, 'claude.exe');
+    if (existsSync(exe)) return { command: exe, args: [] };
+    const shim = join(dir, 'claude.cmd');
+    if (existsSync(shim)) {
+      const fromShim = /"%(?:~dp0|dp0%)\\?([^"]+\.m?js)"/i.exec(readFileSync(shim, 'utf8'))?.[1];
+      const candidates = [
+        fromShim && join(dir, fromShim),
+        join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js'),
+        join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.mjs'),
+      ];
+      const script = candidates.find((c): c is string => typeof c === 'string' && existsSync(c));
+      if (script) return { command: process.execPath, args: [script] };
+    }
+  }
+  return { command: 'claude.exe', args: [] };
+}
+
 /** The real backend: spawns `claude` with the prompt on stdin. */
 export const claudeCli: LlmBackend = (req) =>
   new Promise((resolve, reject) => {
-    const child = spawn('claude', claudeArgs(req), {
+    const bin = resolveClaude();
+    const child = spawn(bin.command, [...bin.args, ...claudeArgs(req)], {
       env: { ...process.env, [INTERNAL_ENV]: '1' },
       windowsHide: true,
-      // The npm-installed CLI is a .cmd shim on Windows, which needs a shell to start.
-      shell: process.platform === 'win32',
     });
     let out = '';
     let err = '';

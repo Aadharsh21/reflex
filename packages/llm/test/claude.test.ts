@@ -71,20 +71,25 @@ describe('claude -p client', () => {
 
 describe('claude -p process', () => {
   it('runs the CLI with REFLEX_INTERNAL=1 and the prompt on stdin', async () => {
-    const { mkdtempSync, writeFileSync, chmodSync, rmSync } = await import('node:fs');
+    const { mkdtempSync, mkdirSync, writeFileSync, chmodSync, rmSync } = await import('node:fs');
     const { join, delimiter } = await import('node:path');
     const { tmpdir } = await import('node:os');
     const { claudeCli } = await import('../src/claude.ts');
     const dir = mkdtempSync(join(tmpdir(), 'reflex-fake-claude-'));
-    // A stand-in for the real CLI: echoes stdin and the guard variable back as a result.
-    const js = join(dir, 'fake.mjs');
+    // A stand-in for the real CLI, laid out like an npm install: echoes stdin and the guard
+    // variable back. Windows reaches it through the claude.cmd shim, others through a script.
+    const js = join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
+    mkdirSync(join(js, '..'), { recursive: true });
     writeFileSync(
       js,
       `let input='';process.stdin.on('data',d=>input+=d);process.stdin.on('end',()=>{console.log(JSON.stringify({is_error:false,result:input+'|'+process.env.REFLEX_INTERNAL,total_cost_usd:0.001,usage:{input_tokens:5,output_tokens:2}}))});`,
     );
     writeFileSync(join(dir, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`);
     chmodSync(join(dir, 'claude'), 0o755);
-    writeFileSync(join(dir, 'claude.cmd'), `@"${process.execPath}" "${js}" %*\r\n`);
+    writeFileSync(
+      join(dir, 'claude.cmd'),
+      '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n',
+    );
     const old = process.env.PATH;
     process.env.PATH = `${dir}${delimiter}${old}`;
     try {
@@ -93,6 +98,42 @@ describe('claude -p process', () => {
       expect(r.usage.costUsd).toBe(0.001);
     } finally {
       process.env.PATH = old;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('resolveClaude', () => {
+  it('runs the npm shim target with Node on Windows instead of using a shell', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const { resolveClaude } = await import('../src/claude.ts');
+    const dir = mkdtempSync(join(tmpdir(), 'reflex-shim-'));
+    try {
+      const cli = join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js');
+      mkdirSync(join(cli, '..'), { recursive: true });
+      writeFileSync(cli, '');
+      writeFileSync(
+        join(dir, 'claude.cmd'),
+        '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*\r\n',
+      );
+      expect(resolveClaude({ PATH: dir }, 'win32')).toEqual({
+        command: process.execPath,
+        args: [cli],
+      });
+      writeFileSync(join(dir, 'claude.exe'), '');
+      expect(resolveClaude({ PATH: dir }, 'win32')).toEqual({
+        command: join(dir, 'claude.exe'),
+        args: [],
+      });
+      expect(resolveClaude({ PATH: '' }, 'win32')).toEqual({ command: 'claude.exe', args: [] });
+      expect(resolveClaude({ PATH: dir }, 'linux')).toEqual({ command: 'claude', args: [] });
+      expect(resolveClaude({ REFLEX_CLAUDE_BIN: '/x/claude' }, 'win32')).toEqual({
+        command: '/x/claude',
+        args: [],
+      });
+    } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });

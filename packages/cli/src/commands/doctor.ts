@@ -12,7 +12,7 @@ import {
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { homePaths, INTERNAL_ENV } from '@reflex/core/home';
-import { claudeCli } from '@reflex/llm';
+import { claudeCli, resolveClaude } from '@reflex/llm';
 import { findBash } from '@reflex/runtime/shell';
 import { type Ctx, distFile } from '../env.ts';
 import { ago, c } from '../format.ts';
@@ -25,13 +25,13 @@ export interface Check {
   fix?: string;
 }
 
-function run(cmd: string, args: string[], env?: NodeJS.ProcessEnv): { ok: boolean; out: string } {
-  const r = spawnSync(cmd, args, {
+function run(args: string[], env?: NodeJS.ProcessEnv): { ok: boolean; out: string } {
+  const bin = resolveClaude();
+  const r = spawnSync(bin.command, [...bin.args, ...args], {
     encoding: 'utf8',
     timeout: 15_000,
     env: env ?? process.env,
-    // npm-style shims on Windows are .cmd files, which need a shell to start.
-    shell: process.platform === 'win32',
+    windowsHide: true,
   });
   return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() };
 }
@@ -49,7 +49,7 @@ export function checkNode(version = process.versions.node): Check {
 }
 
 function checkClaude(): Check {
-  const r = run('claude', ['--version']);
+  const r = run(['--version']);
   if (!r.ok) {
     return {
       name: 'Claude Code',

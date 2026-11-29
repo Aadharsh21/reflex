@@ -1,0 +1,96 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { homePaths } from '@reflex/core/home';
+import { findRepoRoot } from '@reflex/core/paths';
+
+/**
+ * What the router knows about a script, written by `rfx` next to the script as `card.json`
+ * (it has to load the script to read its parameters) and read here without loading anything,
+ * so the prompt hook stays fast.
+ */
+export interface ParamCard {
+  name: string;
+  type: 'string' | 'number' | 'boolean' | 'enum' | 'array' | 'other';
+  required: boolean;
+  default?: unknown;
+  description?: string;
+  values?: string[];
+}
+
+export interface ScriptCard {
+  v: 1;
+  name: string;
+  scope: 'project' | 'global';
+  description: string;
+  effects: string[];
+  params: ParamCard[];
+  /** Prompts of the recorded runs the script was verified against, with their parameters. */
+  examples: { prompt: string; params: Record<string, unknown> }[];
+  aliases: string[];
+  /** sha256 of script.ts when the card was written; a mismatch means the card is stale. */
+  sourceHash: string;
+}
+
+export const CARD_FILE = 'card.json';
+const SCRIPT_FILES = ['script.ts', 'script.mts', 'script.mjs', 'script.js'];
+const NAME = /^[a-z0-9][a-z0-9-]*$/;
+
+export function sourceHash(text: string | Buffer): string {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+/** Pull the description out of the source without executing the script. */
+export function staticDescription(source: string): string {
+  const m = /description:\s*(['"`])((?:\\.|(?!\1).)*)\1/s.exec(source);
+  return m ? m[2]!.replace(/\\(.)/g, '$1') : '';
+}
+
+export interface CardRead {
+  cards: ScriptCard[];
+  /** Scripts whose card is missing or older than the script (an `rfx index` refreshes them). */
+  stale: string[];
+}
+
+function scan(root: string, scope: ScriptCard['scope'], out: CardRead, seen: Set<string>): void {
+  if (!existsSync(root)) return;
+  for (const name of readdirSync(root)) {
+    if (!NAME.test(name) || seen.has(name)) continue;
+    const dir = join(root, name);
+    const file = SCRIPT_FILES.map((f) => join(dir, f)).find((f) => existsSync(f));
+    if (!file) continue;
+    seen.add(name);
+    const source = readFileSync(file);
+    const hash = sourceHash(source);
+    let card: ScriptCard | null = null;
+    try {
+      card = JSON.parse(readFileSync(join(dir, CARD_FILE), 'utf8')) as ScriptCard;
+    } catch {}
+    if (card?.v === 1 && card.sourceHash === hash) {
+      out.cards.push({ ...card, name, scope });
+      continue;
+    }
+    out.stale.push(dir);
+    // Usable without parameters until the card is rebuilt: names and descriptions still match.
+    out.cards.push({
+      v: 1,
+      name,
+      scope,
+      description: staticDescription(source.toString('utf8')),
+      effects: card?.effects ?? [],
+      params: card?.params ?? [],
+      examples: card?.examples ?? [],
+      aliases: card?.aliases ?? [],
+      sourceHash: hash,
+    });
+  }
+}
+
+/** Every script visible from `cwd`: project scripts first, then global ones with other names. */
+export function readCards(cwd: string, env: NodeJS.ProcessEnv = process.env): CardRead {
+  const out: CardRead = { cards: [], stale: [] };
+  const seen = new Set<string>();
+  scan(join(findRepoRoot(cwd), '.reflex', 'scripts'), 'project', out, seen);
+  scan(homePaths(env).globalScripts, 'global', out, seen);
+  return out;
+}

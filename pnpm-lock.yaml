@@ -93,6 +93,12 @@ importers:
 
   packages/plugin: {}
 
+  packages/router:
+    dependencies:
+      '@reflex/core':
+        specifier: workspace:*
+        version: link:../core
+
   packages/runtime:
     dependencies:
       '@reflex/core':

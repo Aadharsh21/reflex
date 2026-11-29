@@ -1,5 +1,5 @@
 import { appendFileSync, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { homePaths } from '@reflex/core/home';
 
 /**
@@ -41,11 +41,20 @@ export function shownIds(env: NodeJS.ProcessEnv = process.env): Set<string> {
 }
 
 const norm = (p: string) => {
+  // macOS reports /var/... in one place and /private/var/... in another, and Windows may use
+  // short 8.3 names. Resolve the deepest folder that exists and keep the rest as written.
   let real = p;
-  try {
-    // macOS reports /var/... in one place and /private/var/... in another.
-    real = realpathSync.native(p);
-  } catch {}
+  for (let head = p, tail = ''; ; ) {
+    try {
+      real = join(realpathSync.native(head), tail);
+      break;
+    } catch {
+      const up = dirname(head);
+      if (up === head) break;
+      tail = join(basename(head), tail);
+      head = up;
+    }
+  }
   const s = real.replace(/\\/g, '/').replace(/\/+$/, '');
   return process.platform === 'win32' ? s.toLowerCase() : s;
 };

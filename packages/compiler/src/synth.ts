@@ -16,6 +16,28 @@ function escapeTemplate(s: string): string {
   return s.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$\{/g, '\\${');
 }
 
+/**
+ * A step name with parameter placeholders ("Bump <bump> version") becomes a template literal,
+ * so a run shows the value it used ("Bump patch version"), not the placeholder.
+ */
+function stepName(name: string, ctx: Ctx): string {
+  const params = new Map(
+    [...ctx.byId.values()].filter((b) => b.kind === 'param').map((b) => [b.name, b.id]),
+  );
+  if (
+    !/<[A-Za-z_]\w*>/.test(name) ||
+    ![...name.matchAll(/<([A-Za-z_]\w*)>/g)].some((m) => params.has(m[1]!))
+  )
+    return quote(name);
+  const parts = name.split(/(<[A-Za-z_]\w*>)/);
+  return `\`${parts
+    .map((p) => {
+      const id = /^<([A-Za-z_]\w*)>$/.exec(p)?.[1];
+      return id && params.has(id) ? `\${${expr(params.get(id)!, ctx)}}` : escapeTemplate(p);
+    })
+    .join('')}\``;
+}
+
 function regexLiteral(source: string): string {
   return `/${source.replace(/(^|[^\\])\//g, '$1\\/')}/m`;
 }
@@ -225,7 +247,7 @@ export function synthesize(plan: ScriptPlan): string {
         ctx.uses.add(tag);
         ctx.uses.add('step');
         if (s.comment) body.push(`    // ${s.comment.replace(/\n/g, ' ')}`);
-        const call = `${s.external ? 'step.external' : 'step'}(${quote(s.name)}, () => ${shTemplate(s.template, ctx, tag)})`;
+        const call = `${s.external ? 'step.external' : 'step'}(${stepName(s.name, ctx)}, () => ${shTemplate(s.template, ctx, tag)})`;
         const v = s.outputVar ?? (s.logOutput ? `out${s.seq}` : undefined);
         body.push(v ? `    const ${v} = await ${call};` : `    await ${call};`);
         if (v) {
@@ -242,7 +264,7 @@ export function synthesize(plan: ScriptPlan): string {
         ctx.uses.add('fs');
         ctx.uses.add('step');
         body.push(
-          `    await step(${quote(s.name)}, () => fs.write(${jsString(s.path, ctx)}, ${jsString(s.content, ctx)}));`,
+          `    await step(${stepName(s.name, ctx)}, () => fs.write(${jsString(s.path, ctx)}, ${jsString(s.content, ctx)}));`,
         );
         break;
       case 'edit': {
@@ -252,7 +274,7 @@ export function synthesize(plan: ScriptPlan): string {
           (h) =>
             `{ old: ${jsString(h.old, ctx)}, new: ${jsString(h.new, ctx)}${h.replaceAll ? ', replaceAll: true' : ''} }`,
         );
-        body.push(`    await step(${quote(s.name)}, () =>`);
+        body.push(`    await step(${stepName(s.name, ctx)}, () =>`);
         body.push(`      fs.edit(${jsString(s.path, ctx)}, ${hunks.join(', ')}),`);
         body.push('    );');
         break;

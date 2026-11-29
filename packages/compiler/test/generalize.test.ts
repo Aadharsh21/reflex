@@ -305,7 +305,8 @@ describe('step names', () => {
     const c = await compileEpisode(segment(b.stop().lines, { root: ROOT })[0]!);
     if (!c.ok) throw new Error(c.reason);
     expect(c.source).toContain(
-      "step('Bump <bump> version without git tag', () => ps`npm version ${params.bump} --no-git-tag-version`)",
+      // The run shows the value it used: "Bump patch version without git tag".
+      'step(`Bump ${params.bump} version without git tag`, () => ps`npm version ${params.bump} --no-git-tag-version`)',
     );
   });
 });

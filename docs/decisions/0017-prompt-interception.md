@@ -1,7 +1,7 @@
 # 0017: Running scripts from a Claude Code prompt
 
 - Date: 2026-11-28
-- Status: accepted. Prefix path verified live on Windows with Claude Code 2.1.332 (2026-11-28); the expansion path still needs a live check.
+- Status: accepted. Both the prefix and the `/reflex:run` expansion paths verified live on Windows with Claude Code 2.1.332 (2026-11-28): `/cost` showed 0 input and 0 output tokens after four routed prompts.
 
 ## Context
 

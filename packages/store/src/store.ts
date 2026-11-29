@@ -56,7 +56,46 @@ const MIGRATIONS: string[] = [
      error TEXT
    );
    CREATE INDEX runs_script ON runs(script, started_at);`,
+  `CREATE TABLE suggestions (
+     id TEXT PRIMARY KEY,
+     cluster TEXT NOT NULL UNIQUE,
+     episode_ids TEXT NOT NULL,
+     intent TEXT NOT NULL,
+     root TEXT NOT NULL,
+     status TEXT NOT NULL DEFAULT 'new',
+     script TEXT,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   );`,
 ];
+
+export type SuggestionStatus = 'new' | 'shown' | 'accepted' | 'dismissed';
+
+export interface SuggestionRow {
+  id: string;
+  cluster: string;
+  episodeIds: string[];
+  intent: string;
+  root: string;
+  status: SuggestionStatus;
+  script: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+function toSuggestion(r: Record<string, unknown>): SuggestionRow {
+  return {
+    id: String(r.id),
+    cluster: String(r.cluster),
+    episodeIds: JSON.parse(String(r.episode_ids)) as string[],
+    intent: String(r.intent),
+    root: String(r.root),
+    status: String(r.status) as SuggestionStatus,
+    script: r.script === null ? null : String(r.script),
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+  };
+}
 
 const MARKERS = [
   'package.json',
@@ -142,12 +181,21 @@ export class Store {
   }
 
   private migrate(): void {
-    const row = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
-    for (let v = row.user_version; v < MIGRATIONS.length; v++) {
-      this.tx(() => {
+    const version = () =>
+      (this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
+    if (version() >= MIGRATIONS.length) return;
+    // Another rfx process may be migrating the same file: take the write lock first, then
+    // read the version again, so each migration runs exactly once.
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      for (let v = version(); v < MIGRATIONS.length; v++) {
         this.db.exec(MIGRATIONS[v]!);
         this.db.exec(`PRAGMA user_version = ${v + 1}`);
-      });
+      }
+      this.db.exec('COMMIT');
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
     }
   }
 
@@ -290,6 +338,67 @@ export class Store {
   }
 
   /** The most recent episodes across all sessions, newest first. */
+  episode(id: string): Episode | null {
+    const r = this.db.prepare('SELECT data FROM episodes WHERE id = ?').get(id) as
+      | { data: string }
+      | undefined;
+    return r ? EpisodeSchema.parse(JSON.parse(r.data)) : null;
+  }
+
+  /**
+   * Insert or refresh a suggestion for a cluster. A dismissed or accepted suggestion keeps its
+   * status, so a dismissed repeat never comes back.
+   */
+  upsertSuggestion(s: {
+    id: string;
+    cluster: string;
+    episodeIds: string[];
+    intent: string;
+    root: string;
+  }): SuggestionRow {
+    const now = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO suggestions (id, cluster, episode_ids, intent, root, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'new', ?, ?)
+         ON CONFLICT(cluster) DO UPDATE SET episode_ids = excluded.episode_ids, intent = excluded.intent,
+           updated_at = excluded.updated_at`,
+      )
+      .run(s.id, s.cluster, JSON.stringify(s.episodeIds), s.intent, s.root, now, now);
+    return toSuggestion(
+      this.db.prepare('SELECT * FROM suggestions WHERE cluster = ?').get(s.cluster) as Record<
+        string,
+        unknown
+      >,
+    );
+  }
+
+  suggestions(statuses: SuggestionStatus[] = ['new', 'shown']): SuggestionRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM suggestions WHERE status IN (${statuses.map(() => '?').join(', ')}) ORDER BY updated_at DESC`,
+      )
+      .all(...statuses) as Record<string, unknown>[];
+    return rows.map(toSuggestion);
+  }
+
+  findSuggestion(idOrPrefix: string): SuggestionRow | null {
+    const rows = this.db
+      .prepare("SELECT * FROM suggestions WHERE id = ? OR id LIKE ? ESCAPE '\\' LIMIT 2")
+      .all(idOrPrefix, `${idOrPrefix.replace(/[\\%_]/g, '\\$&')}%`) as Record<string, unknown>[];
+    const exact = rows.find((r) => r.id === idOrPrefix);
+    if (exact) return toSuggestion(exact);
+    return rows.length === 1 ? toSuggestion(rows[0]!) : null;
+  }
+
+  setSuggestionStatus(id: string, status: SuggestionStatus, script: string | null = null): void {
+    this.db
+      .prepare(
+        'UPDATE suggestions SET status = ?, script = COALESCE(?, script), updated_at = ? WHERE id = ?',
+      )
+      .run(status, script, Date.now(), id);
+  }
+
   recentEpisodes(limit = 20): Episode[] {
     const rows = this.db
       .prepare('SELECT data FROM episodes ORDER BY ended_at DESC LIMIT ?')

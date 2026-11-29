@@ -18,7 +18,9 @@ export function openDatabase(path: string): DatabaseSync {
     }) as typeof process.emitWarning;
   }
   const sqlite = process.getBuiltinModule('node:sqlite') as typeof import('node:sqlite');
-  const db = new sqlite.DatabaseSync(path);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 3000; PRAGMA foreign_keys = ON;');
+  // Wait for other rfx processes (the background refresh, a second terminal) instead of
+  // failing with "database is locked". The timeout must be set before switching to WAL.
+  const db = new sqlite.DatabaseSync(path, { timeout: 10_000 });
+  db.exec('PRAGMA busy_timeout = 10000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   return db;
 }

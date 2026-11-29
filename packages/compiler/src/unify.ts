@@ -568,6 +568,7 @@ function commonName(eps: Episode[], ctx: Ctx): string | null {
   const words = (ep: Episode) =>
     (ep.prompts[0] ?? '')
       .toLowerCase()
+      .replace(/(^|\s)--?[\w-]+(=\S*)?/g, ' ') // flags like --no-git-tag-version are not words
       .split(/[^a-z0-9]+/)
       .filter((w) => w && !NAME_SKIP.has(w) && !values.has(w) && !/\d/.test(w));
   const rest = eps.slice(1).map((e) => new Set(words(e)));

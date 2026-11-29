@@ -29,6 +29,8 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     NO_COLOR: '1',
     VISUAL: '',
     EDITOR: '',
+    // The Stop hook's background refresh would race the assertions; one test turns it on.
+    REFLEX_NO_BACKGROUND: '1',
     ...extra,
   };
 }
@@ -331,8 +333,27 @@ describe('rfx save', () => {
     });
     hook('stop', { last_assistant_message: 'The module is tiny. '.repeat(30) });
     const r = rfx(['save', '--no-llm']);
-    expect(r.code).toBe(2);
+    expect(r.code, r.out + r.err).toBe(2);
     expect(r.out).toContain('Not saved: This task is mostly judgment');
+  });
+});
+
+describe('several rfx processes at once', () => {
+  it('open and migrate a fresh database without "table already exists" or "locked"', async () => {
+    // The Stop hook starts a background refresh while the user may be running rfx.
+    const runs = Array.from(
+      { length: 8 },
+      () =>
+        new Promise<{ code: number | null; err: string }>((resolve) => {
+          const child = spawn(process.execPath, [RFX, 'sessions'], { cwd: repo.dir, env: env() });
+          let err = '';
+          child.stderr.on('data', (d) => {
+            err += String(d);
+          });
+          child.on('close', (code) => resolve({ code, err }));
+        }),
+    );
+    for (const r of await Promise.all(runs)) expect(r.code, r.err).toBe(0);
   });
 });
 
@@ -356,5 +377,114 @@ describe('rfx save across symlinked paths', () => {
     send('stop', { last_assistant_message: 'Tagged.' });
     const r = rfx(['save', '--no-llm']);
     expect(r.code, r.out + r.err).toBe(0);
+  });
+});
+
+describe('repeats: suggestions, accept, dismiss and merge', () => {
+  let n = 0;
+  function tagRun(version: string, prompt: string) {
+    const session = `sess-rep-${n++}`;
+    const send = (event: string, payload: Record<string, unknown>) =>
+      spawnSync(process.execPath, [HOOK, event], {
+        input: JSON.stringify({ session_id: session, cwd: repo.dir, ...payload }),
+        env: env(),
+      });
+    send('user-prompt-submit', { prompt });
+    for (const command of [`git tag ${version}`, `git push origin ${version}`]) {
+      const r = spawnSync('bash', ['-c', command], { cwd: repo.dir, encoding: 'utf8' });
+      send('post-tool-use', {
+        tool_name: 'Bash',
+        tool_input: { command },
+        tool_response: { stdout: r.stdout, stderr: r.stderr },
+      });
+    }
+    send('stop', { last_assistant_message: `Tagged ${version}.` });
+  }
+  const notify = () =>
+    spawnSync(process.execPath, [HOOK, 'notify'], {
+      input: JSON.stringify({ session_id: 'x', cwd: repo.dir }),
+      env: env(),
+      encoding: 'utf8',
+    }).stdout;
+
+  it('suggests a repeat once, saves it from all runs, and merges a later run', () => {
+    tagRun('v2.3.0', 'tag v2.3.0 and push it');
+    tagRun('v2.4.1', 'create tag v2.4.1 and push the tag');
+
+    const list = JSON.parse(rfx(['--json', 'suggest']).out) as {
+      id: string;
+      episodeIds: string[];
+    }[];
+    expect(list).toHaveLength(1);
+    expect(list[0]!.episodeIds).toHaveLength(2);
+    const id = list[0]!.id;
+
+    // The Stop hook shows it once, as a single systemMessage line.
+    const first = JSON.parse(notify()) as { systemMessage: string };
+    expect(first.systemMessage).toContain(`rfx accept ${id}`);
+    expect(first.systemMessage).toContain('2 times');
+    expect(notify()).toBe('');
+
+    const accepted = rfx(['accept', id, '--no-llm']);
+    expect(accepted.code, accepted.out + accepted.err).toBe(0);
+    expect(accepted.out).toMatch(
+      /Saved tag-push \(project\): verified 2\/2 episodes, 0 external effects executed/,
+    );
+    expect(rfx(['--json', 'suggest']).out.trim()).toBe('[]');
+
+    // A third run is a near-duplicate: Reflex proposes a merge instead of a second script.
+    tagRun('v2.5.0', 'tag v2.5.0 and push it');
+    const save = rfx(['save', '--no-llm']);
+    expect(save.code).toBe(3);
+    expect(save.out).toContain('looks like the existing script "tag-push"');
+    expect(save.out).toContain('rfx save --merge tag-push');
+    const merged = rfx(['save', '--merge', 'tag-push', '--no-llm']);
+    expect(merged.code, merged.out + merged.err).toBe(0);
+    expect(merged.out).toMatch(/Merged into tag-push \(project\): verified 3\/3 episodes/);
+    const dir = join(repo.dir, '.reflex', 'scripts', 'tag-push');
+    expect(readdirSync(join(dir, 'versions'))).toEqual(['v1.ts']);
+    expect(readdirSync(join(dir, 'tests'))).toHaveLength(3);
+    expect(rfx(['list']).out.match(/tag-push/g)).toHaveLength(1);
+  });
+
+  it('the Stop hook refreshes suggestions in the background, then shows the repeat', async () => {
+    tagRun('v4.0.0', 'tag v4.0.0 and push it');
+    tagRun('v4.1.0', 'tag v4.1.0 and push it');
+    const file = join(home.dir, 'suggestions.json');
+    expect(existsSync(file)).toBe(false);
+    spawnSync(process.execPath, [HOOK, 'stop'], {
+      input: JSON.stringify({ session_id: 'bg', cwd: repo.dir, last_assistant_message: 'ok' }),
+      env: env({ REFLEX_NO_BACKGROUND: '' }),
+    });
+    for (let i = 0; i < 200 && !existsSync(file); i++) await new Promise((r) => setTimeout(r, 100));
+    // The file appears once written; wait for the refresh process to finish writing it.
+    let items: unknown[] = [];
+    for (let i = 0; i < 100 && items.length === 0; i++) {
+      try {
+        items = (JSON.parse(readFileSync(file, 'utf8')) as { items: unknown[] }).items;
+      } catch {}
+      if (items.length === 0) await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(items).toHaveLength(1);
+    // Let the refresh process close the database before the temp folder is removed (Windows).
+    await new Promise((r) => setTimeout(r, 1000));
+    expect((JSON.parse(notify()) as { systemMessage: string }).systemMessage).toContain(
+      'rfx accept',
+    );
+  });
+
+  it('dismissed repeats never come back; the next rfx command mentions a new one once', () => {
+    tagRun('v3.0.0', 'tag v3.0.0 and push it');
+    tagRun('v3.1.0', 'tag v3.1.0 and push it');
+    rfx(['suggest', '--refresh', '--quiet']);
+    const tip = rfx(['list']);
+    expect(tip.err).toContain("Reflex: you've done");
+    expect(rfx(['list']).err).not.toContain("Reflex: you've done");
+    const [s] = JSON.parse(rfx(['--json', 'suggest']).out) as { id: string; status: string }[];
+    expect(s!.status).toBe('shown');
+    expect(rfx(['dismiss', s!.id]).out).toContain('will not suggest');
+    tagRun('v3.2.0', 'tag v3.2.0 and push it');
+    expect(rfx(['--json', 'suggest']).out.trim()).toBe('[]');
+    expect(rfx(['accept', 'nope']).code).toBe(1);
   });
 });

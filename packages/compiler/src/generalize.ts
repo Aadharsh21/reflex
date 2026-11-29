@@ -638,6 +638,27 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
   if (effects.has('unknown')) effects.add('external');
   if (effects.has('external') || effects.has('local-write')) effects.add('read');
   const intent = ep.prompts[0] ?? ep.intent;
+  // Step names and comments came from Claude's descriptions of this run ("Bump minor
+  // version"); show parameters as placeholders so a patch run does not say "minor".
+  const params = live
+    .filter((x) => x.kind === 'param')
+    .sort((x, y) => y.value.length - x.value.length);
+  const generalizeText = (text: string) => {
+    let t = text;
+    for (const b of params) {
+      const re = new RegExp(
+        `(?<![A-Za-z0-9_.-])${b.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`,
+        'g',
+      );
+      t = t.replace(re, `<${b.name}>`);
+    }
+    return t;
+  };
+  for (const st of finalSteps) {
+    if (st.kind === 'read') continue;
+    st.name = generalizeText(st.name);
+    if (st.kind === 'sh' && st.comment) st.comment = generalizeText(st.comment);
+  }
   // Name and describe the general task, not this run of it: "tag <tag> and push the tag".
   let general = (intent.split('\n')[0] ?? '').slice(0, 160);
   let bare = general;

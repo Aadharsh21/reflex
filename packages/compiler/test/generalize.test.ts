@@ -290,3 +290,22 @@ describe('flags typed in prompts', () => {
     expect(c.plan.name).toBe('bump-version-npm');
   });
 });
+
+describe('step names', () => {
+  it('show parameters as placeholders instead of the recorded values', async () => {
+    const b = new SessionBuilder().prompt('bump the version with npm version minor');
+    b.tool(
+      'PowerShell',
+      {
+        command: 'npm version minor --no-git-tag-version',
+        description: 'Bump minor version without git tag',
+      },
+      { stdout: 'v1.1.0' },
+    );
+    const c = await compileEpisode(segment(b.stop().lines, { root: ROOT })[0]!);
+    if (!c.ok) throw new Error(c.reason);
+    expect(c.source).toContain(
+      "step('Bump <bump> version without git tag', () => ps`npm version ${params.bump} --no-git-tag-version`)",
+    );
+  });
+});

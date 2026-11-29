@@ -1,5 +1,12 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from '@reflex/core/testing';
@@ -486,5 +493,86 @@ describe('repeats: suggestions, accept, dismiss and merge', () => {
     tagRun('v3.2.0', 'tag v3.2.0 and push it');
     expect(rfx(['--json', 'suggest']).out.trim()).toBe('[]');
     expect(rfx(['accept', 'nope']).code).toBe(1);
+  });
+});
+
+describe('rfx import: repeats from past Claude Code sessions', () => {
+  // Writes a transcript the way Claude Code 2.1.332 does, for a tag-and-push task that really
+  // ran in the fixture repo, then dates the file an hour back so it counts as finished.
+  function pastSession(claude: string, session: string, version: string, prompt: string) {
+    const dir = join(claude, 'projects', repo.dir.replace(/[\\/:.]/g, '-'));
+    mkdirSync(dir, { recursive: true });
+    const ts = () => new Date().toISOString();
+    const base = { sessionId: session, cwd: repo.dir, version: '2.1.332', isSidechain: false };
+    const lines: unknown[] = [
+      { type: 'user', ...base, timestamp: ts(), message: { role: 'user', content: prompt } },
+    ];
+    [`git tag ${version}`, `git push origin ${version}`].forEach((command, i) => {
+      const r = spawnSync('bash', ['-c', command], { cwd: repo.dir, encoding: 'utf8' });
+      const id = `toolu_${session}_${i}`;
+      lines.push(
+        {
+          type: 'assistant',
+          ...base,
+          timestamp: ts(),
+          message: {
+            role: 'assistant',
+            content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }],
+          },
+        },
+        {
+          type: 'user',
+          ...base,
+          timestamp: ts(),
+          message: {
+            role: 'user',
+            content: [{ type: 'tool_result', tool_use_id: id, content: r.stdout }],
+          },
+          toolUseResult: { stdout: r.stdout, stderr: r.stderr, interrupted: false, isImage: false },
+        },
+      );
+    });
+    lines.push({
+      type: 'assistant',
+      ...base,
+      timestamp: ts(),
+      message: { role: 'assistant', content: [{ type: 'text', text: `Tagged ${version}.` }] },
+    });
+    const file = join(dir, `${session}.jsonl`);
+    writeFileSync(file, `${lines.map((l) => JSON.stringify(l)).join('\n')}\n`);
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    utimesSync(file, hourAgo, hourAgo);
+  }
+
+  it('reads history once, suggests the repeat, and the script verifies against both runs', () => {
+    const claude = join(home.dir, 'claude-config');
+    pastSession(claude, 'past-1', 'v5.0.0', 'tag v5.0.0 and push it');
+    pastSession(claude, 'past-2', 'v5.1.0', 'create tag v5.1.0 and push the tag');
+    const extra = { CLAUDE_CONFIG_DIR: claude };
+
+    const dry = rfx(['import', '--dry-run'], extra);
+    expect(dry.out).toContain('Would import 2 past sessions (2 tasks)');
+    expect(rfx(['--json', 'sessions'], extra).out).not.toContain('past-1');
+
+    const r = rfx(['import'], extra);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.out).toContain('Imported 2 past sessions (2 tasks)');
+    expect(r.out).toMatch(/s[0-9a-f]{6}\s+2\s+/);
+
+    const again = rfx(['import'], extra);
+    expect(again.out).toContain(
+      'Imported 0 past sessions (0 tasks) from the last 30 days; skipped 2 already known',
+    );
+
+    const [s] = JSON.parse(rfx(['--json', 'suggest'], extra).out) as { id: string }[];
+    const accepted = rfx(['accept', s!.id, '--no-llm'], extra);
+    expect(accepted.code, accepted.out + accepted.err).toBe(0);
+    expect(accepted.out).toMatch(/verified 2\/2 episodes, 0 external effects executed/);
+  });
+
+  it('says where it looked when there is no history', () => {
+    const r = rfx(['import'], { CLAUDE_CONFIG_DIR: join(home.dir, 'nothing-here') });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('No Claude Code history found');
   });
 });

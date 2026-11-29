@@ -1,0 +1,79 @@
+import { appendFileSync, existsSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { homePaths } from '@reflex/core/home';
+
+/**
+ * Suggestion hand-off between `rfx` (which detects repeats with SQLite and the compiler) and
+ * the hooks (which must stay fast and dependency-free). `rfx` writes `suggestions.json`; the
+ * Stop hook reads it, shows at most one line per suggestion, and appends the id to
+ * `suggestions-shown.log`, which `rfx` folds back into its database on the next refresh.
+ */
+
+export interface SuggestionFileItem {
+  id: string;
+  root: string;
+  intent: string;
+  count: number;
+}
+
+export interface SuggestionFile {
+  updatedAt: number;
+  items: SuggestionFileItem[];
+}
+
+export function suggestionPaths(env: NodeJS.ProcessEnv = process.env) {
+  const root = homePaths(env).root;
+  return { file: join(root, 'suggestions.json'), shown: join(root, 'suggestions-shown.log') };
+}
+
+export function readSuggestionFile(env: NodeJS.ProcessEnv = process.env): SuggestionFile {
+  try {
+    return JSON.parse(readFileSync(suggestionPaths(env).file, 'utf8')) as SuggestionFile;
+  } catch {
+    return { updatedAt: 0, items: [] };
+  }
+}
+
+export function shownIds(env: NodeJS.ProcessEnv = process.env): Set<string> {
+  const p = suggestionPaths(env).shown;
+  if (!existsSync(p)) return new Set();
+  return new Set(readFileSync(p, 'utf8').split(/\r?\n/).filter(Boolean));
+}
+
+const norm = (p: string) => {
+  const s = p.replace(/\\/g, '/').replace(/\/+$/, '');
+  return process.platform === 'win32' ? s.toLowerCase() : s;
+};
+
+/** The first suggestion for this folder (or a global one) that has not been shown yet. */
+export function pendingSuggestion(
+  cwd: string,
+  env: NodeJS.ProcessEnv = process.env,
+): SuggestionFileItem | null {
+  const shown = shownIds(env);
+  const here = norm(cwd);
+  for (const item of readSuggestionFile(env).items) {
+    if (shown.has(item.id)) continue;
+    const root = norm(item.root);
+    if (root === '*' || here === root || here.startsWith(`${root}/`)) return item;
+  }
+  return null;
+}
+
+export function markShown(id: string, env: NodeJS.ProcessEnv = process.env): void {
+  appendFileSync(suggestionPaths(env).shown, `${id}\n`);
+}
+
+export function suggestionLine(item: SuggestionFileItem): string {
+  const intent = item.intent.length > 60 ? `${item.intent.slice(0, 59)}…` : item.intent;
+  return `Reflex: you've done "${intent}" ${item.count} times. Save it as a script: rfx accept ${item.id} (or rfx dismiss ${item.id})`;
+}
+
+/** True when suggestions were refreshed less than `ms` ago. */
+export function refreshedRecently(ms: number, env: NodeJS.ProcessEnv = process.env): boolean {
+  try {
+    return Date.now() - statSync(suggestionPaths(env).file).mtimeMs < ms;
+  } catch {
+    return false;
+  }
+}

@@ -1,21 +1,24 @@
-import { copyFileSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { type CompileResult, compileEpisode } from '@reflex/compiler/compile';
-import { homePaths, safeFileName } from '@reflex/core/home';
+import { realpathSync } from 'node:fs';
+import { type CompileResult, compileEpisode, proposeNames } from '@reflex/compiler/compile';
+import type { ScriptPlan } from '@reflex/compiler/plan';
+import { synthesize } from '@reflex/compiler/synth';
+import { compileCluster } from '@reflex/compiler/unify';
 import type { Episode } from '@reflex/core/ir';
 import { findRepoRoot, toPosix } from '@reflex/core/paths';
 import { claudeCli } from '@reflex/llm';
-import type { Cassette } from '@reflex/runtime/runner';
-import { verify } from '@reflex/verifier';
 import type { Ctx } from '../env.ts';
 import { c } from '../format.ts';
-import { findScript, isValidName, libraryRoots, type Scope } from '../library.ts';
-import { loadScript } from '../loader.ts';
+import { findScript, isValidName, type Scope, type ScriptEntry } from '../library.ts';
+import { findOverlap, scriptEpisodeIds, verifyAndPromote } from '../promote.ts';
 
 export interface SaveOptions {
   name?: string;
   global?: boolean;
   llm?: boolean;
+  /** Merge this task into an existing script instead of creating a new one. */
+  merge?: string;
+  /** Save as a separate script even if it overlaps an existing one. */
+  new?: boolean;
 }
 
 const SAVE_REQUEST = /(?:\/reflex:save|\brfx\s+save\b)/;
@@ -61,12 +64,115 @@ export function pickEpisode(ctx: Ctx, selector: string | undefined): Episode | s
   );
 }
 
-function runHint(name: string, params: Record<string, unknown>): string {
+export function runHint(name: string, params: Record<string, unknown>): string {
   const args = Object.entries(params).map(
     ([k, v]) =>
       `--${k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)} ${/\s/.test(String(v)) ? JSON.stringify(String(v)) : String(v)}`,
   );
   return `rfx run ${name}${args.length ? ` ${args.join(' ')}` : ''}`;
+}
+
+/** Print what a saved script takes and how to run it. */
+export function printSaved(
+  ctx: Ctx,
+  verb: string,
+  name: string,
+  scope: Scope,
+  summary: string,
+  plan: ScriptPlan,
+  params: Record<string, unknown>,
+  file: string,
+): void {
+  ctx.out(`${c.green(verb)} ${c.bold(name)} (${scope}): ${summary}`);
+  for (const b of plan.bindings.filter((x) => x.kind === 'param'))
+    ctx.out(`  param ${c.bold(b.name)} ${c.dim(`(recorded: ${b.value})`)}`);
+  for (const h of plan.bindings.filter((x) => x.kind === 'judgment'))
+    ctx.out(`  AI hole ${c.bold(h.judgment!.purpose)}`);
+  ctx.out(`Run it: ${runHint(name, params)}`);
+  ctx.out(c.dim(file));
+}
+
+/** Recompile an existing script from its own runs plus new ones, verify, then replace it. */
+export async function mergeInto(
+  ctx: Ctx,
+  target: ScriptEntry,
+  fresh: Episode[],
+  useLlm: boolean,
+): Promise<number> {
+  const store = ctx.store();
+  const own = scriptEpisodeIds(target)
+    .map((id) => store.episode(id))
+    .filter((e): e is Episode => e !== null);
+  const all = [...own, ...fresh.filter((f) => !own.some((o) => o.id === f.id))];
+  const merged = compileCluster(all, { name: target.name });
+  if (!merged.ok) {
+    ctx.out(
+      ctx.json
+        ? JSON.stringify({ status: 'refused', reason: merged.reason })
+        : `Not merged: ${merged.reason}`,
+    );
+    return 2;
+  }
+  let source = merged.source;
+  if (useLlm) {
+    try {
+      await proposeNames(merged.plan, claudeCli, { keepName: true });
+      source = synthesize(merged.plan);
+    } catch {
+      // keep generated names
+    }
+  }
+  if (!ctx.json)
+    ctx.err(
+      c.dim(
+        `Merging ${merged.episodes.length} runs into ${target.name}; verifying each in a sandbox...`,
+      ),
+    );
+  const promoted = await verifyAndPromote(ctx, {
+    name: target.name,
+    scope: target.scope,
+    source,
+    cases: merged.episodes,
+    replace: target,
+  });
+  if (promoted.status !== 'verified') {
+    if (ctx.json)
+      ctx.out(JSON.stringify({ status: promoted.status, verdict: promoted.verdict }, null, 2));
+    else {
+      ctx.out(`Not merged: ${promoted.verdict.summary}`);
+      for (const m of promoted.verdict.mismatches) ctx.out(`  - ${m}`);
+    }
+    return 1;
+  }
+  const params = merged.episodes[0]!.params;
+  if (ctx.json) {
+    ctx.out(
+      JSON.stringify(
+        {
+          status: 'merged',
+          name: target.name,
+          verdict: promoted.verdict.summary,
+          params,
+          excluded: merged.excluded.map((e) => e.id),
+        },
+        null,
+        2,
+      ),
+    );
+  } else {
+    printSaved(
+      ctx,
+      'Merged into',
+      target.name,
+      target.scope,
+      promoted.verdict.summary,
+      merged.plan,
+      params,
+      promoted.file,
+    );
+    for (const n of merged.notes) ctx.out(c.dim(`  ${n}`));
+  }
+  return 0;
 }
 
 export async function saveCommand(
@@ -85,6 +191,33 @@ export async function saveCommand(
   }
   const ep = picked;
   const useLlm = opts.llm !== false && ctx.env.REFLEX_NO_LLM !== '1';
+
+  if (opts.merge) {
+    const target = findScript(opts.merge, ctx.cwd, ctx.env);
+    if (!target) {
+      ctx.err(`No script named "${opts.merge}".`);
+      return 1;
+    }
+    return mergeInto(ctx, target, [ep], useLlm);
+  }
+  // Consolidation: a near-duplicate of an existing script is a merge, not a second script.
+  const overlap = opts.new ? null : findOverlap(ctx, [ep]);
+  if (overlap) {
+    const sel = selector ? ` ${selector}` : '';
+    if (ctx.json)
+      ctx.out(
+        JSON.stringify({ status: 'merge-proposed', script: overlap.script.name, episode: ep.id }),
+      );
+    else {
+      ctx.out(`This task looks like the existing script "${overlap.script.name}".`);
+      ctx.out(
+        `  Merge it in (one script that handles both): rfx save --merge ${overlap.script.name}${sel}`,
+      );
+      ctx.out(`  Keep it separate: rfx save --new${sel}`);
+    }
+    return 3;
+  }
+
   const compiled: CompileResult = await compileEpisode(ep, {
     ...(opts.name ? { name: opts.name } : {}),
     ...(useLlm ? { llm: claudeCli } : {}),
@@ -105,84 +238,67 @@ export async function saveCommand(
     );
     return 1;
   }
-
-  // Drafts live outside the repo until they verify.
-  const drafts = join(homePaths(ctx.env).root, 'drafts');
-  const draft = join(drafts, name);
-  rmSync(draft, { recursive: true, force: true });
-  mkdirSync(draft, { recursive: true });
-  writeFileSync(join(drafts, 'package.json'), '{ "private": true, "type": "module" }\n');
-  writeFileSync(join(draft, 'script.ts'), compiled.source);
-  writeFileSync(join(draft, 'reference.ts'), compiled.literalSource);
   if (!ctx.json)
     ctx.err(
       c.dim(`Compiled task "${ep.prompts[0] ?? ep.id}" into ${name}; verifying in a sandbox...`),
     );
-
-  const verdict = await verify({
-    candidate: await loadScript(join(draft, 'script.ts')),
-    reference: await loadScript(join(draft, 'reference.ts')),
-    params: compiled.params,
-    cassette: compiled.cassette as unknown as Cassette,
-    root: ep.repo.root,
-    head: ep.repo.head,
+  const promoted = await verifyAndPromote(ctx, {
+    name,
+    scope,
+    source: compiled.source,
+    cases: [
+      {
+        episode: ep,
+        params: compiled.params,
+        cassette: compiled.cassette,
+        literalSource: compiled.literalSource,
+      },
+    ],
   });
-
-  const testCase = {
-    episode: ep.id,
-    prompt: ep.prompts,
-    params: compiled.params,
-    cassette: compiled.cassette,
-    reference: compiled.literalSource,
-    verdict: { status: verdict.status, summary: verdict.summary, at: new Date().toISOString() },
-  };
-
-  if (verdict.status !== 'verified') {
-    writeFileSync(
-      join(draft, 'verdict.json'),
-      `${JSON.stringify({ ...testCase, mismatches: verdict.mismatches }, null, 2)}\n`,
-    );
+  const verdict = promoted.verdict;
+  if (promoted.status !== 'verified') {
     if (ctx.json)
-      ctx.out(JSON.stringify({ status: verdict.status, episode: ep.id, draft, verdict }, null, 2));
+      ctx.out(
+        JSON.stringify(
+          { status: verdict.status, episode: ep.id, draft: promoted.draft, verdict },
+          null,
+          2,
+        ),
+      );
     else {
       ctx.out(`Not saved: ${verdict.summary}`);
       for (const m of verdict.mismatches) ctx.out(`  - ${m}`);
-      ctx.out(c.dim(`Draft kept at ${join(draft, 'script.ts')}`));
+      ctx.out(c.dim(`Draft kept at ${promoted.draft}`));
     }
     return 1;
   }
-
-  const root = libraryRoots(ctx.cwd, ctx.env)[scope];
-  const dir = join(root, name);
-  mkdirSync(join(dir, 'tests'), { recursive: true });
-  const pkg = join(root, '..', 'package.json');
-  if (!existsSync(pkg)) writeFileSync(pkg, '{ "private": true, "type": "module" }\n');
-  copyFileSync(join(draft, 'script.ts'), join(dir, 'script.ts'));
-  writeFileSync(
-    join(dir, 'tests', `${safeFileName(ep.id)}.json`),
-    `${JSON.stringify(testCase, null, 2)}\n`,
-  );
-  rmSync(draft, { recursive: true, force: true });
-
-  const result = {
-    status: 'verified',
-    name,
-    scope,
-    file: join(dir, 'script.ts'),
-    params: compiled.params,
-    verdict: verdict.summary,
-    notes: compiled.notes,
-  };
   if (ctx.json) {
-    ctx.out(JSON.stringify(result, null, 2));
+    ctx.out(
+      JSON.stringify(
+        {
+          status: 'verified',
+          name,
+          scope,
+          file: promoted.file,
+          params: compiled.params,
+          verdict: verdict.summary,
+          notes: compiled.notes,
+        },
+        null,
+        2,
+      ),
+    );
   } else {
-    ctx.out(`${c.green('Saved')} ${c.bold(name)} (${scope}): ${verdict.summary}`);
-    const params = compiled.plan.bindings.filter((b) => b.kind === 'param');
-    for (const b of params) ctx.out(`  param ${c.bold(b.name)} ${c.dim(`(recorded: ${b.value})`)}`);
-    const holes = compiled.plan.bindings.filter((b) => b.kind === 'judgment');
-    for (const h of holes) ctx.out(`  AI hole ${c.bold(h.judgment!.purpose)}`);
-    ctx.out(`Run it: ${runHint(name, compiled.params)}`);
-    ctx.out(c.dim(result.file));
+    printSaved(
+      ctx,
+      'Saved',
+      name,
+      scope,
+      verdict.summary,
+      compiled.plan,
+      compiled.params,
+      promoted.file,
+    );
   }
   return 0;
 }

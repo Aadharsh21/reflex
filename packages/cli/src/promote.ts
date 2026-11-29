@@ -1,0 +1,130 @@
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
+import { similar } from '@reflex/compiler/cluster';
+import type { EpisodeCassette } from '@reflex/compiler/compile';
+import { fingerprint } from '@reflex/compiler/fingerprint';
+import { homePaths, safeFileName } from '@reflex/core/home';
+import type { Episode } from '@reflex/core/ir';
+import type { Cassette } from '@reflex/runtime/runner';
+import { type Verdict, verifyAll } from '@reflex/verifier';
+import type { Ctx } from './env.ts';
+import { libraryRoots, listScripts, type Scope, type ScriptEntry } from './library.ts';
+import { loadScript } from './loader.ts';
+
+/** One recorded run a script must reproduce; stored as its regression test. */
+export interface Case {
+  episode: Episode;
+  params: Record<string, unknown>;
+  cassette: EpisodeCassette;
+  literalSource: string;
+}
+
+/** Episode ids a script was built and verified from (its regression suite). */
+export function scriptEpisodeIds(entry: ScriptEntry): string[] {
+  const dir = join(entry.dir, 'tests');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => f.endsWith('.json'))
+    .flatMap((f) => {
+      try {
+        const id = (JSON.parse(readFileSync(join(dir, f), 'utf8')) as { episode?: unknown })
+          .episode;
+        return typeof id === 'string' ? [id] : [];
+      } catch {
+        return [];
+      }
+    });
+}
+
+/** An existing script whose recorded runs look like a repeat of these episodes. */
+export function findOverlap(
+  ctx: Ctx,
+  episodes: Episode[],
+): { script: ScriptEntry; episodes: Episode[] } | null {
+  const store = ctx.store();
+  const fresh = episodes.map(fingerprint);
+  for (const script of listScripts(ctx.cwd, ctx.env)) {
+    const ids = scriptEpisodeIds(script);
+    if (episodes.some((e) => ids.includes(e.id))) continue;
+    const own = ids.map((id) => store.episode(id)).filter((e): e is Episode => e !== null);
+    if (own.some((e) => fresh.some((f) => similar(f, fingerprint(e)).repeat)))
+      return { script, episodes: own };
+  }
+  return null;
+}
+
+export interface PromoteInput {
+  name: string;
+  scope: Scope;
+  source: string;
+  cases: Case[];
+  /** Replace this script (merge); its previous version is kept under `versions/`. */
+  replace?: ScriptEntry;
+}
+
+export type PromoteResult =
+  | { status: 'verified'; file: string; verdict: Verdict }
+  | { status: 'rejected' | 'inconclusive'; draft: string; verdict: Verdict };
+
+/** Verify a compiled script against every case; only a verified script reaches the library. */
+export async function verifyAndPromote(ctx: Ctx, input: PromoteInput): Promise<PromoteResult> {
+  const drafts = join(homePaths(ctx.env).root, 'drafts');
+  const draft = join(drafts, input.name);
+  rmSync(draft, { recursive: true, force: true });
+  mkdirSync(draft, { recursive: true });
+  writeFileSync(join(drafts, 'package.json'), '{ "private": true, "type": "module" }\n');
+  writeFileSync(join(draft, 'script.ts'), input.source);
+  for (const [i, c] of input.cases.entries())
+    writeFileSync(join(draft, `reference-${i}.ts`), c.literalSource);
+
+  const candidate = await loadScript(join(draft, 'script.ts'));
+  const episodes = [];
+  for (const [i, c] of input.cases.entries()) {
+    episodes.push({
+      reference: await loadScript(join(draft, `reference-${i}.ts`)),
+      params: c.params,
+      cassette: c.cassette as unknown as Cassette,
+      root: c.episode.repo.root,
+      head: c.episode.repo.head,
+    });
+  }
+  const verdict = await verifyAll({ candidate, episodes });
+  const tests = input.cases.map((c) => ({
+    episode: c.episode.id,
+    prompt: c.episode.prompts,
+    params: c.params,
+    cassette: c.cassette,
+    reference: c.literalSource,
+    verdict: { status: verdict.status, summary: verdict.summary, at: new Date().toISOString() },
+  }));
+  if (verdict.status !== 'verified') {
+    writeFileSync(join(draft, 'verdict.json'), `${JSON.stringify({ verdict, tests }, null, 2)}\n`);
+    return { status: verdict.status, draft: join(draft, 'script.ts'), verdict };
+  }
+
+  const dir = input.replace?.dir ?? join(libraryRoots(ctx.cwd, ctx.env)[input.scope], input.name);
+  mkdirSync(join(dir, 'tests'), { recursive: true });
+  const pkg = join(dir, '..', '..', 'package.json');
+  if (!existsSync(pkg)) writeFileSync(pkg, '{ "private": true, "type": "module" }\n');
+  if (input.replace && existsSync(input.replace.file)) {
+    mkdirSync(join(dir, 'versions'), { recursive: true });
+    const n = existsSync(join(dir, 'versions')) ? readdirSync(join(dir, 'versions')).length + 1 : 1;
+    copyFileSync(input.replace.file, join(dir, 'versions', `v${n}.ts`));
+  }
+  copyFileSync(join(draft, 'script.ts'), join(dir, 'script.ts'));
+  for (const t of tests)
+    writeFileSync(
+      join(dir, 'tests', `${safeFileName(t.episode)}.json`),
+      `${JSON.stringify(t, null, 2)}\n`,
+    );
+  rmSync(draft, { recursive: true, force: true });
+  return { status: 'verified', file: join(dir, 'script.ts'), verdict };
+}

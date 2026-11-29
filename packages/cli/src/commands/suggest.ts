@@ -1,0 +1,233 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  markShown,
+  pendingSuggestion,
+  type SuggestionFile,
+  suggestionLine,
+  suggestionPaths,
+} from '@reflex/capture/notify';
+import { findRepeats } from '@reflex/compiler/cluster';
+import { proposeNames } from '@reflex/compiler/compile';
+import { synthesize } from '@reflex/compiler/synth';
+import { compileCluster } from '@reflex/compiler/unify';
+import { shortHash } from '@reflex/core/hash';
+import { homePaths } from '@reflex/core/home';
+import type { Episode } from '@reflex/core/ir';
+import { claudeCli } from '@reflex/llm';
+import type { SuggestionRow } from '@reflex/store';
+import type { Ctx } from '../env.ts';
+import { c, clip, table } from '../format.ts';
+import { findScript, isValidName, listScripts, type Scope } from '../library.ts';
+import { findOverlap, scriptEpisodeIds, verifyAndPromote } from '../promote.ts';
+import { mergeInto, printSaved } from './save.ts';
+
+/**
+ * Detect repeats across recorded episodes and keep the suggestion list (in SQLite, mirrored to
+ * `suggestions.json` for the Stop hook). Episodes already covered by a script are skipped, and
+ * a dismissed suggestion never comes back.
+ */
+export function refreshSuggestions(ctx: Ctx): SuggestionRow[] {
+  const store = ctx.store();
+  const { shown, file } = suggestionPaths(ctx.env);
+  if (existsSync(shown)) {
+    for (const id of readFileSync(shown, 'utf8').split(/\r?\n/).filter(Boolean)) {
+      const s = store.findSuggestion(id);
+      if (s && s.status === 'new') store.setSuggestionStatus(s.id, 'shown');
+    }
+  }
+  const covered = new Set(listScripts(ctx.cwd, ctx.env).flatMap(scriptEpisodeIds));
+  for (const cluster of findRepeats(store.recentEpisodes(500))) {
+    if (cluster.episodes.some((e) => covered.has(e.id))) continue;
+    const roots = new Set(cluster.episodes.map((e) => e.repo.root));
+    store.upsertSuggestion({
+      id: `s${shortHash(cluster.id, 6)}`,
+      cluster: cluster.id,
+      episodeIds: cluster.episodes.map((e) => e.id),
+      intent: cluster.intent.split('\n')[0] ?? cluster.intent,
+      root: roots.size === 1 ? [...roots][0]! : '*',
+    });
+  }
+  const pending = store.suggestions(['new']);
+  const out: SuggestionFile = {
+    updatedAt: Date.now(),
+    items: pending.map((s) => ({
+      id: s.id,
+      root: s.root,
+      intent: s.intent,
+      count: s.episodeIds.length,
+    })),
+  };
+  mkdirSync(homePaths(ctx.env).root, { recursive: true });
+  writeFileSync(file, `${JSON.stringify(out, null, 2)}\n`);
+  return store.suggestions(['new', 'shown']);
+}
+
+export function suggestCommand(ctx: Ctx, opts: { refresh?: boolean; quiet?: boolean }): number {
+  const list = refreshSuggestions(ctx);
+  if (opts.quiet) return 0;
+  if (ctx.json) {
+    ctx.out(JSON.stringify(list, null, 2));
+    return 0;
+  }
+  if (list.length === 0) {
+    ctx.out(
+      'No repeated tasks yet. When you do the same kind of task twice, Reflex offers to save it here.',
+    );
+    return 0;
+  }
+  ctx.out(
+    table([
+      [c.dim('ID'), c.dim('RUNS'), c.dim('TASK'), c.dim('REPO')],
+      ...list.map((s) => [
+        c.cyan(s.id),
+        String(s.episodeIds.length),
+        clip(s.intent, 60),
+        s.root === '*' ? 'several' : clip(s.root.split(/[\\/]/).pop() ?? s.root, 20),
+      ]),
+    ]),
+  );
+  ctx.out(c.dim('Save one: rfx accept <id>   Never suggest it again: rfx dismiss <id>'));
+  return 0;
+}
+
+export async function acceptCommand(
+  ctx: Ctx,
+  id: string,
+  opts: { name?: string; global?: boolean; llm?: boolean; merge?: string; new?: boolean },
+): Promise<number> {
+  refreshSuggestions(ctx);
+  const store = ctx.store();
+  const s = store.findSuggestion(id);
+  if (!s) {
+    ctx.err(`No suggestion matches "${id}". \`rfx suggest\` lists them.`);
+    return 1;
+  }
+  if (s.status === 'accepted') {
+    ctx.err(`Already saved as ${s.script ?? 'a script'}.`);
+    return 1;
+  }
+  if (opts.name !== undefined && !isValidName(opts.name)) {
+    ctx.err('Script names use lowercase letters, digits and dashes, like `release-patch`.');
+    return 1;
+  }
+  const episodes = s.episodeIds
+    .map((e) => store.episode(e))
+    .filter((e): e is Episode => e !== null);
+  const useLlm = opts.llm !== false && ctx.env.REFLEX_NO_LLM !== '1';
+
+  const target = opts.merge ? findScript(opts.merge, ctx.cwd, ctx.env) : null;
+  if (opts.merge && !target) {
+    ctx.err(`No script named "${opts.merge}".`);
+    return 1;
+  }
+  const overlap = target || opts.new ? null : findOverlap(ctx, episodes);
+  if (overlap) {
+    ctx.out(`These runs look like the existing script "${overlap.script.name}".`);
+    ctx.out(`  Merge them in: rfx accept ${s.id} --merge ${overlap.script.name}`);
+    ctx.out(`  Keep them separate: rfx accept ${s.id} --new`);
+    return 3;
+  }
+  if (target) {
+    const code = await mergeInto(ctx, target, episodes, useLlm);
+    if (code === 0) store.setSuggestionStatus(s.id, 'accepted', target.name);
+    return code;
+  }
+
+  const compiled = compileCluster(episodes, opts.name ? { name: opts.name } : {});
+  if (!compiled.ok) {
+    ctx.out(`Not saved: ${compiled.reason}`);
+    return 2;
+  }
+  let source = compiled.source;
+  if (useLlm) {
+    try {
+      await proposeNames(compiled.plan, claudeCli, { keepName: opts.name !== undefined });
+      source = synthesize(compiled.plan);
+    } catch {
+      // keep generated names
+    }
+  }
+  const name = compiled.plan.name;
+  if (findScript(name, ctx.cwd, ctx.env)) {
+    ctx.err(
+      `A script named "${name}" already exists. Pass --name to save this one under another name.`,
+    );
+    return 1;
+  }
+  const scope: Scope = opts.global || s.root === '*' ? 'global' : 'project';
+  if (!ctx.json)
+    ctx.err(
+      c.dim(
+        `Compiled ${compiled.episodes.length} runs into ${name}; verifying each in a sandbox...`,
+      ),
+    );
+  const promoted = await verifyAndPromote(ctx, { name, scope, source, cases: compiled.episodes });
+  if (promoted.status !== 'verified') {
+    if (ctx.json)
+      ctx.out(JSON.stringify({ status: promoted.status, verdict: promoted.verdict }, null, 2));
+    else {
+      ctx.out(`Not saved: ${promoted.verdict.summary}`);
+      for (const m of promoted.verdict.mismatches) ctx.out(`  - ${m}`);
+      ctx.out(c.dim(`Draft kept at ${promoted.draft}`));
+    }
+    return 1;
+  }
+  store.setSuggestionStatus(s.id, 'accepted', name);
+  const params = compiled.episodes[0]!.params;
+  if (ctx.json)
+    ctx.out(
+      JSON.stringify(
+        {
+          status: 'verified',
+          name,
+          scope,
+          file: promoted.file,
+          params,
+          verdict: promoted.verdict.summary,
+        },
+        null,
+        2,
+      ),
+    );
+  else {
+    printSaved(
+      ctx,
+      'Saved',
+      name,
+      scope,
+      promoted.verdict.summary,
+      compiled.plan,
+      params,
+      promoted.file,
+    );
+    for (const n of compiled.notes) ctx.out(c.dim(`  ${n}`));
+  }
+  return 0;
+}
+
+export function dismissCommand(ctx: Ctx, id: string): number {
+  refreshSuggestions(ctx);
+  const store = ctx.store();
+  const s = store.findSuggestion(id);
+  if (!s) {
+    ctx.err(`No suggestion matches "${id}".`);
+    return 1;
+  }
+  store.setSuggestionStatus(s.id, 'dismissed');
+  refreshSuggestions(ctx);
+  ctx.out(
+    ctx.json
+      ? JSON.stringify({ dismissed: s.id })
+      : `Dismissed. Reflex will not suggest "${clip(s.intent, 50)}" again.`,
+  );
+  return 0;
+}
+
+/** One line on stderr about a new repeat in this folder, shown once (the "next rfx" path). */
+export function maybeTip(ctx: Ctx): void {
+  if (ctx.json) return;
+  const item = pendingSuggestion(ctx.cwd, ctx.env);
+  if (!item) return;
+  markShown(item.id, ctx.env);
+  ctx.err(c.dim(suggestionLine(item)));
+}

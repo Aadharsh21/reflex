@@ -17,6 +17,7 @@ import {
   resumeCapture,
   showSession,
 } from './commands/sessions.ts';
+import { acceptCommand, dismissCommand, maybeTip, suggestCommand } from './commands/suggest.ts';
 import { type Ctx, makeCtx, VERSION } from './env.ts';
 
 // Node still flags a few built-ins we rely on (SQLite, type stripping) as experimental on some
@@ -49,6 +50,8 @@ export function buildProgram(
       const ctx = make(program.opts<{ json?: boolean }>().json === true);
       try {
         setExit(await fn(ctx, ...args));
+        const name = (args.at(-1) as Command | undefined)?.name?.();
+        if (!['suggest', 'accept', 'dismiss'].includes(name ?? '')) maybeTip(ctx);
       } finally {
         ctx.done();
       }
@@ -144,12 +147,45 @@ export function buildProgram(
     .option('-n, --name <name>', 'script name')
     .option('-g, --global', 'save to the global library')
     .option('--no-llm', 'name parameters without asking Claude')
+    .option('--merge <script>', 'merge this task into an existing script')
+    .option('--new', 'save separately even if it overlaps an existing script')
     .action(
       wrap(
-        (ctx, episode: string | undefined, o: { name?: string; global?: boolean; llm?: boolean }) =>
-          saveCommand(ctx, episode, o),
+        (
+          ctx,
+          episode: string | undefined,
+          o: { name?: string; global?: boolean; llm?: boolean; merge?: string; new?: boolean },
+        ) => saveCommand(ctx, episode, o),
       ),
     );
+  program
+    .command('suggest')
+    .alias('suggestions')
+    .description('list tasks you have repeated that could become scripts')
+    .option('--refresh', 'look for repeats now')
+    .option('--quiet', 'print nothing (used by the Stop hook)')
+    .action(wrap((ctx, o: { refresh?: boolean; quiet?: boolean }) => suggestCommand(ctx, o)));
+  program
+    .command('accept <suggestion>')
+    .description('compile a suggested repeat into one verified script')
+    .option('-n, --name <name>', 'script name')
+    .option('-g, --global', 'save to the global library')
+    .option('--no-llm', 'name parameters without asking Claude')
+    .option('--merge <script>', 'merge into this existing script instead')
+    .option('--new', 'save separately even if it overlaps an existing script')
+    .action(
+      wrap(
+        (
+          ctx,
+          id: string,
+          o: { name?: string; global?: boolean; llm?: boolean; merge?: string; new?: boolean },
+        ) => acceptCommand(ctx, id, o),
+      ),
+    );
+  program
+    .command('dismiss <suggestion>')
+    .description('never suggest this repeat again')
+    .action(wrap((ctx, id: string) => dismissCommand(ctx, id)));
   program
     .command('list')
     .alias('ls')

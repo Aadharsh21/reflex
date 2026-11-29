@@ -38,6 +38,8 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     EDITOR: '',
     // The Stop hook's background refresh would race the assertions; one test turns it on.
     REFLEX_NO_BACKGROUND: '1',
+    // Tests never call the real claude -p.
+    REFLEX_NO_LLM: '1',
     ...extra,
   };
 }
@@ -65,7 +67,7 @@ describe('rfx basics', () => {
     expect(rfx(['--help']).out).toContain('Usage: rfx');
     const unknown = rfx(['release', 'a', 'patch']);
     expect(unknown.code).toBe(1);
-    expect(unknown.err).toContain('rfx run <name>');
+    expect(unknown.out).toContain('You have no Reflex scripts yet');
   });
 });
 
@@ -574,5 +576,138 @@ describe('rfx import: repeats from past Claude Code sessions', () => {
     const r = rfx(['import'], { CLAUDE_CONFIG_DIR: join(home.dir, 'nothing-here') });
     expect(r.code).toBe(0);
     expect(r.out).toContain('No Claude Code history found');
+  });
+});
+
+interface HookOut {
+  decision?: string;
+  reason: string;
+  hookSpecificOutput: { hookEventName: string; additionalContext?: string; [k: string]: unknown };
+}
+
+describe('router: rfx <task> inside Claude Code and in a terminal (M6)', () => {
+  const HELLO = `import { defineReflex, z } from '@aadharsh21/reflex/runtime';
+
+export default defineReflex({
+  name: 'say-hello',
+  description: 'say hello to <name>',
+  params: z.object({ name: z.string().describe('who to greet') }),
+  async run({ params, step, log }) {
+    await step('greet', async () => log(\`Hello \${params.name}\`));
+  },
+});
+`;
+  const PUSH = `import { defineReflex } from '@aadharsh21/reflex/runtime';
+
+export default defineReflex({
+  name: 'ship-main',
+  description: 'commit and push main to origin',
+  effects: ['read', 'local-write', 'external'],
+  async run({ sh, step }) {
+    await step('commit', () => sh\`git commit -q --allow-empty -m shipped\`);
+    await step('push', () => sh\`git push -q origin HEAD\`);
+  },
+});
+`;
+  function setup() {
+    writeScript('say-hello', HELLO);
+    const tests = join(repo.dir, '.reflex', 'scripts', 'say-hello', 'tests');
+    mkdirSync(tests, { recursive: true });
+    writeFileSync(
+      join(tests, 'e1.json'),
+      JSON.stringify({ episode: 'e1', prompt: ['say hello to Grace'], params: { name: 'Grace' } }),
+    );
+    writeScript('ship-main', PUSH);
+    expect(rfx(['index']).out).toContain('Indexed 2 scripts');
+  }
+  const prompt = (text: string, session = 'sess-route', event = 'user-prompt-submit') => {
+    const r = spawnSync(process.execPath, [HOOK, event], {
+      input: JSON.stringify({ session_id: session, cwd: repo.dir, prompt: text }),
+      env: env(),
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    return r.stdout ? (JSON.parse(r.stdout) as HookOut) : null;
+  };
+
+  it('runs a script for an rfx prompt and blocks it, so the model is never called', () => {
+    setup();
+    const out = prompt('rfx say hello to Ada')!;
+    expect(out.decision).toBe('block');
+    expect(out.hookSpecificOutput).toEqual({
+      hookEventName: 'UserPromptSubmit',
+      suppressOriginalPrompt: true,
+    });
+    expect(out.reason).toContain('Reflex (no tokens used)');
+    expect(out.reason).toMatch(/✓ say-hello done in [\d.]+s \(run run_/);
+    expect(out.reason).toContain('Hello Ada');
+    // Exact names and flags work too.
+    expect(prompt('rfx say-hello --name "Ada Lovelace"')!.reason).toContain('Hello Ada Lovelace');
+  });
+
+  it('previews an external effect and runs it only after "rfx yes"', () => {
+    setup();
+    const before = git(repo.remote, 'rev-parse', 'main');
+    const held = prompt('rfx ship-main')!;
+    expect(held.reason).toContain('ship-main paused before an external effect');
+    expect(held.reason).toContain('next: git push -q origin HEAD');
+    expect(held.reason).toContain('Reply `rfx yes`');
+    expect(git(repo.remote, 'rev-parse', 'main')).toBe(before);
+    // A different session cannot confirm it.
+    expect(prompt('rfx yes', 'other-session')!.reason).toContain('Nothing is waiting');
+    const done = prompt('rfx yes')!;
+    expect(done.reason, done.reason).toMatch(/✓ ship-main done/);
+    expect(done.reason).toContain('(done earlier)');
+    expect(git(repo.remote, 'rev-parse', 'main')).not.toBe(before);
+    expect(prompt('rfx yes')!.reason).toContain('Nothing is waiting');
+  });
+
+  it('asks instead of guessing, and passes rfx commands through', () => {
+    setup();
+    expect(prompt('rfx write the quarterly report')!.reason).toContain('No script matches');
+    expect(prompt('rfx say-hello')!.reason).toContain('say-hello needs --name');
+    expect(prompt('rfx list')!.reason).toMatch(
+      /say-hello[\s\S]*ship-main|ship-main[\s\S]*say-hello/,
+    );
+    expect(prompt('rfx')!.reason).toContain('Usage');
+  });
+
+  it('nudges Claude for a clear match without the prefix, and stays silent otherwise', () => {
+    setup();
+    const out = prompt('say hello to Turing')!;
+    expect(out.decision).toBeUndefined();
+    const hint = out.hookSpecificOutput.additionalContext as string;
+    expect(hint).toContain('rfx run say-hello --name');
+    expect(hint.split(/\s+/).length).toBeLessThan(60);
+    expect(prompt('fix the bug in the login form')).toBeNull();
+  });
+
+  it('runs /reflex:run through the expansion hook', () => {
+    setup();
+    const r = spawnSync(process.execPath, [HOOK, 'user-prompt-expansion'], {
+      input: JSON.stringify({
+        session_id: 's',
+        cwd: repo.dir,
+        expansion_type: 'slash_command',
+        command_name: 'reflex:run',
+        command_args: 'say hello to Lin',
+        prompt: '/reflex:run say hello to Lin',
+      }),
+      env: env(),
+      encoding: 'utf8',
+    });
+    const out = JSON.parse(r.stdout) as HookOut;
+    expect(out.decision).toBe('block');
+    expect(out.hookSpecificOutput).toEqual({ hookEventName: 'UserPromptExpansion' });
+    expect(out.reason).toContain('Hello Lin');
+  });
+
+  it('routes a task typed in a terminal and runs it in the foreground', () => {
+    setup();
+    const r = rfx(['say', 'hello', 'to', 'Ada']);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(r.err).toContain('→ rfx run say-hello --name Ada');
+    expect(r.err).toContain('Hello Ada');
+    expect(rfx(['make', 'me', 'a', 'sandwich']).code).toBe(1);
   });
 });

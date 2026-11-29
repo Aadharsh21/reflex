@@ -1,4 +1,5 @@
 import type { Action, Episode } from '@reflex/core/ir';
+import { contentWords } from '@reflex/core/words';
 
 /**
  * Episode fingerprints for repeat detection (ARCHITECTURE.md section 7.1 step 4).
@@ -115,42 +116,9 @@ export function minhashSimilarity(a: Uint32Array, b: Uint32Array): number {
   return same / a.length;
 }
 
-const STOP = new Set(
-  'a an the and or but to of in on at for with from by into it its this that these those my your our me you we us please can could would should will just then now also again do does did make get set use run some all any new one'.split(
-    ' ',
-  ),
-);
-
-/** Common verbs people use interchangeably for the same task. */
-const SYNONYMS: Record<string, string> = {
-  upgrade: 'update',
-  bump: 'update',
-  create: 'add',
-  make: 'add',
-  scaffold: 'add',
-  generate: 'add',
-  build: 'build',
-  ship: 'push',
-  publish: 'push',
-  summarize: 'report',
-  summary: 'report',
-  delete: 'remove',
-  drop: 'remove',
-};
-
 /** Content words of the prompts, without typed values: "tag v2.3.0" and "tag v2.4.0" match. */
 export function intentWords(ep: Episode): Set<string> {
-  const out = new Set<string>();
-  for (const m of ep.prompts
-    .join(' ')
-    .toLowerCase()
-    .matchAll(/[a-z][a-z'-]*/g)) {
-    const w = m[0].replace(/'s$/, '');
-    if (w.length < 3 || STOP.has(w)) continue;
-    const stem = w.length > 4 ? w.replace(/(?:ing|ed|es|s)$/, '') : w;
-    out.add(SYNONYMS[w] ?? SYNONYMS[stem] ?? stem);
-  }
-  return out;
+  return new Set(contentWords(ep.prompts.join(' ')));
 }
 
 export function jaccard(a: Set<string>, b: Set<string>): number {

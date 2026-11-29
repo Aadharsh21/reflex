@@ -43,7 +43,10 @@ const WRITE_OP = /^(?:write|append|prepend|edit|remove|mkdir) /;
 
 /** The parts of a run that must match: commands and file changes, in order. */
 export function effectTrace(ops: OpEvent[]): string[] {
+  // Reads change nothing; what they produced is checked through the effects and files that
+  // depend on it. A script may look at things the recording did not (or the reverse).
   return ops.flatMap((o) => {
+    if (o.effect === 'read' || o.effect === 'pure') return [];
     if (o.kind === 'sh') return [`sh ${canonicalCommand(o.detail)}`];
     if (o.kind === 'ps') return [`ps ${canonicalPowerShell(o.detail)}`];
     if (o.kind === 'fs' && WRITE_OP.test(o.detail)) return [`fs ${o.detail}`];
@@ -185,4 +188,58 @@ export async function verify(input: VerifyInput): Promise<Verdict> {
     a.cleanup();
     b?.cleanup();
   }
+}
+
+export interface ClusterVerifyInput {
+  candidate: DefinedReflex;
+  root?: string;
+  episodes: {
+    reference: DefinedReflex;
+    params: Record<string, unknown>;
+    cassette: Cassette;
+    root: string;
+    head: string | null;
+  }[];
+}
+
+/**
+ * Generalization check (ARCHITECTURE.md section 11 step 4): a script compiled from several
+ * runs must reproduce every one of them, each with its own parameter values.
+ */
+export async function verifyAll(input: ClusterVerifyInput): Promise<Verdict> {
+  const t0 = performance.now();
+  const verdicts: Verdict[] = [];
+  for (const e of input.episodes) {
+    verdicts.push(
+      await verify({
+        candidate: input.candidate,
+        reference: e.reference,
+        params: e.params,
+        cassette: e.cassette,
+        root: e.root,
+        head: e.head,
+      }),
+    );
+  }
+  const ok = verdicts.filter((v) => v.status === 'verified').length;
+  const external = verdicts.reduce((n, v) => n + v.externalExecuted, 0);
+  const ms = Math.round(performance.now() - t0);
+  const status: Verdict['status'] =
+    ok === verdicts.length
+      ? 'verified'
+      : verdicts.some((v) => v.status === 'rejected')
+        ? 'rejected'
+        : 'inconclusive';
+  const mismatches = verdicts.flatMap((v, i) => v.mismatches.map((m) => `run ${i + 1}: ${m}`));
+  const word = status === 'verified' ? 'verified' : status;
+  return {
+    status,
+    episodes: verdicts.length,
+    verifiedEpisodes: ok,
+    externalExecuted: external,
+    durationMs: ms,
+    mismatches,
+    summary: `${word} ${ok}/${verdicts.length} episodes, ${external} external effects executed, ${ms} ms`,
+    sandbox: verdicts[0]?.sandbox ?? 'copy',
+  };
 }

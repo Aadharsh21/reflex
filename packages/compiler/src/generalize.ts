@@ -319,6 +319,11 @@ export interface PlanOptions {
   description?: string;
   /** Keep every literal (no params, no holes): the reference replay the verifier compares to. */
   literal?: boolean;
+  /**
+   * Use these bindings instead of discovering them from this one episode (repeat compilation
+   * found them by comparing several episodes; ADR 0012).
+   */
+  bindings?: Binding[];
 }
 
 export type PlanResult =
@@ -362,9 +367,10 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
     };
 
   const prompts = ep.prompts.join('\n');
-  const bindings: Binding[] = [];
-  const used = new Set<string>();
-  let nextId = 1;
+  const preset = opts.bindings !== undefined;
+  const bindings: Binding[] = (opts.bindings ?? []).map((b) => ({ ...b }));
+  const used = new Set<string>(bindings.map((b) => b.name));
+  let nextId = bindings.length + 1;
   const add = (b: Omit<Binding, 'id'>): Binding => {
     const full = { ...b, id: `b${nextId++}` };
     bindings.push(full);
@@ -373,7 +379,7 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
   const outputOf = (a: Action) => a.result.output;
   const literal = opts.literal === true;
 
-  if (!literal) {
+  if (!literal && !preset) {
     // 1. Parameters: literals the user typed that show up in what Claude did.
     const allInputs = kept.flatMap((a) => inputsOf(a).map((text) => ({ a, text })));
     const args = new Set(kept.flatMap((a) => (a.kind === 'shell' ? [...shellArgs(a)] : [])));
@@ -536,7 +542,7 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
       const path = String(a.args.path ?? '');
       const content = textOf(a.args.content);
       let tpl = literal ? lit(content) : substitute(content, bindings);
-      if (!literal && PROSE_FILE.test(path)) {
+      if (!literal && !preset && PROSE_FILE.test(path)) {
         const hole = judgmentFor(content, a, kept, ep, used, add);
         if (hole) tpl = [{ ref: hole.id }];
       }
@@ -555,6 +561,7 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
         let newT = literal ? lit(h.new) : substitute(h.new, bindings);
         if (
           !literal &&
+          !preset &&
           PROSE_FILE.test(path) &&
           h.new.startsWith(h.old) &&
           h.new.length > h.old.length

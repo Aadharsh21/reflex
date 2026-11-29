@@ -85,7 +85,12 @@ export interface EditStep {
   hunks: { old: Template; new: Template; replaceAll: boolean }[];
 }
 
-export type StepPlan = ShStep | ReadStep | WriteStep | EditStep;
+/** A step that ran in only some recorded runs runs only when this holds (branch inference). */
+export type Condition =
+  | { kind: 'output-includes'; seq: number; token: string }
+  | { kind: 'judge'; question: string; inputs: number[] };
+
+export type StepPlan = (ShStep | ReadStep | WriteStep | EditStep) & { when?: Condition };
 
 export interface ScriptPlan {
   name: string;

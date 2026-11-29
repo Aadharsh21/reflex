@@ -202,8 +202,15 @@ export function synthesize(plan: ScriptPlan): string {
     }
   };
 
+  let openWhen: string | null = null;
   for (const s of plan.steps) {
+    const whenKey = s.when ? JSON.stringify(s.when) : null;
+    if (openWhen !== null && whenKey !== openWhen) {
+      body.push('    }');
+      openWhen = null;
+    }
     if (body.length > 0) body.push('');
+    const start = body.length;
     declareHoles(s);
     switch (s.kind) {
       case 'read': {
@@ -251,7 +258,27 @@ export function synthesize(plan: ScriptPlan): string {
         break;
       }
     }
+    if (whenKey && s.when) {
+      // Steps that ran in only some recorded runs: indent them under their condition.
+      for (let i = start; i < body.length; i++) if (body[i] !== '') body[i] = `  ${body[i]}`;
+      if (openWhen === null) {
+        const cond =
+          s.when.kind === 'output-includes'
+            ? `${ctx.sourceVar.get(s.when.seq) ?? 'undefined'}.includes(${quote(s.when.token)})`
+            : (() => {
+                ctx.uses.add('hole');
+                return `(await hole.judge(${quote(s.when.question)}, {})).answer`;
+              })();
+        const comment =
+          s.when.kind === 'output-includes'
+            ? `    // Only some recorded runs did this: the ones where the output above mentioned ${s.when.token}.`
+            : '    // Only some recorded runs did this, and nothing in their output told them apart.';
+        body.splice(start, 0, comment, `    if (${cond}) {`);
+        openWhen = whenKey;
+      }
+    }
   }
+  if (openWhen !== null) body.push('    }');
 
   const params = plan.bindings.filter((b) => b.kind === 'param');
   const order = ['params', 'sh', 'ps', 'fs', 'hole', 'step', 'env', 'log'];

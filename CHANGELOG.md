@@ -10,6 +10,7 @@
 - Windows: tasks Claude ran through its PowerShell tool can be saved and replayed (scripts use `ps` steps).
 - `rfx new`, `rfx run`, `rfx list`, `rfx edit`, `rfx rm`, `rfx runs`, `rfx resume <run-id>`.
 - Repeats: a task you do twice is offered once, at the end of a turn, as one script. `rfx suggest`, `rfx accept <id>`, `rfx dismiss <id>`. What changed between the runs becomes parameters, dates, values read from earlier output, or AI holes; a step only some runs needed becomes an `if`. The script is verified against every run before it is offered.
+- `rfx import` and `/reflex:import`: look through past Claude Code sessions on this machine (even from before Reflex was installed) for tasks you repeated, and suggest them as scripts. History stays local and goes through the same redaction and ignore rules.
 - `rfx save` notices when a task matches a script you already have and offers `--merge` (one script for both, old version kept) or `--new`.
 - Fixed: a command that exits without reading its input no longer crashes a script run.
 - Fixed: running `rfx` while another `rfx` is busy no longer fails with "database is locked".

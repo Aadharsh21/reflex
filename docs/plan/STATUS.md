@@ -65,6 +65,9 @@ M0 to M5 are built and tested. Next: M6 (router: `rfx <task>` and natural-langua
 - [x] Fix: scripts no longer crash with EPIPE when a command exits without reading stdin (test failed before the fix).
 - [x] Fix: several `rfx` processes at once (the background refresh plus a command in a terminal) no longer fail with "database is locked" or "table already exists"; migrations run under a write lock (test with 8 parallel processes failed before the fix).
 
+### Extra: history import (Aadharsh's request)
+- [x] `rfx import` and `/reflex:import` read past Claude Code transcripts on this machine through the same capture path, so repeats from before install become suggestions (ADR 0015). End-to-end: two past sessions give one suggestion that verifies 2/2; a second import skips both.
+
 Coverage (lines): compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, core 91.6%, llm 91.7%, capture 76.7% (its entry file runs through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
 
 ## Next (M6 plan)

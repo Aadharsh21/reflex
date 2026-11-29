@@ -30,6 +30,7 @@ Inside Claude Code the plugin puts `rfx` on the Bash tool's PATH. Outside it, ad
 | `rfx save [task]` or `/reflex:save [name]` | turn the last task you did with Claude into a verified script |
 | `rfx save --merge <script>` / `rfx save --new` | fold a near-duplicate task into an existing script, or keep it separate |
 | `rfx suggest` | list tasks you did more than once that Reflex can turn into one script (also shown once at the end of a turn) |
+| `rfx import` or `/reflex:import` | read past Claude Code sessions on this machine (last 30 days) and suggest scripts for tasks you repeated (`--here`, `--days N`, `--dry-run`) |
 | `rfx accept <id>` / `rfx dismiss <id>` | save a suggested repeat as a verified script, or never offer it again |
 | `rfx new <name>` | scaffold `.reflex/scripts/<name>/script.ts` (`-g` for the global library) |
 | `rfx run <name> --key value` | run a script (`--dry-run`, `--yes` to allow external effects) |

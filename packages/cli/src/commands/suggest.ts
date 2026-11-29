@@ -13,12 +13,13 @@ import { compileCluster } from '@reflex/compiler/unify';
 import { shortHash } from '@reflex/core/hash';
 import { homePaths } from '@reflex/core/home';
 import type { Episode } from '@reflex/core/ir';
+import { findRepoRoot } from '@reflex/core/paths';
 import { claudeCli } from '@reflex/llm';
 import type { SuggestionRow } from '@reflex/store';
 import type { Ctx } from '../env.ts';
 import { c, clip, table } from '../format.ts';
-import { findScript, isValidName, listScripts, type Scope } from '../library.ts';
-import { findOverlap, scriptEpisodeIds, verifyAndPromote } from '../promote.ts';
+import { findScript, isValidName, type Scope } from '../library.ts';
+import { coveredBy, findOverlap, verifyAndPromote } from '../promote.ts';
 import { mergeInto, printSaved } from './save.ts';
 
 /**
@@ -35,10 +36,11 @@ export function refreshSuggestions(ctx: Ctx): SuggestionRow[] {
       if (s && s.status === 'new') store.setSuggestionStatus(s.id, 'shown');
     }
   }
-  const covered = new Set(listScripts(ctx.cwd, ctx.env).flatMap(scriptEpisodeIds));
   for (const cluster of findRepeats(store.recentEpisodes(1000))) {
-    if (cluster.episodes.some((e) => covered.has(e.id))) continue;
     const roots = new Set(cluster.episodes.map((e) => e.repo.root));
+    // Look at the scripts of the repo the runs happened in, not of wherever rfx was started.
+    const here = roots.size === 1 && existsSync([...roots][0]!) ? [...roots][0]! : ctx.cwd;
+    if (coveredBy(ctx, here, cluster.episodes)) continue;
     store.upsertSuggestion({
       id: `s${shortHash(cluster.id, 6)}`,
       cluster: cluster.id,
@@ -113,6 +115,9 @@ export async function acceptCommand(
   const episodes = s.episodeIds
     .map((e) => store.episode(e))
     .filter((e): e is Episode => e !== null);
+  // A project suggestion is saved in the repo its runs came from, wherever rfx was started.
+  if (s.root !== '*' && existsSync(s.root) && findRepoRoot(ctx.cwd) !== findRepoRoot(s.root))
+    ctx = { ...ctx, cwd: s.root };
   const useLlm = opts.llm !== false && ctx.env.REFLEX_NO_LLM !== '1';
 
   const target = opts.merge ? findScript(opts.merge, ctx.cwd, ctx.env) : null;
@@ -129,7 +134,10 @@ export async function acceptCommand(
   }
   if (target) {
     const code = await mergeInto(ctx, target, episodes, useLlm);
-    if (code === 0) store.setSuggestionStatus(s.id, 'accepted', target.name);
+    if (code === 0) {
+      store.setSuggestionStatus(s.id, 'accepted', target.name);
+      refreshSuggestions(ctx);
+    }
     return code;
   }
 
@@ -173,6 +181,8 @@ export async function acceptCommand(
     return 1;
   }
   store.setSuggestionStatus(s.id, 'accepted', name);
+  // Rewrite suggestions.json now, so the Stop hook never offers what was just saved.
+  refreshSuggestions(ctx);
   const params = compiled.episodes[0]!.params;
   if (ctx.json)
     ctx.out(

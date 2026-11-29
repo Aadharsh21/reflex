@@ -8,7 +8,7 @@ import { findRepoRoot, toPosix } from '@reflex/core/paths';
 import { claudeCli } from '@reflex/llm';
 import type { Ctx } from '../env.ts';
 import { c } from '../format.ts';
-import { findScript, isValidName, type Scope, type ScriptEntry } from '../library.ts';
+import { findScript, isValidName, listScripts, type Scope, type ScriptEntry } from '../library.ts';
 import { findOverlap, scriptEpisodeIds, verifyAndPromote } from '../promote.ts';
 
 export interface SaveOptions {
@@ -200,8 +200,15 @@ export async function saveCommand(
     }
     return mergeInto(ctx, target, [ep], useLlm);
   }
+  const owner = listScripts(ctx.cwd, ctx.env).find((x) => scriptEpisodeIds(x).includes(ep.id));
+  if (owner && !opts.name) {
+    ctx.err(
+      `This task is already saved: the script "${owner.name}" already exists for it. Run it with: rfx run ${owner.name}`,
+    );
+    return 1;
+  }
   // Consolidation: a near-duplicate of an existing script is a merge, not a second script.
-  const overlap = opts.new ? null : findOverlap(ctx, [ep]);
+  const overlap = opts.new || opts.name ? null : findOverlap(ctx, [ep]);
   if (overlap) {
     const sel = selector ? ` ${selector}` : '';
     if (ctx.json)

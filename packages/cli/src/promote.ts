@@ -13,6 +13,7 @@ import type { EpisodeCassette } from '@reflex/compiler/compile';
 import { fingerprint } from '@reflex/compiler/fingerprint';
 import { homePaths, safeFileName } from '@reflex/core/home';
 import type { Episode } from '@reflex/core/ir';
+import { decide, extractParams, Router, readCards } from '@reflex/router';
 import type { Cassette } from '@reflex/runtime/runner';
 import { type Verdict, verifyAll } from '@reflex/verifier';
 import { writeCard } from './cards.ts';
@@ -46,20 +47,50 @@ export function scriptEpisodeIds(entry: ScriptEntry): string[] {
 }
 
 /** An existing script whose recorded runs look like a repeat of these episodes. */
+/**
+ * The existing script these runs already belong to, if any: one recorded from any of them, or
+ * one the router would run for every one of their prompts (scripts saved before Reflex kept
+ * recorded runs have only their card to go on).
+ */
+export function coveredBy(ctx: Ctx, cwd: string, episodes: Episode[]): string | null {
+  const scripts = listScripts(cwd, ctx.env);
+  for (const sc of scripts) {
+    const ids = scriptEpisodeIds(sc);
+    if (episodes.some((e) => ids.includes(e.id))) return sc.name;
+  }
+  const { cards } = readCards(cwd, ctx.env);
+  if (cards.length === 0) return null;
+  const router = new Router(cards);
+  const picks = episodes.map((e) => {
+    const d = decide(router, e.prompts[0] ?? '', extractParams);
+    return d.kind === 'run' ? d.card.name : null;
+  });
+  return picks[0] && picks.every((n) => n === picks[0]) ? picks[0] : null;
+}
+
 export function findOverlap(
   ctx: Ctx,
   episodes: Episode[],
 ): { script: ScriptEntry; episodes: Episode[] } | null {
   const store = ctx.store();
   const fresh = episodes.map(fingerprint);
-  for (const script of listScripts(ctx.cwd, ctx.env)) {
+  const scripts = listScripts(ctx.cwd, ctx.env);
+  const ownOf = (script: ScriptEntry) =>
+    scriptEpisodeIds(script)
+      .map((id) => store.episode(id))
+      .filter((e): e is Episode => e !== null);
+  for (const script of scripts) {
     const ids = scriptEpisodeIds(script);
-    if (episodes.some((e) => ids.includes(e.id))) continue;
-    const own = ids.map((id) => store.episode(id)).filter((e): e is Episode => e !== null);
+    // Already recorded from one of these runs: the same task, so a merge, not a new script.
+    const own = ownOf(script).filter((e) => !episodes.some((x) => x.id === e.id));
+    if (episodes.some((e) => ids.includes(e.id))) return { script, episodes: own };
     if (own.some((e) => fresh.some((f) => similar(f, fingerprint(e)).repeat)))
       return { script, episodes: own };
   }
-  return null;
+  // Scripts with no recorded runs (hand-written, or saved before runs were kept): ask the router.
+  const name = coveredBy(ctx, ctx.cwd, episodes);
+  const script = name ? scripts.find((x) => x.name === name) : undefined;
+  return script ? { script, episodes: ownOf(script) } : null;
 }
 
 export interface PromoteInput {

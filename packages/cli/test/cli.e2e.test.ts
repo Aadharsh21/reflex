@@ -44,9 +44,9 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   };
 }
 
-function rfx(args: string[], extra: Record<string, string> = {}) {
+function rfx(args: string[], extra: Record<string, string> = {}, cwd = repo.dir) {
   const r = spawnSync(process.execPath, [RFX, ...args], {
-    cwd: repo.dir,
+    cwd,
     env: env(extra),
     encoding: 'utf8',
     timeout: 60_000,
@@ -454,6 +454,45 @@ describe('repeats: suggestions, accept, dismiss and merge', () => {
     expect(readdirSync(join(dir, 'versions'))).toEqual(['v1.ts']);
     expect(readdirSync(join(dir, 'tests'))).toHaveLength(3);
     expect(rfx(['list']).out.match(/tag-push/g)).toHaveLength(1);
+  });
+
+  it('does not suggest a task an existing script already does, even one with no recorded runs', () => {
+    // Like a script saved before Reflex kept recorded runs: a card, but no tests/ folder.
+    writeScript(
+      'tag-push',
+      `import { defineReflex, z } from '@aadharsh21/reflex/runtime';
+export default defineReflex({
+  name: 'tag-push',
+  description: 'tag v1.0.0 and push it',
+  params: z.object({ tag: z.string() }),
+  async run({ params, sh }) {
+    await sh\`git tag \${params.tag}\`;
+  },
+});
+`,
+    );
+    rfx(['index']);
+    tagRun('v6.0.0', 'tag v6.0.0 and push it');
+    tagRun('v6.1.0', 'tag v6.1.0 and push it');
+    // Asked from outside the repo (rfx import from the home folder), it still sees the script.
+    expect(JSON.parse(rfx(['--json', 'suggest'], {}, home.dir).out)).toEqual([]);
+    expect(JSON.parse(rfx(['--json', 'suggest']).out)).toEqual([]);
+  });
+
+  it('accepting from another folder saves in the repo, without flag words in the name, and clears the hand-off', () => {
+    tagRun('v7.0.0', 'tag v7.0.0 --annotate and push it');
+    tagRun('v7.1.0', 'tag v7.1.0 --annotate and push it');
+    const [s] = JSON.parse(rfx(['--json', 'suggest'], {}, home.dir).out) as { id: string }[];
+    const file = join(home.dir, 'suggestions.json');
+    expect(readFileSync(file, 'utf8')).toContain(s!.id);
+    const r = rfx(['--json', 'accept', s!.id, '--no-llm'], {}, home.dir);
+    expect(r.code, r.out + r.err).toBe(0);
+    const saved = JSON.parse(r.out) as { name: string; file: string };
+    expect(saved.name).toBe('tag-push');
+    expect(saved.file.startsWith(join(repo.dir, '.reflex', 'scripts'))).toBe(true);
+    // The Stop hook reads this file; it must not offer what was just saved.
+    expect(readFileSync(file, 'utf8')).not.toContain(s!.id);
+    expect(notify()).toBe('');
   });
 
   it('the Stop hook refreshes suggestions in the background, then shows the repeat', async () => {

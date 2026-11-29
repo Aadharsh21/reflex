@@ -18,7 +18,7 @@ describe('runtime: ps (PowerShell)', () => {
         run: async ({ ps }) => {
           const tricky = `it's "quoted" $HOME; Remove-Item x`;
           const echoed = await ps`Write-Output ${tricky}`;
-          const code = await ps`node -e "process.exit(3)"`.nothrow();
+          const code = await ps.as('read')`node -e "process.exit(3)"`.nothrow();
           const unicode = await ps`Write-Output ${'café ✓'}`;
           return [echoed.stdout.trim(), code.exitCode, unicode.stdout.trim()];
         },

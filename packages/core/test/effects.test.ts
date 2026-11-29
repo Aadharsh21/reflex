@@ -215,6 +215,9 @@ const TABLE: [string, EffectClass][] = [
   ['C:/Windows/System32/where.exe node', 'unknown'],
   ['git.exe status', 'read'],
   ['FOO=bar', 'pure'],
+  ['rfx save', 'local-write'],
+  ['rfx sessions', 'read'],
+  ['rfx run release-patch --yes', 'unknown'],
 ];
 
 describe('effect classification', () => {

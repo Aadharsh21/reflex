@@ -521,7 +521,16 @@ const timeoutRule: Rule = (args) => {
   return classifyArgv(rest.slice(1));
 };
 
+/** Reflex's own CLI: inspecting is a read, saving writes the library, running can do anything. */
+const rfx: Rule = (args) => {
+  const s = sub(args) ?? '';
+  if (['run', 'resume'].includes(s)) return ['unknown', 'runs a Reflex script'];
+  if (['save', 'new', 'rm', 'edit', 'pause', 'forget'].includes(s)) return 'local-write';
+  return 'read';
+};
+
 const TABLE: Record<string, Rule> = {
+  rfx,
   git,
   npm: packageManager,
   pnpm: packageManager,

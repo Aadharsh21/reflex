@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6. Nothing blocks the work.
 
 ## Current milestone
 
-M0 to M5 are built and tested. Next: M6 (router: `rfx <task>` and natural-language matching inside Claude Code).
+M0 to M6 are built and tested. Next: M7 (healing). Live checks for M6 are listed under risks.
 
 ## Done
 
@@ -68,13 +68,22 @@ M0 to M5 are built and tested. Next: M6 (router: `rfx <task>` and natural-langua
 ### Extra: history import (Aadharsh's request)
 - [x] `rfx import` and `/reflex:import` read past Claude Code transcripts on this machine through the same capture path, so repeats from before install become suggestions (ADR 0015). End-to-end: two past sessions give one suggestion that verifies 2/2; a second import skips both.
 
+### M6 Router
+- [x] F6.1 Prefix interception: `rfx <task>` in Claude Code runs the script from the prompt hook and blocks the prompt (`decision: block` plus `suppressOriginalPrompt`), so the model is not called (ADR 0017). Runs start in the background and report within 20 s.
+- [x] F6.2 Slash path: `/reflex:run <task>` through the `UserPromptExpansion` hook, with a one-command skill fallback (needs a live check).
+- [x] F6.3 Matching: BM25 plus recorded-prompt phrase fit with rank fusion, no embeddings (ADR 0016). 209 labeled prompts: 137 runs, 0 wrong; every prompt not run got a candidate list with the right script.
+- [x] F6.4 Fast routing with no daemon: hook in-process p95 27 ms with 100 scripts (budget 150 ms, enforced by `pnpm bench:hooks`).
+- [x] F6.5 Parameters: flags, enum options, alignment with recorded prompts, shapes; 95%+ correct on labeled prompts, the rest say what is missing. A `claude -p` fill (only in `rfx`) is accepted only for values present in the prompt, and cached.
+- [x] F6.6 Nudge: a one-sentence `additionalContext` hint for clear matches without the prefix, never below the run bar. The token saving needs a live measurement.
+- [x] F6.7 External preview: the run holds at the first external effect and shows it; `rfx yes` resumes without repeating steps, `rfx no` stops.
+- [x] Also: `rfx <task>` in a terminal routes too; `rfx index` refreshes script cards.
+
 Coverage (lines): compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, core 91.6%, llm 91.7%, capture 76.7% (its entry file runs through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
 
-## Next (M6 plan)
+## Next (M7 plan)
 
-1. Re-read the M6 sections of PLAN.md, ARCHITECTURE.md and FEATURES.md and write the plan here.
-2. Router in the UserPromptSubmit hook: `rfx <task>` and close natural-language matches run a script for zero model tokens, with a confidence threshold and a fallback to Claude.
-3. Embedding intent (local, no network) can replace the lexical intent score in clustering (ADR 0012).
+1. Re-read the M7 sections of PLAN.md, ARCHITECTURE.md and FEATURES.md and write the plan here.
+2. Healing: when a step fails, a bounded `claude -p` repair of that step only, verified before it replaces the old version.
 
 ## Assumptions made
 
@@ -85,6 +94,7 @@ Coverage (lines): compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, co
 ## Risks
 
 - Real Windows sessions confirmed hooks, `rfx` on PATH, PowerShell capture and a verified saved script (ADR 0011). Next real check: do one task twice in Claude Code and confirm the end-of-turn suggestion and `rfx accept` on Windows. CI passes on all three OSes for M5.
+- Live checks for M6 (need a signed-in Claude Code, so Aadharsh's machine): `rfx <task>` shows the result with no model turn and `/cost` unchanged; `/reflex:run <task>` is blocked by the expansion hook; a nudged prompt uses fewer tokens than doing the task by hand.
 - Scripts in a user's repo do not type-check in their editor yet: the runtime ships no `.d.ts`. They run fine; editor types are planned with M7's runtime hardening.
 - A task that started from uncommitted changes verifies as "inconclusive" (ADR 0009); the draft is kept for review.
 

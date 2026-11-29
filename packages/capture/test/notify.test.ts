@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -53,5 +53,15 @@ describe('suggestion hand-off', () => {
     );
     const long = suggestionLine(item('s9', '*', 'x'.repeat(100)));
     expect(long).toContain(`"${'x'.repeat(59)}…"`);
+  });
+
+  it('matches a folder reached through a symlink (macOS /var and /private/var)', () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), 'rfx-link-')));
+    const real = join(base, 'repo');
+    mkdirSync(real);
+    const link = join(base, 'repo-link');
+    symlinkSync(real, link, process.platform === 'win32' ? 'junction' : 'dir');
+    expect(pendingSuggestion(link, home([item('s5', real)]))?.id).toBe('s5');
+    expect(pendingSuggestion(join(real, 'sub'), home([item('s6', link)]))?.id).toBe('s6');
   });
 });

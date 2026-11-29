@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, readFileSync, statSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { homePaths } from '@reflex/core/home';
 
@@ -41,7 +41,12 @@ export function shownIds(env: NodeJS.ProcessEnv = process.env): Set<string> {
 }
 
 const norm = (p: string) => {
-  const s = p.replace(/\\/g, '/').replace(/\/+$/, '');
+  let real = p;
+  try {
+    // macOS reports /var/... in one place and /private/var/... in another.
+    real = realpathSync.native(p);
+  } catch {}
+  const s = real.replace(/\\/g, '/').replace(/\/+$/, '');
   return process.platform === 'win32' ? s.toLowerCase() : s;
 };
 
@@ -54,7 +59,7 @@ export function pendingSuggestion(
   const here = norm(cwd);
   for (const item of readSuggestionFile(env).items) {
     if (shown.has(item.id)) continue;
-    const root = norm(item.root);
+    const root = item.root === '*' ? '*' : norm(item.root);
     if (root === '*' || here === root || here.startsWith(`${root}/`)) return item;
   }
   return null;

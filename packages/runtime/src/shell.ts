@@ -138,6 +138,8 @@ export function execBash(command: string, opts: ExecOptions): Promise<ShResult> 
         exitCode: code ?? (signal ? 137 : 1),
       });
     });
+    // A command that exits without reading stdin closes the pipe; that is not an error.
+    child.stdin.on('error', () => {});
     child.stdin.end(opts.input ?? '');
   });
 }
@@ -264,6 +266,8 @@ export function execPowerShell(command: string, opts: ExecOptions): Promise<ShRe
         exitCode: code ?? (signal ? 137 : 1),
       });
     });
+    // A command that exits without reading stdin closes the pipe; that is not an error.
+    child.stdin.on('error', () => {});
     child.stdin.end(opts.input ?? '');
   });
 }

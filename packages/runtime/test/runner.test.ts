@@ -291,6 +291,19 @@ describe('runtime: sh, fs, git, env, params', () => {
     ]);
   });
 
+  it('survives commands that exit without reading their input (EPIPE)', async () => {
+    const s = defineReflex({
+      name: 'epipe',
+      description: 'x',
+      run: async ({ sh }) => {
+        for (let i = 0; i < 5; i++) await sh.with({ input: 'x'.repeat(4_000_000) })`true`;
+        return 'ok';
+      },
+    });
+    const r = await runScript(s, { cwd: repo.dir });
+    expect(r.status, r.error).toBe('ok');
+  });
+
   it('throws on non-zero exit unless nothrow', async () => {
     const s = defineReflex({
       name: 'exit-codes',

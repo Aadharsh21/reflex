@@ -21,6 +21,8 @@ export interface CaptureOptions {
   env?: NodeJS.ProcessEnv;
   now?: number;
   maxText?: number;
+  /** The commit the task started from, when known better than `.git/HEAD` now (history import). */
+  gitHead?: string | null;
 }
 
 export type CaptureResult =
@@ -133,19 +135,19 @@ function str(v: unknown): string | undefined {
 function eventData(
   event: HookEvent,
   p: Record<string, unknown>,
-  cwd: string,
+  head: () => string | null,
 ): Record<string, unknown> {
   switch (event) {
     case 'session-start':
       return {
         source: str(p.source),
         model: p.model,
-        gitHead: readGitHead(cwd),
+        gitHead: head(),
         transcriptPath: str(p.transcript_path),
       };
     case 'user-prompt-submit':
       // The commit each task starts from, so verification can rebuild that state.
-      return { prompt: str(p.prompt) ?? '', gitHead: readGitHead(cwd) };
+      return { prompt: str(p.prompt) ?? '', gitHead: head() };
     case 'post-tool-use':
       return {
         tool: str(p.tool_name) ?? 'unknown',
@@ -198,7 +200,9 @@ export function capture(eventArg: string, raw: string, opts: CaptureOptions = {}
   const ignore = loadIgnore(cwd);
   if (ignore?.all) return { status: 'skipped', reason: 'ignored-repo' };
 
-  let data = eventData(eventArg, payload, cwd);
+  let data = eventData(eventArg, payload, () =>
+    opts.gitHead !== undefined ? opts.gitHead : readGitHead(cwd),
+  );
   const input = data.input;
   if (
     ignore &&

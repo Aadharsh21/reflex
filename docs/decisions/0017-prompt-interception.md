@@ -1,7 +1,7 @@
 # 0017: Running scripts from a Claude Code prompt
 
 - Date: 2026-11-28
-- Status: accepted (verified against Claude Code 2.1.332 docs; the expansion path still needs a live check)
+- Status: accepted. Prefix path verified live on Windows with Claude Code 2.1.332 (2026-11-28); the expansion path still needs a live check.
 
 ## Context
 

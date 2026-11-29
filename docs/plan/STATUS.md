@@ -94,7 +94,7 @@ Coverage (lines): compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, co
 ## Risks
 
 - Real Windows sessions confirmed hooks, `rfx` on PATH, PowerShell capture and a verified saved script (ADR 0011). Next real check: do one task twice in Claude Code and confirm the end-of-turn suggestion and `rfx accept` on Windows. CI passes on all three OSes for M5.
-- Live checks for M6 (need a signed-in Claude Code, so Aadharsh's machine): `rfx <task>` shows the result with no model turn and `/cost` unchanged; `/reflex:run <task>` is blocked by the expansion hook; a nudged prompt uses fewer tokens than doing the task by hand.
+- M6 live check passed on Windows (Claude Code 2.1.332, 2026-11-28): `rfx bump the minor version` was blocked by the hook, ran `bump-version-npm` in 0.6 to 0.7 s and showed the result with no model turn. Claude Code labels it "UserPromptSubmit operation blocked by hook"; that prefix is Claude Code's and cannot be changed. Still to check live: `/reflex:run <task>` is blocked by the expansion hook; a nudged prompt uses fewer tokens than doing the task by hand.
 - Scripts in a user's repo do not type-check in their editor yet: the runtime ships no `.d.ts`. They run fine; editor types are planned with M7's runtime hardening.
 - A task that started from uncommitted changes verifies as "inconclusive" (ADR 0009); the draft is kept for review.
 

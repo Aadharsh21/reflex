@@ -312,6 +312,7 @@ describe('rfx save', () => {
     expect(git(repo.remote, 'tag')).toContain('v2.4.0');
 
     const named = rfx(['--json', 'save', 'sess-save#0', '--name', 'tag-and-push', '--no-llm']);
+    expect(named.code, `stdout: ${named.out}\nstderr: ${named.err}`).toBe(0);
     expect(JSON.parse(named.out)).toMatchObject({
       status: 'verified',
       name: 'tag-and-push',

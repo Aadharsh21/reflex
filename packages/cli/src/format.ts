@@ -13,6 +13,7 @@ export const c = {
   yellow: (s: string) => wrap(33, s),
   red: (s: string) => wrap(31, s),
   cyan: (s: string) => wrap(36, s),
+  magenta: (s: string) => wrap(35, s),
 };
 
 /** "3m ago", "2h ago", "5d ago". */

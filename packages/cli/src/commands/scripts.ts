@@ -5,8 +5,15 @@ import { createInterface } from 'node:readline/promises';
 import { newId, sha256 } from '@reflex/core/hash';
 import { homePaths } from '@reflex/core/home';
 import { findRepoRoot } from '@reflex/core/paths';
+import { claudeCli, createHoleBackend } from '@reflex/llm';
 import type { DefinedReflex, RunMode, z } from '@reflex/runtime';
-import { parseRunJournal, type RunEvent, type RunResult, runScript } from '@reflex/runtime/runner';
+import {
+  type HoleHandler,
+  parseRunJournal,
+  type RunEvent,
+  type RunResult,
+  runScript,
+} from '@reflex/runtime/runner';
 import type { Ctx } from '../env.ts';
 import { c, clip, table } from '../format.ts';
 import {
@@ -78,6 +85,17 @@ async function askTty(preview: string): Promise<boolean> {
   }
 }
 
+/** AI holes answered by `claude -p` on the user's subscription, cached and budgeted. */
+export function holeBackend(ctx: Ctx, script: string, hash: string): HoleHandler {
+  const perRun = Number(ctx.env.REFLEX_HOLE_BUDGET_USD ?? 0.5);
+  return createHoleBackend({
+    llm: claudeCli,
+    cacheDir: join(homePaths(ctx.env).root, 'cache', 'holes'),
+    scope: `${script}@${hash}`,
+    perRunUsd: Number.isFinite(perRun) && perRun > 0 ? perRun : 0.5,
+  });
+}
+
 function printer(ctx: Ctx, verbose: boolean): (e: RunEvent) => void {
   return (e) => {
     if (ctx.json) return;
@@ -88,6 +106,17 @@ function printer(ctx: Ctx, verbose: boolean): (e: RunEvent) => void {
         );
         break;
       case 'op':
+        if (e.kind === 'hole' && e.outcome === 'ran') {
+          // AI holes always show what they cost: the point of Reflex is knowing.
+          const u = e.usage;
+          const cost = e.cached
+            ? 'cached, no tokens'
+            : u
+              ? `${u.inputTokens + u.outputTokens} tokens, $${u.costUsd.toFixed(4)}`
+              : '';
+          ctx.err(`  ${c.magenta('ai')} ${clip(e.detail, 80)} ${c.dim(cost)}`);
+          break;
+        }
         if (e.quiet && !verbose) break;
         if (e.outcome !== 'ran' || verbose) {
           const tag =
@@ -147,17 +176,19 @@ async function execute(
     error: null,
   });
   const interactive = process.stdin.isTTY === true && !ctx.json;
+  const sourceHash = sha256(readFileSync(entry.file));
   const result = await runScript(def, {
     cwd,
     mode,
     params,
     runId,
     journalFile: journal,
-    sourceHash: sha256(readFileSync(entry.file)),
+    sourceHash,
     allowExternal: flags.yes === true,
     ...(interactive ? { confirm: askTty } : {}),
     ...(resumeFrom ? { resumeFrom } : {}),
     onEvent: printer(ctx, flags.verbose === true),
+    ...(ctx.env.REFLEX_NO_LLM === '1' ? {} : { holes: holeBackend(ctx, def.name, sourceHash) }),
   });
   store.recordRun({
     id: runId,

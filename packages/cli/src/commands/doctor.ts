@@ -4,18 +4,25 @@ import {
   constants,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { homePaths, INTERNAL_ENV } from '@reflex/core/home';
-import { claudeCli, resolveClaude } from '@reflex/llm';
+import {
+  claudeCli,
+  createHoleBackend,
+  type HoleCall,
+  type LlmBackend,
+  resolveClaude,
+} from '@reflex/llm';
 import { findBash } from '@reflex/runtime/shell';
 import { type Ctx, distFile } from '../env.ts';
-import { ago, c } from '../format.ts';
+import { ago, c, clip, table } from '../format.ts';
 
 export type CheckStatus = 'pass' | 'warn' | 'fail';
 export interface Check {
@@ -210,7 +217,101 @@ async function checkHoleBackend(live: boolean): Promise<Check> {
   }
 }
 
-export async function doctor(ctx: Ctx, opts: { live?: boolean } = {}): Promise<number> {
+/**
+ * Live smoke test of every AI hole type (5 small haiku calls, no cache), with what each
+ * cost and how many input tokens were overhead beyond the question itself (F7.1, F7.2).
+ */
+export async function holeSmoke(ctx: Ctx): Promise<number> {
+  const cases: HoleCall[] = [
+    { kind: 'write', name: 'commit message', input: 'diff: renamed util.ts to helpers.ts' },
+    {
+      kind: 'choose',
+      name: 'which test failed first',
+      options: ['unit', 'e2e'],
+      input: 'e2e: 3 failed',
+    },
+    {
+      kind: 'judge',
+      name: 'does this diff change the public API',
+      input: '- export function a()\n+ export function b()',
+    },
+    {
+      kind: 'extract',
+      name: 'version',
+      input: 'Released v2.4.1 on Monday.',
+      schema: {
+        type: 'object',
+        properties: { version: { type: 'string' } },
+        required: ['version'],
+      },
+    },
+    { kind: 'fix', name: 'json', input: '{"a": 1,}' },
+  ];
+  const cacheDir = mkdtempSync(join(tmpdir(), 'reflex-holes-'));
+  const rows: string[][] = [];
+  let total = 0;
+  let failed = false;
+  try {
+    for (const call of cases) {
+      const prompts: number[] = [];
+      const llm: LlmBackend = (req) => {
+        prompts.push(
+          Math.ceil(
+            (req.system.length + req.prompt.length + JSON.stringify(req.schema ?? {}).length) / 4,
+          ),
+        );
+        return claudeCli(req);
+      };
+      const backend = createHoleBackend({
+        llm,
+        cacheDir,
+        scope: `smoke-${Date.now()}`,
+        retries: 0,
+      });
+      try {
+        const r = await backend(call);
+        const u = r.usage!;
+        total += u.costUsd;
+        rows.push([
+          call.kind,
+          clip(JSON.stringify(r.answer), 40),
+          String(u.inputTokens),
+          String(u.outputTokens),
+          String(Math.max(0, u.inputTokens - (prompts[0] ?? 0))),
+          `$${u.costUsd.toFixed(4)}`,
+        ]);
+      } catch (err) {
+        failed = true;
+        rows.push([
+          call.kind,
+          c.red((err as Error).message.split('\n')[0] ?? 'failed'),
+          '',
+          '',
+          '',
+          '',
+        ]);
+      }
+    }
+  } finally {
+    rmSync(cacheDir, { recursive: true, force: true });
+  }
+  if (ctx.json) ctx.out(JSON.stringify({ rows, totalUsd: total }, null, 2));
+  else {
+    ctx.out(table([['HOLE', 'ANSWER', 'IN', 'OUT', 'OVERHEAD', 'COST'].map(c.dim), ...rows]));
+    ctx.out(
+      c.dim(
+        `Total $${total.toFixed(4)}. Overhead: input tokens beyond the question (about 4 characters per token).`,
+      ),
+    );
+  }
+  return failed ? 1 : 0;
+}
+
+export async function doctor(
+  ctx: Ctx,
+  opts: { live?: boolean; holes?: boolean } = {},
+): Promise<number> {
+  if (opts.holes) return holeSmoke(ctx);
   const checks: Check[] = [
     checkNode(),
     checkClaude(),

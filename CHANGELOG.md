@@ -9,3 +9,7 @@
 - `rfx save` and `/reflex:save`: compile the task you just did into a script, verified in a sandbox before it is saved. Parameters come from what you typed; prose written from earlier output becomes an AI hole.
 - Windows: tasks Claude ran through its PowerShell tool can be saved and replayed (scripts use `ps` steps).
 - `rfx new`, `rfx run`, `rfx list`, `rfx edit`, `rfx rm`, `rfx runs`, `rfx resume <run-id>`.
+- Repeats: a task you do twice is offered once, at the end of a turn, as one script. `rfx suggest`, `rfx accept <id>`, `rfx dismiss <id>`. What changed between the runs becomes parameters, dates, values read from earlier output, or AI holes; a step only some runs needed becomes an `if`. The script is verified against every run before it is offered.
+- `rfx save` notices when a task matches a script you already have and offers `--merge` (one script for both, old version kept) or `--new`.
+- Fixed: a command that exits without reading its input no longer crashes a script run.
+- Fixed: running `rfx` while another `rfx` is busy no longer fails with "database is locked".

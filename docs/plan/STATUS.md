@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6. Nothing blocks the work.
 
 ## Current milestone
 
-M0 to M4 are built and tested; CI passes on Windows, macOS and Linux. Next: M5 (repeat detection, alignment, anti-unification).
+M0 to M5 are built and tested. Next: M6 (router: `rfx <task>` and natural-language matching inside Claude Code).
 
 ## Done
 
@@ -56,14 +56,22 @@ M0 to M4 are built and tested; CI passes on Windows, macOS and Linux. Next: M5 (
 - [x] Windows: tasks Claude runs through its PowerShell tool compile to `ps` steps and verify (ADR 0011).
 - [x] F4.4 Refusal: open-ended code review, tasks with MCP or web tools, and hole-heavy tasks get a one-line reason.
 
-Coverage (lines): compiler 95.0%, verifier 96.3%, runtime 93.9%, store 95.3%, core 90.6%, llm 88.2%, capture 84.3% (its entry file is tested through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
+### M5 Compiler v2 (repeats)
+- [x] F5.1 Repeat detection: MinHash over action skeletons plus lexical intent, union-find clusters (ADR 0012). Seeded dataset: 100% precision, 96.3% recall on tuning seeds; 100% and 93.7% on held-out seeds.
+- [x] F5.2 Needleman-Wunsch alignment and token-level anti-unification into params, env, transforms, derived values and judgment holes; property test with 1,000 cases; the cluster script is verified against every episode (`verifyAll`).
+- [x] F5.3 Branch inference: a fixture that runs `npm install` only when `package.json` changed compiles into `if (gitLog.stdout.includes('package.json'))` and verifies 2/2. The deciding read is put back even if it was pruned; `hole.judge` is the fallback. The verifier trace now compares only state changes (ADR 0013).
+- [x] F5.4 Consolidation: a near-duplicate of an existing script gives a merge proposal; `--merge` verifies the combined script against old and new episodes (3/3 in the e2e test) and keeps the old version in `versions/` (ADR 0014).
+- [x] F5.5 Suggestions UX: shown once through a Stop hook `systemMessage`, `rfx accept <id>`, `rfx dismiss <id>` (permanent); background refresh at most once a minute (ADR 0014).
+- [x] Fix: scripts no longer crash with EPIPE when a command exits without reading stdin (test failed before the fix).
+- [x] Fix: several `rfx` processes at once (the background refresh plus a command in a terminal) no longer fail with "database is locked" or "table already exists"; migrations run under a write lock (test with 8 parallel processes failed before the fix).
 
-## Next (M5 plan)
+Coverage (lines): compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, core 91.6%, llm 91.7%, capture 76.7% (its entry file runs through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
 
-1. Fingerprints per episode: action-kind sequence plus command skeletons (literals replaced by type tokens) as n-gram MinHash, plus intent similarity (lexical until M6 brings embeddings).
-2. Cluster episodes; a cluster of 2 or more becomes a suggestion surfaced at Stop (`systemMessage`) and in `rfx suggestions`.
-3. Needleman-Wunsch alignment over actions; anti-unification of aligned arguments into params, derived, env and judgment holes, verified against every episode in the cluster.
-4. Branch inference where episodes diverge; consolidation against existing scripts.
+## Next (M6 plan)
+
+1. Re-read the M6 sections of PLAN.md, ARCHITECTURE.md and FEATURES.md and write the plan here.
+2. Router in the UserPromptSubmit hook: `rfx <task>` and close natural-language matches run a script for zero model tokens, with a confidence threshold and a fallback to Claude.
+3. Embedding intent (local, no network) can replace the lexical intent score in clustering (ADR 0012).
 
 ## Assumptions made
 

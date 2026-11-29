@@ -36,7 +36,7 @@ export function refreshSuggestions(ctx: Ctx): SuggestionRow[] {
     }
   }
   const covered = new Set(listScripts(ctx.cwd, ctx.env).flatMap(scriptEpisodeIds));
-  for (const cluster of findRepeats(store.recentEpisodes(500))) {
+  for (const cluster of findRepeats(store.recentEpisodes(1000))) {
     if (cluster.episodes.some((e) => covered.has(e.id))) continue;
     const roots = new Set(cluster.episodes.map((e) => e.repo.root));
     store.upsertSuggestion({

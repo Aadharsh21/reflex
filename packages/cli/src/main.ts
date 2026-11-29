@@ -1,5 +1,6 @@
 import { Command } from 'commander';
 import { doctor } from './commands/doctor.ts';
+import { importCommand } from './commands/import.ts';
 import { saveCommand } from './commands/save.ts';
 import {
   editCommand,
@@ -156,6 +157,18 @@ export function buildProgram(
           episode: string | undefined,
           o: { name?: string; global?: boolean; llm?: boolean; merge?: string; new?: boolean },
         ) => saveCommand(ctx, episode, o),
+      ),
+    );
+  program
+    .command('import')
+    .description('read past Claude Code sessions on this machine and suggest scripts for repeats')
+    .option('--days <n>', 'how far back to look (Claude Code keeps 30 days by default)', '30')
+    .option('--here', 'only sessions in this repository')
+    .option('--active', 'include sessions used in the last 10 minutes')
+    .option('--dry-run', 'count what would be imported, change nothing')
+    .action(
+      wrap((ctx, o: { days?: string; here?: boolean; active?: boolean; dryRun?: boolean }) =>
+        importCommand(ctx, o),
       ),
     );
   program

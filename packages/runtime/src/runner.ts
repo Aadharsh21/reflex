@@ -21,6 +21,7 @@ import type {
   DefinedReflex,
   EditSpec,
   GitHelpers,
+  HoleOptions,
   Holes,
   HttpRequest,
   HttpResponse,
@@ -38,6 +39,7 @@ import {
   AssertionFailedError,
   ConfirmationRequiredError,
   EditMismatchError,
+  HoleAnswerError,
   HoleUnavailableError,
   MissingRecordingError,
   ShellError,
@@ -105,6 +107,9 @@ export type RunEvent =
       exitCode?: number;
       quiet?: boolean;
       step?: number;
+      /** Hole calls: what the answer cost (zero when cached or replayed). */
+      usage?: HoleUsage;
+      cached?: boolean;
     }
   | { t: 'log'; message: string }
   | { t: 'end'; status: RunStatus; error?: string; errorName?: string; durationMs: number };
@@ -112,7 +117,34 @@ export type RunEvent =
 export type OpEvent = Extract<RunEvent, { t: 'op' }>;
 export type StepEvent = Extract<RunEvent, { t: 'step' }>;
 
-export type HoleHandler = (kind: keyof Holes, name: string, args: unknown[]) => Promise<unknown>;
+export interface HoleUsage {
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+}
+
+/** One AI hole call, as the runtime hands it to the backend. */
+export interface HoleRequest {
+  kind: keyof Holes;
+  name: string;
+  input?: unknown;
+  instructions?: string;
+  model?: string;
+  maxOutputTokens?: number;
+  /** `choose` only: the allowed answers. */
+  options?: readonly string[];
+  /** `extract` only: JSON Schema of the answer, built from the script's zod schema. */
+  schema?: Record<string, unknown>;
+}
+
+export interface HoleReply {
+  answer: unknown;
+  cached?: boolean;
+  usage?: HoleUsage;
+}
+
+/** Answers AI holes during live runs (the CLI wires `claude -p`; tests pass a fake). */
+export type HoleHandler = (req: HoleRequest) => Promise<HoleReply>;
 
 export interface RunOptions {
   cwd: string;
@@ -556,18 +588,29 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
   };
 
   // ---- holes ----------------------------------------------------------------------------
-  const callHole = async (kind: keyof Holes, name: string, args: unknown[]): Promise<unknown> => {
+  const callHole = async (req: HoleRequest): Promise<unknown> => {
+    const { kind, name } = req;
     const t0 = performance.now();
     let answer: unknown;
     let outcome: OpEvent['outcome'] = 'ran';
+    let reply: HoleReply | undefined;
     if (mode === 'verify') {
       const i = cassette?.holes.findIndex((h, k) => !used.holes.has(k) && h.name === name) ?? -1;
       if (i < 0) throw new MissingRecordingError(`No recorded answer for hole "${name}".`);
       used.holes.add(i);
       answer = cassette!.holes[i]!.answer;
       outcome = 'replayed';
+    } else if (mode === 'dry-run' && !opts.holes) {
+      answer =
+        kind === 'judge'
+          ? { answer: true, reason: 'dry run' }
+          : kind === 'choose'
+            ? req.options?.[0]
+            : `<${name}>`;
+      outcome = 'stubbed';
     } else if (opts.holes) {
-      answer = await opts.holes(kind, name, args);
+      reply = await opts.holes(req);
+      answer = reply.answer;
     } else {
       throw new HoleUnavailableError(
         `AI hole "${name}" needs the hole backend, which is not configured.`,
@@ -580,16 +623,43 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
       detail: `${kind} ${name}`,
       outcome,
       durationMs: performance.now() - t0,
+      ...(reply?.usage ? { usage: reply.usage } : {}),
+      ...(reply?.cached ? { cached: true } : {}),
     });
     return answer;
   };
+  const base = (kind: keyof Holes, name: string, o?: HoleOptions): HoleRequest => ({
+    kind,
+    name,
+    ...(o?.input !== undefined ? { input: jsonSafe(o.input) } : {}),
+    ...(o?.instructions ? { instructions: o.instructions } : {}),
+    ...(o?.model ? { model: o.model } : {}),
+    ...(o?.maxOutputTokens ? { maxOutputTokens: o.maxOutputTokens } : {}),
+  });
   const hole: Holes = {
-    write: (name, o) => callHole('write', name, [o]) as Promise<string>,
-    choose: (name, options, o) => callHole('choose', name, [options, o]) as Promise<never>,
-    judge: (name, o) =>
-      callHole('judge', name, [o]) as Promise<{ answer: boolean; reason: string }>,
-    extract: async (name, schema, o) => schema.parse(await callHole('extract', name, [o])),
-    fix: (name, o) => callHole('fix', name, [o]) as Promise<string>,
+    write: async (name, o) => String(await callHole(base('write', name, o))),
+    choose: async (name, options, o) => {
+      const answer = await callHole({ ...base('choose', name, o), options: [...options] });
+      if (!options.includes(answer as never))
+        throw new HoleAnswerError(
+          `Hole "${name}" chose "${String(answer)}", not one of ${options.join(', ')}.`,
+        );
+      return answer as never;
+    },
+    judge: async (name, o) => {
+      const a = (await callHole(base('judge', name, o))) as { answer?: unknown; reason?: unknown };
+      return { answer: a?.answer === true, reason: typeof a?.reason === 'string' ? a.reason : '' };
+    },
+    extract: async (name, schema, o) => {
+      const answer = await callHole({
+        ...base('extract', name, o),
+        schema: z.toJSONSchema(schema, { unrepresentable: 'any' }) as Record<string, unknown>,
+      });
+      // A dry run has no answer to check; later steps see an empty object.
+      if (mode === 'dry-run' && !opts.holes) return {} as never;
+      return schema.parse(answer);
+    },
+    fix: async (name, o) => String(await callHole(base('fix', name, o))),
   };
 
   // ---- steps ----------------------------------------------------------------------------

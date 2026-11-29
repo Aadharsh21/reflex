@@ -65,5 +65,8 @@ export class EditMismatchError extends ReflexError {
 /** An AI hole was called but no answer source is available. */
 export class HoleUnavailableError extends ReflexError {}
 
+/** An AI hole answered outside what it was allowed to answer (or over its budget). */
+export class HoleAnswerError extends ReflexError {}
+
 /** Verification needed a recorded result that the cassette does not have. */
 export class MissingRecordingError extends ReflexError {}

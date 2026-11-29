@@ -5,7 +5,14 @@ import { join } from 'node:path';
 import { tempDir } from '@reflex/core/testing';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { defineReflex, z } from '../src/index.ts';
-import { parseRunJournal, type RunEvent, runScript } from '../src/runner.ts';
+import {
+  type HoleHandler,
+  type HoleRequest,
+  type OpEvent,
+  parseRunJournal,
+  type RunEvent,
+  runScript,
+} from '../src/runner.ts';
 import { fixtureRepo, git } from './fixture.ts';
 
 /** The example script from ARCHITECTURE.md section 8, unchanged in shape. */
@@ -35,7 +42,7 @@ const releasePatch = defineReflex({
   },
 });
 
-const holes = async () => '## Unreleased\n- feat: add x';
+const holes = async () => ({ answer: '## Unreleased\n- feat: add x' });
 
 let repo: ReturnType<typeof fixtureRepo>;
 beforeEach(() => {
@@ -490,5 +497,84 @@ describe('runtime: http', () => {
       cassette: { version: 1, sh: [], http: [], holes: [] },
     });
     expect(offline.errorName).toBe('MissingRecordingError');
+  });
+});
+
+describe('AI holes (F7.1)', () => {
+  const script = defineReflex({
+    name: 'holes-demo',
+    description: 'every hole type',
+    params: z.object({}),
+    effects: ['read'],
+    async run({ hole, log }) {
+      const text = await hole.write('summary', { input: { a: 1 }, instructions: 'one line' });
+      const pick = await hole.choose('which', ['red', 'blue'] as const, { input: 'sky' });
+      const j = await hole.judge('is it fine', { input: 'diff' });
+      const data = await hole.extract('version', z.object({ version: z.string() }), {
+        input: 'v1',
+      });
+      const fixed = await hole.fix('repair', { input: 'broken' });
+      log(JSON.stringify({ text, pick, j, data, fixed }));
+    },
+  });
+  const seen: HoleRequest[] = [];
+  const fake: HoleHandler = async (req) => {
+    seen.push(req);
+    const answers: Record<string, unknown> = {
+      write: 'a line',
+      choose: 'blue',
+      judge: { answer: true, reason: 'looks fine' },
+      extract: { version: '1.0.0' },
+      fix: 'patched',
+    };
+    return {
+      answer: answers[req.kind],
+      usage: { inputTokens: 10, outputTokens: 2, costUsd: 0.001 },
+      ...(req.kind === 'fix' ? { cached: true } : {}),
+    };
+  };
+
+  it('sends each hole a typed request and records what it cost', async () => {
+    seen.length = 0;
+    const events: RunEvent[] = [];
+    const r = await runScript(script, {
+      cwd: repo.dir,
+      holes: fake,
+      onEvent: (e) => events.push(e),
+    });
+    expect(r.status, r.error).toBe('ok');
+    expect(seen.map((x) => x.kind)).toEqual(['write', 'choose', 'judge', 'extract', 'fix']);
+    expect(seen[0]).toMatchObject({ name: 'summary', input: { a: 1 }, instructions: 'one line' });
+    expect(seen[1]!.options).toEqual(['red', 'blue']);
+    expect(seen[3]!.schema).toMatchObject({
+      type: 'object',
+      properties: { version: { type: 'string' } },
+    });
+    const ops = events.filter((e): e is OpEvent => e.t === 'op' && e.kind === 'hole');
+    expect(ops).toHaveLength(5);
+    expect(ops[0]!.usage).toEqual({ inputTokens: 10, outputTokens: 2, costUsd: 0.001 });
+    expect(ops[4]!.cached).toBe(true);
+    const log = events.find((e) => e.t === 'log');
+    expect(log && JSON.parse(log.message)).toEqual({
+      text: 'a line',
+      pick: 'blue',
+      j: { answer: true, reason: 'looks fine' },
+      data: { version: '1.0.0' },
+      fixed: 'patched',
+    });
+  });
+
+  it('rejects an answer outside the options or the schema', async () => {
+    const bad: HoleHandler = async (req) => ({
+      answer: req.kind === 'choose' ? 'green' : req.kind === 'extract' ? { version: 3 } : 'x',
+    });
+    const r = await runScript(script, { cwd: repo.dir, holes: bad });
+    expect(r.status).toBe('failed');
+    expect(r.error).toContain('chose "green", not one of red, blue');
+  });
+
+  it('stubs holes in a dry run without a backend', async () => {
+    const r = await runScript(script, { cwd: repo.dir, mode: 'dry-run' });
+    expect(r.status, r.error).toBe('ok');
   });
 });

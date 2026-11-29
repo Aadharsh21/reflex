@@ -1,6 +1,8 @@
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
+import { refreshCards } from './cards.ts';
 import { doctor } from './commands/doctor.ts';
 import { importCommand } from './commands/import.ts';
+import { promptCommand, resolvePrompt } from './commands/prompt.ts';
 import { saveCommand } from './commands/save.ts';
 import {
   editCommand,
@@ -76,8 +78,9 @@ export function buildProgram(
     .description('turn capture back on, or with a run id, resume that run from its failed step')
     .option('--yes', 'allow external effects without asking')
     .option('--force', 'resume even if the script changed since the run')
+    .addOption(new Option('--run-id <id>', 'id for the resumed run').hideHelp())
     .action(
-      wrap((ctx, id: string | undefined, o: { yes?: boolean; force?: boolean }) =>
+      wrap((ctx, id: string | undefined, o: { yes?: boolean; force?: boolean; runId?: string }) =>
         id ? resumeRun(ctx, id, o) : resumeCapture(ctx),
       ),
     );
@@ -132,6 +135,9 @@ export function buildProgram(
         for (let i = 0; i < args.length; i++) {
           const a = args[i]!;
           if (own[a]) flags[own[a]] = true;
+          // Set by the prompt router so it can follow a run it started in the background.
+          else if (a === '--run-id' && /^run_[\w-]+$/.test(args[i + 1] ?? ''))
+            flags.runId = args[++i];
           else if ((a === '-p' || a === '--param') && args[i + 1] !== undefined)
             params.push(args[++i]!);
           else rest.push(a);
@@ -170,6 +176,30 @@ export function buildProgram(
       wrap((ctx, o: { days?: string; here?: boolean; active?: boolean; dryRun?: boolean }) =>
         importCommand(ctx, o),
       ),
+    );
+  program
+    .command('prompt <words...>')
+    .description(
+      'route a prompt typed as "rfx <task>" inside Claude Code (used by the prompt hook)',
+    )
+    .option('--session <id>', 'Claude Code session, for "rfx yes" confirmations')
+    .option('--no-llm', 'do not ask Claude for missing parameters')
+    .action(
+      wrap((ctx, words: string[], o: { session?: string; llm?: boolean }) =>
+        promptCommand(ctx, words, o),
+      ),
+    );
+  program
+    .command('index')
+    .description('refresh what the router knows about each script (run automatically)')
+    .option('--quiet', 'print nothing')
+    .action(
+      wrap(async (ctx, o: { quiet?: boolean }) => {
+        const cards = await refreshCards(ctx.cwd, ctx.env);
+        if (!o.quiet)
+          ctx.out(ctx.json ? JSON.stringify(cards, null, 2) : `Indexed ${cards.length} scripts.`);
+        return 0;
+      }),
     );
   program
     .command('suggest')
@@ -220,12 +250,30 @@ export function buildProgram(
     .action(wrap((ctx, o: { limit: number }) => runsCommand(ctx, o)));
 
   program.on('command:*', (operands: string[]) => {
-    process.stderr.write(
-      `Unknown command "${operands[0]}". Natural-language routing ("rfx release a patch") is not built yet; use \`rfx run <name>\` or \`rfx --help\`.\n`,
-    );
+    process.stderr.write(`Unknown command "${operands[0]}". See \`rfx --help\`.\n`);
     setExit(1);
   });
   return program;
+}
+
+async function routeFromTerminal(words: string[], json: boolean): Promise<number> {
+  const ctx = makeCtx({ json });
+  try {
+    const r = await resolvePrompt(ctx, words.join(' '));
+    if (r.kind === 'text') {
+      // Nothing ran: no match, a question, or a missing parameter.
+      ctx.out(r.text);
+      return 1;
+    }
+    const args = Object.entries(r.params).flatMap(([k, v]) => [
+      `--${k}`,
+      Array.isArray(v) ? v.join(',') : String(v),
+    ]);
+    if (!json) ctx.err(`→ rfx run ${r.card.name} ${args.join(' ')}`.trimEnd());
+    return await runCommand(ctx, r.card.name, args, {});
+  } finally {
+    ctx.done();
+  }
 }
 
 export async function main(argv = process.argv): Promise<number> {
@@ -237,6 +285,18 @@ export async function main(argv = process.argv): Promise<number> {
     },
   );
   program.exitOverride();
+  // `rfx tag v2.5.0 and push it`: anything that is not a command is a task to route.
+  const known = new Set(['help', ...program.commands.flatMap((c) => [c.name(), ...c.aliases()])]);
+  const words = argv.slice(2);
+  const json = words[0] === '--json';
+  const first = words[json ? 1 : 0];
+  if (
+    first !== undefined &&
+    !first.startsWith('-') &&
+    !known.has(first) &&
+    process.env.REFLEX_PASSTHROUGH !== '1'
+  )
+    return routeFromTerminal(words.slice(json ? 1 : 0), json);
   try {
     await program.parseAsync(argv);
   } catch (err) {

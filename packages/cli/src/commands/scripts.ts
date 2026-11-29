@@ -110,7 +110,8 @@ function printer(ctx: Ctx, verbose: boolean): (e: RunEvent) => void {
 
 const EXIT: Record<RunResult['status'], number> = { ok: 0, failed: 1, aborted: 2, held: 3 };
 
-interface RunFlags {
+export interface RunFlags {
+  runId?: string;
   dryRun?: boolean;
   record?: boolean;
   yes?: boolean;
@@ -128,7 +129,7 @@ async function execute(
   cwdOverride?: string,
 ): Promise<number> {
   const mode: RunMode = flags.dryRun ? 'dry-run' : flags.record ? 'record' : 'live';
-  const runId = newId('run_');
+  const runId = flags.runId ?? newId('run_');
   const journal = join(homePaths(ctx.env).runs, `${runId}.jsonl`);
   const cwd = cwdOverride ?? findRepoRoot(ctx.cwd);
   const store = ctx.store();

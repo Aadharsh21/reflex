@@ -225,7 +225,7 @@ export function dismissCommand(ctx: Ctx, id: string): number {
 
 /** One line on stderr about a new repeat in this folder, shown once (the "next rfx" path). */
 export function maybeTip(ctx: Ctx): void {
-  if (ctx.json) return;
+  if (ctx.json || ctx.env.REFLEX_NO_TIPS === '1') return;
   const item = pendingSuggestion(ctx.cwd, ctx.env);
   if (!item) return;
   markShown(item.id, ctx.env);

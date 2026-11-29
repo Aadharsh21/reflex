@@ -35,6 +35,9 @@ importers:
       '@reflex/core':
         specifier: workspace:*
         version: link:../core
+      '@reflex/router':
+        specifier: workspace:*
+        version: link:../router
 
   packages/cli:
     dependencies:
@@ -50,6 +53,9 @@ importers:
       '@reflex/llm':
         specifier: workspace:*
         version: link:../llm
+      '@reflex/router':
+        specifier: workspace:*
+        version: link:../router
       '@reflex/runtime':
         specifier: workspace:*
         version: link:../runtime

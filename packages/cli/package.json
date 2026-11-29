@@ -21,6 +21,7 @@
     "@reflex/runtime": "workspace:*",
     "commander": "^14.0.0",
     "@reflex/llm": "workspace:*",
-    "@reflex/verifier": "workspace:*"
+    "@reflex/verifier": "workspace:*",
+    "@reflex/router": "workspace:*"
   }
 }

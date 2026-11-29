@@ -15,6 +15,7 @@ import { homePaths, safeFileName } from '@reflex/core/home';
 import type { Episode } from '@reflex/core/ir';
 import type { Cassette } from '@reflex/runtime/runner';
 import { type Verdict, verifyAll } from '@reflex/verifier';
+import { writeCard } from './cards.ts';
 import type { Ctx } from './env.ts';
 import { libraryRoots, listScripts, type Scope, type ScriptEntry } from './library.ts';
 import { loadScript } from './loader.ts';
@@ -126,5 +127,13 @@ export async function verifyAndPromote(ctx: Ctx, input: PromoteInput): Promise<P
       `${JSON.stringify(t, null, 2)}\n`,
     );
   rmSync(draft, { recursive: true, force: true });
+  // The router's view of the script (parameters, recorded prompts), so `rfx <task>` finds it.
+  await writeCard({
+    name: input.name,
+    scope: input.scope,
+    dir,
+    file: join(dir, 'script.ts'),
+    description: '',
+  });
   return { status: 'verified', file: join(dir, 'script.ts'), verdict };
 }

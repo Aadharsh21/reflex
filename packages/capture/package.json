@@ -10,6 +10,7 @@
     "./*": "./src/*.ts"
   },
   "dependencies": {
-    "@reflex/core": "workspace:*"
+    "@reflex/core": "workspace:*",
+    "@reflex/router": "workspace:*"
   }
 }

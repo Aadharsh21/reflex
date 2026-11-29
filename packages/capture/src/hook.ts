@@ -1,11 +1,19 @@
 // Entry point for every Reflex hook. Claude Code runs it as `node hook.mjs <event>` with the
 // event JSON on stdin. It must start fast, never print to stdout (stdout is reserved for a
 // JSON decision), and never fail the user's session: errors go to a log file, exit code is 0.
-import { spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homePaths, isInternal } from '@reflex/core/home';
+import { decide, extractParams, Router, readCards } from '@reflex/router';
 import { capture } from './capture.ts';
 import { markShown, pendingSuggestion, refreshedRecently, suggestionLine } from './notify.ts';
 
@@ -47,6 +55,92 @@ function notify(raw: string): void {
   process.stdout.write(JSON.stringify({ systemMessage: suggestionLine(item) }));
 }
 
+const RFX = () => fileURLToPath(new URL('./rfx.mjs', import.meta.url));
+
+function payloadOf(raw: string): Record<string, unknown> | null {
+  try {
+    const p = JSON.parse(raw) as unknown;
+    return p && typeof p === 'object' && !Array.isArray(p) ? (p as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Run a routed prompt through `rfx prompt` and block it, so the model is never called. */
+function route(text: string, p: Record<string, unknown>, event: string): void {
+  const cwd = typeof p.cwd === 'string' ? p.cwd : process.cwd();
+  const session = typeof p.session_id === 'string' ? p.session_id : 'unknown-session';
+  const r = spawnSync(
+    process.execPath,
+    [RFX(), 'prompt', '--session', session, '--', text || 'help'],
+    {
+      cwd,
+      encoding: 'utf8',
+      windowsHide: true,
+      // Under the hook's 30 s timeout; long runs keep going in the background.
+      timeout: 27_000,
+      env: { ...process.env, NO_COLOR: '1', REFLEX_NO_TIPS: '1' },
+    },
+  );
+  const out =
+    `${r.stdout ?? ''}`.trim() ||
+    `${r.stderr ?? ''}`.trim() ||
+    'Reflex did not answer in time; `rfx runs` shows what ran.';
+  const reason = `Reflex (no tokens used)\n${out}`;
+  const hookSpecificOutput: Record<string, unknown> = { hookEventName: event };
+  if (event === 'UserPromptSubmit') hookSpecificOutput.suppressOriginalPrompt = true;
+  process.stdout.write(JSON.stringify({ decision: 'block', reason, hookSpecificOutput }));
+}
+
+/** Rebuild stale script cards in the background, at most once a minute. */
+function indexInBackground(): void {
+  const stamp = join(homePaths().root, 'index.stamp');
+  try {
+    if (Date.now() - statSync(stamp).mtimeMs < 60_000) return;
+  } catch {}
+  if (process.env.REFLEX_NO_BACKGROUND === '1' || !existsSync(RFX())) return;
+  try {
+    mkdirSync(homePaths().root, { recursive: true });
+    writeFileSync(stamp, '');
+  } catch {}
+  spawn(process.execPath, [RFX(), 'index', '--quiet'], {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  }).unref();
+}
+
+const quote = (v: string) => (/^[\w./:@=+-]+$/.test(v) ? v : JSON.stringify(v));
+
+/**
+ * Nudge: when an ordinary prompt clearly asks for something a verified script does, tell
+ * Claude in one line (well under 100 tokens) so it runs one command instead of every step.
+ * Only at the same confidence the router needs to run a script itself.
+ */
+function nudge(prompt: string, p: Record<string, unknown>): void {
+  if (process.env.REFLEX_NUDGE === 'off') return;
+  const cwd = typeof p.cwd === 'string' ? p.cwd : process.cwd();
+  const { cards, stale } = readCards(cwd);
+  if (stale.length) indexInBackground();
+  if (cards.length === 0) return;
+  const d = decide(new Router(cards), prompt, extractParams);
+  if (d.kind !== 'run' || d.exact) return;
+  const e = extractParams(d.rest, d.card);
+  if (e.missing.length) return;
+  const args = Object.entries(e.params)
+    .filter(([k]) => e.sources[k] !== 'default')
+    .flatMap(([k, v]) => [`--${k}`, quote(Array.isArray(v) ? v.join(',') : String(v))]);
+  const command = ['rfx', 'run', d.card.name, ...args].join(' ');
+  const additionalContext = `Reflex: the verified script "${d.card.name}" does this task. Run \`${command}\` with your shell tool instead of doing the steps by hand; if it fails, do the task normally.`;
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext },
+    }),
+  );
+}
+
+const PREFIX = /^\s*rfx(?:\s+|$)/i;
+
 function main(): void {
   if (isInternal()) return; // recursion guard: never record Reflex's own claude -p calls
   const event = process.argv[2] ?? '';
@@ -55,7 +149,22 @@ function main(): void {
       notify(readStdin());
       return;
     }
-    const r = capture(event, readStdin());
+    const raw = readStdin();
+    if (event === 'user-prompt-expansion') {
+      // `/reflex:run <task>`: the skill is never expanded, the script runs instead.
+      const p = payloadOf(raw);
+      const name = typeof p?.command_name === 'string' ? p.command_name : '';
+      if (p && /^(reflex:)?run$/.test(name))
+        route(typeof p.command_args === 'string' ? p.command_args : '', p, 'UserPromptExpansion');
+      return;
+    }
+    const r = capture(event, raw);
+    if (event === 'user-prompt-submit' && process.env.REFLEX_ROUTER !== 'off') {
+      const p = payloadOf(raw);
+      const prompt = typeof p?.prompt === 'string' ? p.prompt : '';
+      if (p && PREFIX.test(prompt)) route(prompt.replace(PREFIX, ''), p, 'UserPromptSubmit');
+      else if (p && prompt) nudge(prompt, p);
+    }
     if (event === 'stop' && r.status === 'written') refreshInBackground();
   } catch (err) {
     try {

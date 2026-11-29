@@ -1,5 +1,5 @@
 {
-  "description": "Reflex capture (async, redacted, local only), repeat suggestions at Stop, and prompt routing",
+  "description": "Reflex capture (async, redacted, local only), repeat suggestions at Stop, and prompt routing (rfx <task> runs scripts with no model call)",
   "hooks": {
     "SessionStart": [
       {
@@ -20,7 +20,19 @@
             "type": "command",
             "command": "node",
             "args": ["${CLAUDE_PLUGIN_ROOT}/dist/hook.mjs", "user-prompt-submit"],
-            "timeout": 10
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "UserPromptExpansion": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/dist/hook.mjs", "user-prompt-expansion"],
+            "timeout": 30
           }
         ]
       }

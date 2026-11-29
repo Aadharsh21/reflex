@@ -17,6 +17,8 @@ export type RecordedStep =
  * Perform a task in a real repo the way Claude Code would, and produce the journal the hooks
  * would have written for it. Outputs are real, so verification is tested against reality.
  */
+let recordings = 0;
+
 export function recordTask(
   root: string,
   prompt: string,
@@ -26,11 +28,12 @@ export function recordTask(
 ): Episode {
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
   let t = at;
+  const session = `rec-${recordings++}`;
   const line = (event: JournalLine['event'], data: Record<string, unknown>): JournalLine => ({
     v: 1,
     ts: t++,
     event,
-    session: 'rec',
+    session,
     cwd: root,
     data,
   });

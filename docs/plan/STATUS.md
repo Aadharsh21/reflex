@@ -81,7 +81,7 @@ Coverage (lines): compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, co
 
 ## Risks
 
-- First real session (Windows) confirmed hooks, journals and `rfx` on PATH, and showed Claude used the PowerShell tool; PowerShell support was added (ADR 0011). Next real check: save the same task again and paste `rfx show <session>` so the PowerShell tool's output shape is confirmed.
+- Real Windows sessions confirmed hooks, `rfx` on PATH, PowerShell capture and a verified saved script (ADR 0011). Next real check: do one task twice in Claude Code and confirm the end-of-turn suggestion and `rfx accept` on Windows. CI passes on all three OSes for M5.
 - Scripts in a user's repo do not type-check in their editor yet: the runtime ships no `.d.ts`. They run fine; editor types are planned with M7's runtime hardening.
 - A task that started from uncommitted changes verifies as "inconclusive" (ADR 0009); the draft is kept for review.
 

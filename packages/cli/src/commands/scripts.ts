@@ -225,6 +225,7 @@ async function execute(
   }
   if (result.status === 'failed' && mode === 'live' && !flags.noHeal) {
     const healed = await healFailedRun(ctx, {
+      cwd,
       entry,
       def,
       result,

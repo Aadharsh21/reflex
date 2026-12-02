@@ -842,11 +842,22 @@ export default defineReflex({
       .map((l) => JSON.parse(l) as Record<string, unknown>);
     expect(call).toMatchObject({ internal: '1', model: 'sonnet', keys: ['source', 'explanation'] });
     expect(call!.prompt).toContain('<data label="error">');
+    // The model is shown what is there now, or it could not know NOTES.md became CHANGES.md.
+    expect(call!.prompt).toContain('<data label="working tree now">');
+    expect(call!.prompt).toMatch(/Missing: NOTES\.md\nFiles in \.\/:[\s\S]*CHANGES\.md/);
 
     const back = rfx(['rollback', 'copy-notes']);
     expect(back.out).toContain('Restored copy-notes v1');
     expect(script()).toContain('cp NOTES.md');
     expect(rfx(['rollback', 'copy-notes']).err).toContain('has no earlier version');
+  });
+
+  it('does not rerun a repair that changes nothing', () => {
+    const { extra } = setup(copyScript('NOTES.md'));
+    const r = rfx(['run', 'copy-notes'], extra);
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain('Claude found no change to make (fake repair)');
+    expect(r.err).not.toContain('Finishing the failed run');
   });
 
   it('rejects a repair that changes what the script is', () => {

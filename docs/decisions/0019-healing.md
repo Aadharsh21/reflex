@@ -17,7 +17,7 @@ F7.3: when a script breaks because the world changed, Reflex should fix it witho
 
 Option 3, in `packages/healer` and `cli/src/heal.ts`, run after any failed live run (`--no-heal` or `REFLEX_NO_HEAL=1` turns it off):
 - Classify the error first. Transient (network, rate limits, locks): retry by resuming, after 2 s and 8 s. Precondition (uncommitted work, not signed in, permissions, disk full): say what to do, change nothing. Drift (missing file, unknown flag, command not found) and logic (anything else): ask for a repair.
-- One `claude -p` call (sonnet, capped at $0.25, recursion guard on) with the script, failing step, error and the last operations, all as data blocks, returning `{source, explanation}`.
+- One `claude -p` call (sonnet, capped at $0.25, recursion guard on) with the script, failing step, error, the last operations, and a view of the working tree now (the nearest existing folder of each missing path, the repo root, `git status --short`, the last commits), all as data blocks, returning `{source, explanation}`. A repair identical to the script is dropped without running.
 - Static checks before running anything: same name, same parameters, no wider effects, no new imports, nothing like `eval` or `child_process`.
 - If the script has recorded runs, the repair must reproduce every one of them in the sandbox (the same differential verifier, unchanged). A repair that changes what a recorded run did is rejected.
 - The old script is kept as `versions/vN.ts`, then the failed run is resumed with the repair, so finished steps are not repeated. If it still fails, the old version is put back.
@@ -29,3 +29,7 @@ Option 3, in `packages/healer` and `cli/src/heal.ts`, run after any failed live 
 - A repair is never kept unless it has both reproduced the past and finished the present.
 - Scripts written by hand have no recorded runs, so for them the only check is that the run finishes; rollback covers mistakes.
 - `pnpm eval:heal -- --yes` runs five injected-drift cases (renamed file, changed output format, moved directory, renamed npm script, new required flag) through the real `claude`: at most five sonnet calls. The 70% target is measured there, not here.
+
+## Live results
+
+- 2026-12-02, Windows, first run: 3/5 healed (output format, renamed npm script, new required flag). The two misses (renamed file, moved folder) had the same cause: the error says what is missing but not what replaced it, so Claude returned the script unchanged or guessed. Fix: the working-tree view above, and a no-change repair is now rejected before it is run. To be measured again.

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
@@ -7,7 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { homePaths } from '@reflex/core/home';
 import type { Episode } from '@reflex/core/ir';
 import { checkPatch, classifyFailure, proposePatch, type ScriptShape } from '@reflex/healer';
@@ -33,6 +34,8 @@ export interface HealInput {
   entry: ScriptEntry;
   def: DefinedReflex;
   result: RunResult;
+  /** Where the run happened (the repository root). */
+  cwd: string;
   /** Resume the failed run with the current script; returns the exit code. */
   resume: (force: boolean) => Promise<number>;
   llm?: LlmBackend;
@@ -107,6 +110,56 @@ export function rollback(entry: ScriptEntry): string | null {
   return `v${last}`;
 }
 
+const run = (cwd: string, args: string[]) => {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true, timeout: 10_000 });
+  return r.status === 0 ? r.stdout.trimEnd() : '';
+};
+
+function listing(dir: string, limit = 60): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.name !== '.git' && e.name !== 'node_modules')
+      .slice(0, limit)
+      .map((e) => (e.isDirectory() ? `${e.name}/` : e.name));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * What the model needs to see to repair drift: the error only says what is missing, not
+ * what replaced it. Lists the nearest existing folder of each missing path, the repo root,
+ * and what git says changed (renames show up here). Capped so the prompt stays small.
+ */
+export function describeWorld(cwd: string, error: string): string {
+  const parts: string[] = [];
+  const missing = new Set<string>();
+  for (const m of error.matchAll(
+    /(?:open|access|stat|scandir|lstat|cannot access|cannot open)\s+['"`]([^'"`]+)['"`]/gi,
+  ))
+    missing.add(m[1]!);
+  for (const m of error.matchAll(/(?:^|\s)([\w./\\-]+): No such file or directory/g))
+    missing.add(m[1]!);
+  for (const p of [...missing].slice(0, 3)) {
+    let dir = isAbsolute(p) ? dirname(p) : dirname(resolve(cwd, p));
+    while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
+    const rel = relative(cwd, dir) || '.';
+    if (rel.startsWith('..')) continue;
+    parts.push(
+      `Missing: ${relative(cwd, resolve(cwd, p))}\nFiles in ${rel}/:\n${listing(dir).join('\n')}`,
+    );
+  }
+  parts.push(`Files in the repo root:\n${listing(cwd, 80).join('\n')}`);
+  const status = run(cwd, ['status', '--short']).split('\n').slice(0, 40).join('\n');
+  if (status) parts.push(`git status --short:\n${status}`);
+  const log = run(cwd, ['log', '-n', '8', '--name-status', '--format=%h %s'])
+    .split('\n')
+    .slice(0, 60)
+    .join('\n');
+  if (log) parts.push(`Recent commits:\n${log}`);
+  return parts.join('\n\n');
+}
+
 function failedStep(result: RunResult): string | null {
   return [...result.steps].reverse().find((s) => s.status === 'error')?.name ?? null;
 }
@@ -149,12 +202,19 @@ export async function healFailedRun(ctx: Ctx, h: HealInput): Promise<number | nu
       step: failedStep(h.result),
       error: clip(error, 4000),
       recent: recentOps(h.result),
+      world: describeWorld(h.cwd, error),
     });
   } catch (err) {
     ctx.err(c.yellow(`No repair: ${(err as Error).message}`));
     return fallback(ctx, h);
   }
   const cost = `$${proposal.usage.costUsd.toFixed(4)}`;
+  if (proposal.source.trim() === before.trim()) {
+    ctx.err(
+      c.yellow(`Claude found no change to make (${proposal.explanation || 'no reason given'}).`),
+    );
+    return fallback(ctx, h);
+  }
 
   // Load the candidate from a draft, never from the script folder, until it has passed.
   const drafts = join(homePaths(ctx.env).root, 'drafts', `${name}-repair`);

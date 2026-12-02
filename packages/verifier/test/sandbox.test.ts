@@ -5,7 +5,7 @@ import { defineReflex } from '@reflex/runtime';
 import { describe, expect, it } from 'vitest';
 import { fixtureRepo, git } from '../../runtime/test/fixture.ts';
 import { createSandbox, diffDigests, treeDigest } from '../src/sandbox.ts';
-import { compareTraces, effectTrace, refsCreatedBy, verify } from '../src/verify.ts';
+import { compareTraces, effectTrace, extendsTrace, refsCreatedBy, verify } from '../src/verify.ts';
 
 describe('sandbox', () => {
   it('clones at the start commit with its own refs and disabled remotes', () => {
@@ -157,5 +157,16 @@ describe('verify helpers', () => {
     } finally {
       r.cleanup();
     }
+  });
+});
+
+describe('extends comparison (tweaks)', () => {
+  it('needs every recorded step in order and lists the rest as additions', () => {
+    expect(extendsTrace(['a', 'b'], ['a', 'x', 'b', 'y'])).toEqual({
+      missing: [],
+      added: ['x', 'y'],
+    });
+    expect(extendsTrace(['a', 'b'], ['b', 'a'])).toEqual({ missing: ['b'], added: ['b'] });
+    expect(extendsTrace(['a'], [])).toEqual({ missing: ['a'], added: [] });
   });
 });

@@ -26,6 +26,12 @@ export interface VerifyInput {
   cassette: Cassette;
   root: string;
   head: string | null;
+  /**
+   * `same` (default): the script must do exactly what the recording did.
+   * `extends` (for `rfx tweak`): it must still do all of it, in order, and may add steps and
+   * files; additions are listed in `added`.
+   */
+  compare?: 'same' | 'extends';
 }
 
 export interface Verdict {
@@ -37,6 +43,8 @@ export interface Verdict {
   mismatches: string[];
   summary: string;
   sandbox: Sandbox['kind'];
+  /** `extends` only: steps and files the script adds beyond the recording. */
+  added?: string[];
 }
 
 const WRITE_OP = /^(?:write|append|prepend|edit|remove|mkdir) /;
@@ -77,6 +85,23 @@ export function compareTraces(expected: string[], actual: string[]): string[] {
     if (out.length >= 5) break;
   }
   return out;
+}
+
+/**
+ * `expected` must appear in `actual` in order (a subsequence); everything else in `actual`
+ * is an addition. Returns what is missing and what was added.
+ */
+export function extendsTrace(
+  expected: string[],
+  actual: string[],
+): { missing: string[]; added: string[] } {
+  const added: string[] = [];
+  let i = 0;
+  for (const a of actual) {
+    if (i < expected.length && a === expected[i]) i++;
+    else added.push(a);
+  }
+  return { missing: expected.slice(i), added };
 }
 
 /** Tags and branches the recorded commands create (`git tag x`, `git checkout -b x`, ...). */
@@ -178,12 +203,28 @@ export async function verify(input: VerifyInput): Promise<Verdict> {
     const external = externalRan(ref) + externalRan(cand);
     const mismatches: string[] = [];
     if (cand.status !== 'ok') mismatches.push(`script ${cand.status}: ${cand.error ?? ''}`.trim());
-    mismatches.push(...compareTraces(effectTrace(ref.ops), effectTrace(cand.ops)));
-    mismatches.push(...diffDigests(treeDigest(a.dir), treeDigest(b.dir)).map((d) => `file ${d}`));
+    const files = diffDigests(treeDigest(a.dir), treeDigest(b.dir));
+    let added: string[] | undefined;
+    if (input.compare === 'extends') {
+      const t = extendsTrace(effectTrace(ref.ops), effectTrace(cand.ops));
+      mismatches.push(...t.missing.slice(0, 5).map((m) => `no longer does: ${shown(m)}`));
+      mismatches.push(...files.filter((f) => !f.endsWith(' unexpected')).map((d) => `file ${d}`));
+      added = [
+        ...t.added.map(shown),
+        ...files
+          .filter((f) => f.endsWith(' unexpected'))
+          .map((f) => `file ${f.replace(/ unexpected$/, '')}`),
+      ];
+    } else {
+      mismatches.push(...compareTraces(effectTrace(ref.ops), effectTrace(cand.ops)));
+      mismatches.push(...files.map((d) => `file ${d}`));
+    }
     if (external > 0) mismatches.push(`${external} external effects executed (must be 0)`);
-    return mismatches.length === 0
-      ? finish('verified', [], external, 1)
-      : finish('rejected', mismatches, external, 0);
+    const v =
+      mismatches.length === 0
+        ? finish('verified', [], external, 1)
+        : finish('rejected', mismatches, external, 0);
+    return added ? { ...v, added } : v;
   } finally {
     a.cleanup();
     b?.cleanup();
@@ -193,6 +234,7 @@ export async function verify(input: VerifyInput): Promise<Verdict> {
 export interface ClusterVerifyInput {
   candidate: DefinedReflex;
   root?: string;
+  compare?: 'same' | 'extends';
   episodes: {
     reference: DefinedReflex;
     params: Record<string, unknown>;
@@ -218,6 +260,7 @@ export async function verifyAll(input: ClusterVerifyInput): Promise<Verdict> {
         cassette: e.cassette,
         root: e.root,
         head: e.head,
+        ...(input.compare ? { compare: input.compare } : {}),
       }),
     );
   }
@@ -241,5 +284,8 @@ export async function verifyAll(input: ClusterVerifyInput): Promise<Verdict> {
     mismatches,
     summary: `${word} ${ok}/${verdicts.length} episodes, ${external} external effects executed, ${ms} ms`,
     sandbox: verdicts[0]?.sandbox ?? 'copy',
+    ...(input.compare === 'extends'
+      ? { added: [...new Set(verdicts.flatMap((v) => v.added ?? []))] }
+      : {}),
   };
 }

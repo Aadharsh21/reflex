@@ -110,6 +110,8 @@ export type RunEvent =
       /** Hole calls: what the answer cost (zero when cached or replayed). */
       usage?: HoleUsage;
       cached?: boolean;
+      /** Answered from a learned constant: no model call. */
+      learned?: boolean;
     }
   | { t: 'log'; message: string }
   | { t: 'end'; status: RunStatus; error?: string; errorName?: string; durationMs: number };
@@ -140,6 +142,7 @@ export interface HoleRequest {
 export interface HoleReply {
   answer: unknown;
   cached?: boolean;
+  learned?: boolean;
   usage?: HoleUsage;
 }
 
@@ -625,6 +628,7 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
       durationMs: performance.now() - t0,
       ...(reply?.usage ? { usage: reply.usage } : {}),
       ...(reply?.cached ? { cached: true } : {}),
+      ...(reply?.learned ? { learned: true } : {}),
     });
     return answer;
   };

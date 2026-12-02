@@ -133,3 +133,91 @@ describe('hole backend (F7.1, F7.2)', () => {
     expect((await b({ kind: 'write', name: 'a' })).cached).toBe(true);
   });
 });
+
+describe('hole learning (F7.4)', () => {
+  const judge = (answer: boolean, calls: ClaudeRequest[]) =>
+    fake({ answer, reason: `r${calls.length}` }, calls);
+
+  it('folds a decision that never changes, then stops calling', async () => {
+    const calls: ClaudeRequest[] = [];
+    const learnFile = `${cache.dir}/learned.json`;
+    const b = createHoleBackend({
+      llm: judge(true, calls),
+      cacheDir: cache.dir,
+      scope: 's',
+      learnFile,
+      recheckEvery: 4,
+    });
+    for (let i = 0; i < 5; i++) await b({ kind: 'judge', name: 'has changes', input: `diff ${i}` });
+    expect(calls).toHaveLength(5);
+    const r = await b({ kind: 'judge', name: 'has changes', input: 'diff 5' });
+    expect(r).toMatchObject({ learned: true, usage: { costUsd: 0 }, answer: { answer: true } });
+    expect(calls).toHaveLength(5);
+    // Uses 1 to 3 are free; the 4th asks again to check.
+    await b({ kind: 'judge', name: 'has changes', input: 'diff 6' });
+    await b({ kind: 'judge', name: 'has changes', input: 'diff 7' });
+    expect(calls).toHaveLength(5);
+    await b({ kind: 'judge', name: 'has changes', input: 'diff 8' });
+    expect(calls).toHaveLength(6);
+  });
+
+  it('unlearns when a check gives a different answer', async () => {
+    const calls: ClaudeRequest[] = [];
+    const learnFile = `${cache.dir}/learned.json`;
+    const yes = createHoleBackend({
+      llm: judge(true, calls),
+      cacheDir: cache.dir,
+      scope: 's',
+      learnFile,
+      recheckEvery: 2,
+    });
+    for (let i = 0; i < 5; i++) await yes({ kind: 'judge', name: 'q', input: i });
+    expect((await yes({ kind: 'judge', name: 'q', input: 10 })).learned).toBe(true);
+    const no = createHoleBackend({
+      llm: judge(false, calls),
+      cacheDir: cache.dir,
+      scope: 's',
+      learnFile,
+      recheckEvery: 2,
+    });
+    const checked = await no({ kind: 'judge', name: 'q', input: 11 });
+    expect(checked.learned).toBeUndefined();
+    expect(checked.answer).toEqual({ answer: false, reason: expect.any(String) });
+    expect((await no({ kind: 'judge', name: 'q', input: 12 })).learned).toBeUndefined();
+  });
+
+  it('never folds text, varied answers, or one input asked many times', async () => {
+    const learnFile = `${cache.dir}/learned.json`;
+    const calls: ClaudeRequest[] = [];
+    const write = createHoleBackend({
+      llm: fake({ text: 'same' }, calls),
+      cacheDir: cache.dir,
+      scope: 'w',
+      learnFile,
+    });
+    for (let i = 0; i < 7; i++) await write({ kind: 'write', name: 'w', input: i });
+    expect(calls).toHaveLength(7);
+
+    let n = 0;
+    const flip: LlmBackend = async () => ({
+      text: '',
+      structured: { choice: n++ % 2 ? 'a' : 'b' },
+      usage,
+    });
+    const choose = createHoleBackend({ llm: flip, cacheDir: cache.dir, scope: 'c', learnFile });
+    for (let i = 0; i < 8; i++)
+      expect(
+        (await choose({ kind: 'choose', name: 'c', options: ['a', 'b'], input: i })).learned,
+      ).toBeUndefined();
+
+    // The same input is a cache hit, which never counts toward learning.
+    const same = createHoleBackend({
+      llm: judge(true, []),
+      cacheDir: cache.dir,
+      scope: 'one',
+      learnFile,
+    });
+    for (let i = 0; i < 8; i++)
+      expect((await same({ kind: 'judge', name: 'j', input: 'x' })).learned).toBeUndefined();
+  });
+});

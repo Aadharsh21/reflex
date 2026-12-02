@@ -10,6 +10,9 @@
 - Windows: tasks Claude ran through its PowerShell tool can be saved and replayed (scripts use `ps` steps).
 - `rfx new`, `rfx run`, `rfx list`, `rfx edit`, `rfx rm`, `rfx runs`, `rfx resume <run-id>`.
 - Repeats: a task you do twice is offered once, at the end of a turn, as one script. `rfx suggest`, `rfx accept <id>`, `rfx dismiss <id>`. What changed between the runs becomes parameters, dates, values read from earlier output, or AI holes; a step only some runs needed becomes an `if`. The script is verified against every run before it is offered.
+- `rfx chain`: combine scripts into one that runs them in order, passing each one's output to the next. Wiring mistakes are caught when you make the chain.
+- Triggers: run a script after a commit, when files change, on a schedule, or when Claude finishes a turn (`rfx on ...`, `rfx watch`). Anything external in a triggered run waits for you.
+- After a run, Reflex mentions the script you usually run next.
 - `rfx tweak <name> "<change>"`: describe a change and Reflex makes it, shows the diff, checks that the script still does everything it did, and saves it as a new version.
 - AI decisions that always come out the same are learned: after a few runs they stop calling Claude ("learned, no tokens"), with an occasional re-check.
 - Scripts repair themselves: when a run fails because something changed (a renamed file, a new flag), Reflex asks Claude once for a small fix, keeps it only if it still reproduces the recorded runs and finishes the run, and otherwise leaves the script as it was. Temporary errors are retried; things only you can fix (uncommitted work, sign-in) are explained instead. `rfx rollback <name>` undoes a fix; `--no-heal` turns it off for a run.

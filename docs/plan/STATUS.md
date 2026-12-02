@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6. Nothing blocks the work.
 
 ## Current milestone
 
-M0 to M7 are built and tested. Next: M8 (chaining, triggers, suggestions).
+M0 to M8 are built and tested. Next: M9 (dashboard).
 
 ## Done
 
@@ -87,12 +87,17 @@ M0 to M7 are built and tested. Next: M8 (chaining, triggers, suggestions).
 - [x] F7.4 Hole learning (ADR 0020): `choose` and `judge` holes that give the same decision 5 times from 3+ different inputs are folded into a constant (no call, "learned, no tokens"), rechecked every 20th use and unlearned on a different answer. End-to-end: the 6th run of a fixture costs nothing.
 - [x] F7.5 `rfx tweak <name> <change...>` (ADR 0020): one capped call, static checks, the recorded runs must still do everything they did (new `extends` comparison in the verifier, additions listed), saved as a new version with a diff; widening effects needs `--yes`.
 
+### M8 Chaining, triggers, suggestions
+- [x] F8.1 Chains (ADR 0021): `rfx chain <name> <scripts...>` makes a script that calls each in order, wiring outputs to parameters by name; scripts declare `output` (zod) and the runtime checks it. A 3-step chain runs end to end; a number-for-string mismatch is caught when the chain is made. External steps hold the whole chain.
+- [x] F8.2 Triggers (ADR 0021): `rfx on git:<hook>|file:<glob>|schedule:<cron>|claude:stop run <script>`, `rfx off`, `rfx triggers`, `rfx watch`. Each type fires a script in a test; an unattended `git push` is held (remote unchanged), listed by `rfx triggers`, and mentioned once at the next Stop.
+- [x] F8.3 Next-step suggestions (ADR 0021): "You usually run B next" after a run when B followed A at least 3 of A's last 20 runs and at least half; `rfx dismiss-next`. Seeded-history test and an end-to-end test.
+
 Coverage (lines): compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, core 91.6%, llm 91.7%, capture 76.7% (its entry file runs through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
 
-## Next (M8 plan)
+## Next (M9 plan)
 
-1. Re-read the M8 sections of PLAN.md, ARCHITECTURE.md and FEATURES.md and write the plan here.
-2. Live check when convenient: `rfx tweak` on a real script, and a learned hole over a week of real runs.
+1. Re-read the M9 sections of PLAN.md, ARCHITECTURE.md and FEATURES.md and write the plan here.
+2. Install and use Emil Kowalski's design skills before building UI (AGENT.md section 6), and propose the palette with a swatch.
 
 ## Assumptions made
 

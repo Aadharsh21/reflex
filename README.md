@@ -33,6 +33,8 @@ Inside Claude Code the plugin puts `rfx` on the Bash tool's PATH. Outside it, ad
 | `rfx <task>` typed in Claude Code (or a terminal) | run the script that does the task, with no model call; `rfx yes` confirms a push or other external step |
 | `/reflex:run <task>` | the same, as a slash command |
 | `rfx tweak <name> "also run the e2e tests"` | change a script in words; checked against its recorded runs and saved as a new version |
+| `rfx chain <name> <a> <b> <c>` | make one script that runs others in order, passing outputs on (type-checked when made) |
+| `rfx on git:post-commit run <script>` | run a script on a git hook, a file change (`file:<glob>`), a schedule (`schedule:"0 9 * * 1"`) or when Claude finishes a turn (`claude:stop`); `rfx watch` runs file and schedule triggers |
 | `rfx rollback <name>` | put back a script's previous version (after a repair or merge) |
 | `rfx import` or `/reflex:import` | read past Claude Code sessions on this machine (last 30 days) and suggest scripts for tasks you repeated (`--here`, `--days N`, `--dry-run`) |
 | `rfx accept <id>` / `rfx dismiss <id>` | save a suggested repeat as a verified script, or never offer it again |

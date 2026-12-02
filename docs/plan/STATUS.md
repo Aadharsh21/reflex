@@ -81,7 +81,7 @@ M7 (AI holes, healing, learning) is in progress, paused at a safe point on 2026-
 ### M7 AI holes, healing, learning (in progress)
 - [x] F7.1 Hole types: `write`, `choose`, `judge`, `extract`, `fix` send typed requests (zod schema turned into JSON Schema inside the runtime); answers outside the options or the schema fail the run. Tests with a fake backend, plus an end-to-end run through a stand-in `claude` (`test/fixtures/fake-claude.mjs`).
 - [x] F7.2 Backend (`llm/src/holes.ts`): one `claude -p` call per hole with `--json-schema`, input wrapped as data, recursion guard, cache by script version and inputs, 2 retries with backoff on transient errors only, $0.05 per hole and $0.50 per run (`REFLEX_HOLE_BUDGET_USD`). Each run shows what every hole cost.
-- [ ] F7.1/F7.2 live: run `rfx doctor --holes` on Aadharsh's machine (5 small haiku calls) to record real tokens, cost and overhead per hole type in an ADR.
+- [x] F7.1/F7.2 live: `rfx doctor --holes` on Windows (Claude Code 2.1.334): all five hole types answered correctly for $0.0013 in total, about 1,120 tokens of fixed overhead per call (ADR 0018). Windows lookup now also checks `~/.local/bin` and `where.exe`.
 - [ ] F7.3 Healing (next): classify failures (transient, precondition, drift, logic); one capped `claude -p` repair that returns the whole script; accept only if it passes the regression suite in the sandbox and the resumed run succeeds; keep versions and add `rfx rollback`; fall back to a normal Claude run. Injected-drift suite (renamed file, changed output format, new required flag) with the fake backend in CI; the live 70% measurement needs approval for the call count.
 - [ ] F7.4 Hole learning (P1), F7.5 `rfx tweak` (P1).
 
@@ -89,9 +89,8 @@ Coverage (lines): compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, co
 
 ## Next (when work resumes)
 
-1. Ask Aadharsh to run `rfx doctor --holes` and record the numbers (ADR 0018: hole backend).
-2. Build F7.3 healing in a new `packages/healer`, reusing `verifyAndPromote` for the regression suite and `rfx resume --force` for the live retry. The fake `claude` stand-in already answers `{source}` repair requests (`REFLEX_FAKE_SOURCE`).
-3. Then F7.4 and F7.5 if time allows.
+1. Build F7.3 healing in a new `packages/healer`, reusing `verifyAndPromote` for the regression suite and `rfx resume --force` for the live retry. The fake `claude` stand-in already answers `{source}` repair requests (`REFLEX_FAKE_SOURCE`).
+2. Then F7.4 and F7.5 if time allows.
 
 ## Assumptions made
 

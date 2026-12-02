@@ -21,7 +21,8 @@
     "coverage": "vitest run --coverage",
     "bench:hooks": "node scripts/bench-hooks.mjs",
     "validate:plugin": "node scripts/validate-plugin.mjs",
-    "check:bundle": "node scripts/build.mjs && git diff --exit-code -- packages/plugin/dist"
+    "check:bundle": "node scripts/build.mjs && git diff --exit-code -- packages/plugin/dist",
+    "eval:heal": "node scripts/eval-heal.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

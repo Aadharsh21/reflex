@@ -22,6 +22,8 @@ import {
 } from './commands/sessions.ts';
 import { acceptCommand, dismissCommand, maybeTip, suggestCommand } from './commands/suggest.ts';
 import { type Ctx, makeCtx, VERSION } from './env.ts';
+import { rollbackCommand } from './heal.ts';
+import { findScript } from './library.ts';
 
 // Node still flags a few built-ins we rely on (SQLite, type stripping) as experimental on some
 // versions. Users should not see that noise on every command.
@@ -112,6 +114,7 @@ export function buildProgram(
     .option('--record', 'run live and save a cassette for verification')
     .option('--yes', 'allow external effects without asking')
     .option('--verbose', 'show every operation')
+    .option('--no-heal', 'do not try to repair the script if the run fails')
     .option('-p, --param <key=value...>', 'script parameter (repeatable)')
     .allowUnknownOption()
     .allowExcessArguments()
@@ -129,6 +132,7 @@ export function buildProgram(
           '--record': 'record',
           '--yes': 'yes',
           '--verbose': 'verbose',
+          '--no-heal': 'noHeal',
         };
         const params = [...((flags.param as string[] | undefined) ?? [])];
         const rest: string[] = [];
@@ -200,6 +204,19 @@ export function buildProgram(
         if (!o.quiet)
           ctx.out(ctx.json ? JSON.stringify(cards, null, 2) : `Indexed ${cards.length} scripts.`);
         return 0;
+      }),
+    );
+  program
+    .command('rollback <name>')
+    .description('put back the previous version of a script (after a repair, merge or edit)')
+    .action(
+      wrap(async (ctx, name: string) => {
+        const entry = findScript(name, ctx.cwd, ctx.env);
+        if (!entry) {
+          ctx.err(`No script named "${name}". \`rfx list\` shows your scripts.`);
+          return 1;
+        }
+        return rollbackCommand(ctx, entry);
       }),
     );
   program

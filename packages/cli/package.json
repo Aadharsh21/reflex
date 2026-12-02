@@ -22,6 +22,7 @@
     "commander": "^14.0.0",
     "@reflex/llm": "workspace:*",
     "@reflex/verifier": "workspace:*",
-    "@reflex/router": "workspace:*"
+    "@reflex/router": "workspace:*",
+    "@reflex/healer": "workspace:*"
   }
 }

@@ -16,6 +16,7 @@ import {
 } from '@reflex/runtime/runner';
 import type { Ctx } from '../env.ts';
 import { c, clip, table } from '../format.ts';
+import { healFailedRun } from '../heal.ts';
 import {
   createScript,
   findScript,
@@ -141,6 +142,8 @@ const EXIT: Record<RunResult['status'], number> = { ok: 0, failed: 1, aborted: 2
 
 export interface RunFlags {
   runId?: string;
+  /** Do not try to repair a failed run (set for runs started by healing itself). */
+  noHeal?: boolean;
   dryRun?: boolean;
   record?: boolean;
   yes?: boolean;
@@ -219,8 +222,31 @@ async function execute(
           ? `${result.error}\nRe-run with --yes to allow it, or run in a terminal to confirm.`
           : result.error,
       );
-    if (result.status === 'failed') ctx.err(c.dim(`Resume after fixing: rfx resume ${runId}`));
   }
+  if (result.status === 'failed' && mode === 'live' && !flags.noHeal) {
+    const healed = await healFailedRun(ctx, {
+      entry,
+      def,
+      result,
+      resume: async () => {
+        // Re-read the script: a repair may have replaced it.
+        const current = await loadScript(entry.file);
+        const events = parseRunJournal(readFileSync(journal, 'utf8'));
+        return execute(
+          ctx,
+          entry,
+          current,
+          params,
+          { ...flags, noHeal: true, runId: newId('run_') },
+          events,
+          cwd,
+        );
+      },
+    });
+    if (healed !== null) return healed;
+  }
+  if (result.status === 'failed' && !ctx.json)
+    ctx.err(c.dim(`Resume after fixing: rfx resume ${runId}`));
   return EXIT[result.status];
 }
 

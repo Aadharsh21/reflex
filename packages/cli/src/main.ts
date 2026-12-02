@@ -1,5 +1,6 @@
 import { Command, Option } from 'commander';
 import { refreshCards } from './cards.ts';
+import { chainCommand } from './chain.ts';
 import { doctor } from './commands/doctor.ts';
 import { importCommand } from './commands/import.ts';
 import { promptCommand, resolvePrompt } from './commands/prompt.ts';
@@ -229,6 +230,16 @@ export function buildProgram(
     .action(
       wrap((ctx, name: string, change: string[], o: { yes?: boolean }) =>
         tweakCommand(ctx, name, change.join(' '), o),
+      ),
+    );
+  program
+    .command('chain <name> <scripts...>')
+    .description('make a script that runs others in order, passing outputs on (type-checked now)')
+    .option('--global', 'save it in your global library')
+    .option('--description <text>', 'what the chain does, for the router')
+    .action(
+      wrap((ctx, name: string, scripts: string[], o: { global?: boolean; description?: string }) =>
+        chainCommand(ctx, name, scripts, o),
       ),
     );
   program

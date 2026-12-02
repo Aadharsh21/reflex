@@ -14,6 +14,7 @@ import {
   type RunResult,
   runScript,
 } from '@reflex/runtime/runner';
+import { makeCall } from '../chain.ts';
 import type { Ctx } from '../env.ts';
 import { c, clip, table } from '../format.ts';
 import { healFailedRun } from '../heal.ts';
@@ -197,6 +198,18 @@ async function execute(
     ...(resumeFrom ? { resumeFrom } : {}),
     onEvent: printer(ctx, flags.verbose === true),
     ...(ctx.env.REFLEX_NO_LLM === '1' ? {} : { holes: holeBackend(ctx, def.name, sourceHash) }),
+    call: makeCall(ctx, {
+      cwd,
+      mode,
+      allowExternal: flags.yes === true,
+      ...(interactive ? { confirm: askTty } : {}),
+      holes: (script, file) =>
+        ctx.env.REFLEX_NO_LLM === '1'
+          ? undefined
+          : holeBackend(ctx, script, sha256(readFileSync(file))),
+      print: printer(ctx, flags.verbose === true),
+      depth: 1,
+    }),
   });
   store.recordRun({
     id: runId,

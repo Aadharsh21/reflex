@@ -1041,3 +1041,125 @@ export default defineReflex({
     );
   });
 });
+
+describe('chains (M8)', () => {
+  const head = "import { defineReflex, z } from '@aadharsh21/reflex/runtime';\n";
+  function library() {
+    writeFileSync(join(repo.dir, 'VERSION'), '1.2.3\n');
+    writeScript(
+      'get-version',
+      `${head}export default defineReflex({
+  name: 'get-version',
+  description: 'read the version',
+  output: z.object({ version: z.string() }),
+  async run({ fs }) {
+    return { version: (await fs.read('VERSION')).trim() };
+  },
+});
+`,
+    );
+    writeScript(
+      'make-notes',
+      `${head}export default defineReflex({
+  name: 'make-notes',
+  description: 'write release notes',
+  params: z.object({ version: z.string() }),
+  output: z.object({ notes: z.string() }),
+  async run({ fs, step, params }) {
+    const notes = \`NOTES-\${params.version}.md\`;
+    await step('write notes', () => fs.write(notes, \`# \${params.version}\\n\`));
+    return { notes };
+  },
+});
+`,
+    );
+    writeScript(
+      'announce',
+      `${head}export default defineReflex({
+  name: 'announce',
+  description: 'announce the notes',
+  params: z.object({ notes: z.string(), channel: z.string() }),
+  async run({ fs, step, params }) {
+    await step('announce', () => fs.write('ANNOUNCE.txt', \`\${params.channel}: \${params.notes}\`));
+  },
+});
+`,
+    );
+  }
+
+  it('runs three scripts in order, passing outputs on, as one script', () => {
+    library();
+    const made = rfx(['chain', 'release', 'get-version', 'make-notes', 'announce']);
+    expect(made.code, made.err).toBe(0);
+    expect(made.out).toContain('Made chain release: get-version → make-notes → announce');
+    expect(made.out).toContain(
+      'passes get-version.version → make-notes, make-notes.notes → announce',
+    );
+    expect(made.out).toContain('rfx run release --channel <channel>');
+    const r = rfx(['run', 'release', '--channel', 'dev']);
+    expect(r.code, r.err).toBe(0);
+    expect(readFileSync(join(repo.dir, 'ANNOUNCE.txt'), 'utf8')).toBe('dev: NOTES-1.2.3.md');
+    expect(r.err).toMatch(/run get-version[\s\S]*run make-notes[\s\S]*run announce/);
+    // A chain is a script: the router and `rfx list` see it.
+    expect(rfx(['list']).out).toContain('release');
+    expect(rfx(['chain', 'loop', 'release', 'loop']).err).toContain('cannot run itself');
+  });
+
+  it('catches a type mismatch when the chain is made', () => {
+    library();
+    writeScript(
+      'count',
+      `${head}export default defineReflex({
+  name: 'count',
+  description: 'count releases',
+  output: z.object({ version: z.number() }),
+  run: () => ({ version: 3 }),
+});
+`,
+    );
+    const r = rfx(['chain', 'bad', 'count', 'make-notes']);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('make-notes needs "version" as string, but count returns it as number');
+    expect(existsSync(join(repo.dir, '.reflex', 'scripts', 'bad'))).toBe(false);
+  });
+
+  it('fails a run whose script returns the wrong shape', () => {
+    writeScript(
+      'liar',
+      `${head}export default defineReflex({
+  name: 'liar',
+  description: 'says it returns a version',
+  output: z.object({ version: z.string() }),
+  run: () => ({ version: 7 }),
+});
+`,
+    );
+    const r = rfx(['run', 'liar', '--no-heal']);
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain('The script returned the wrong shape');
+  });
+
+  it('holds the whole chain at an external step until it is confirmed', () => {
+    library();
+    writeScript(
+      'push-it',
+      `${head}export default defineReflex({
+  name: 'push-it',
+  description: 'push',
+  params: z.object({ notes: z.string() }),
+  effects: ['read', 'local-write', 'external'],
+  async run({ sh, step }) {
+    await step('push', () => sh\`git push -q origin HEAD\`);
+  },
+});
+`,
+    );
+    rfx(['chain', 'ship', 'get-version', 'make-notes', 'push-it']);
+    const before = git(repo.remote, 'rev-parse', 'main');
+    git(repo.dir, 'commit', '-q', '--allow-empty', '-m', 'to ship');
+    const r = rfx(['run', 'ship']);
+    expect(r.err).toContain('held');
+    expect(r.err).toContain('git push -q origin HEAD');
+    expect(git(repo.remote, 'rev-parse', 'main')).toBe(before);
+  });
+});

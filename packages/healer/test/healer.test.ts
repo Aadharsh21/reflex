@@ -1,7 +1,7 @@
 import type { LlmBackend } from '@reflex/llm';
 import { describe, expect, it } from 'vitest';
 import { classifyFailure } from '../src/classify.ts';
-import { checkPatch, proposePatch } from '../src/patch.ts';
+import { checkPatch, lineDiff, proposePatch, proposeTweak } from '../src/patch.ts';
 
 describe('classifying failures', () => {
   it.each([
@@ -95,5 +95,38 @@ describe('asking for a repair', () => {
   it('refuses an empty repair', async () => {
     const llm: LlmBackend = async () => ({ text: '', structured: { source: ' ' }, usage });
     await expect(proposePatch(llm, failure)).rejects.toThrow('empty');
+  });
+});
+
+describe('tweaks', () => {
+  const usage = {
+    inputTokens: 1,
+    outputTokens: 1,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    costUsd: 0.01,
+  };
+  it('sends the request as the instruction and the script as data', async () => {
+    let seen = '';
+    const llm: LlmBackend = async (req) => {
+      seen = req.prompt;
+      return { text: '', structured: { source: 'b', explanation: 'adds e2e' }, usage };
+    };
+    expect(
+      (await proposeTweak(llm, { script: 's', source: 'a', request: 'also run e2e' })).source,
+    ).toBe('b');
+    expect(seen).toMatch(/^Change script "s": also run e2e\n<data label="script.ts">/);
+    const empty: LlmBackend = async () => ({ text: '', structured: {}, usage });
+    await expect(proposeTweak(empty, { script: 's', source: 'a', request: 'x' })).rejects.toThrow(
+      'empty',
+    );
+  });
+
+  it('shows a short line diff', () => {
+    expect(lineDiff('a\nb\nc', 'a\nB\nc\nd')).toEqual(['- b', '+ B', '+ d']);
+    expect(lineDiff('x', 'x')).toEqual([]);
+    expect(
+      lineDiff('', Array.from({ length: 50 }, (_, i) => String(i)).join('\n'), 5),
+    ).toHaveLength(5);
   });
 });

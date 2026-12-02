@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6. Nothing blocks the work.
 
 ## Current milestone
 
-M7 (AI holes, healing, learning) is in progress, paused at a safe point on 2026-11-28: everything is committed and tests pass.
+M0 to M7 are built and tested. Next: M8 (chaining, triggers, suggestions).
 
 ## Done
 
@@ -78,20 +78,21 @@ M7 (AI holes, healing, learning) is in progress, paused at a safe point on 2026-
 - [x] F6.7 External preview: the run holds at the first external effect and shows it; `rfx yes` resumes without repeating steps, `rfx no` stops.
 - [x] Also: `rfx <task>` in a terminal routes too; `rfx index` refreshes script cards.
 
-### M7 AI holes, healing, learning (in progress)
+### M7 AI holes, healing, learning
 - [x] F7.1 Hole types: `write`, `choose`, `judge`, `extract`, `fix` send typed requests (zod schema turned into JSON Schema inside the runtime); answers outside the options or the schema fail the run. Tests with a fake backend, plus an end-to-end run through a stand-in `claude` (`test/fixtures/fake-claude.mjs`).
 - [x] F7.2 Backend (`llm/src/holes.ts`): one `claude -p` call per hole with `--json-schema`, input wrapped as data, recursion guard, cache by script version and inputs, 2 retries with backoff on transient errors only, $0.05 per hole and $0.50 per run (`REFLEX_HOLE_BUDGET_USD`). Each run shows what every hole cost.
 - [x] F7.1/F7.2 live: `rfx doctor --holes` on Windows (Claude Code 2.1.334): all five hole types answered correctly for $0.0013 in total, about 1,120 tokens of fixed overhead per call (ADR 0018). Windows lookup now also checks `~/.local/bin` and `where.exe`.
 - [x] F7.3 Healing (ADR 0019): failures classified (transient retried, precondition explained, drift and logic repaired); one capped sonnet repair returning the whole script; static checks; the regression suite must still verify; the failed run is resumed and the old version restored if it still fails; `rfx rollback`. Tested end to end with a stand-in `claude` (repair kept, renamed script rejected, regression break rejected, failed repair rolled back, precondition left alone).
 - [x] F7.3 live: `pnpm eval:heal -- --yes` on Windows healed 5/5 injected-drift cases (target 70%) after the repair was shown the working tree; the first run was 3/5 (ADR 0019).
-- [ ] F7.4 Hole learning (P1), F7.5 `rfx tweak` (P1).
+- [x] F7.4 Hole learning (ADR 0020): `choose` and `judge` holes that give the same decision 5 times from 3+ different inputs are folded into a constant (no call, "learned, no tokens"), rechecked every 20th use and unlearned on a different answer. End-to-end: the 6th run of a fixture costs nothing.
+- [x] F7.5 `rfx tweak <name> <change...>` (ADR 0020): one capped call, static checks, the recorded runs must still do everything they did (new `extends` comparison in the verifier, additions listed), saved as a new version with a diff; widening effects needs `--yes`.
 
 Coverage (lines): compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, core 91.6%, llm 91.7%, capture 76.7% (its entry file runs through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
 
-## Next (when work resumes)
+## Next (M8 plan)
 
-1. F7.4 hole learning and F7.5 `rfx tweak` (both P1).
-2. Then M8.
+1. Re-read the M8 sections of PLAN.md, ARCHITECTURE.md and FEATURES.md and write the plan here.
+2. Live check when convenient: `rfx tweak` on a real script, and a learned hole over a week of real runs.
 
 ## Assumptions made
 

@@ -1,7 +1,7 @@
 # 0019: Healing failed runs
 
 - Date: 2026-12-02
-- Status: accepted. Pipeline tested end to end with a stand-in `claude`; the live drift rate is pending (`pnpm eval:heal`).
+- Status: accepted. Live: 5/5 injected-drift cases healed on Windows (2026-12-02).
 
 ## Context
 
@@ -32,4 +32,5 @@ Option 3, in `packages/healer` and `cli/src/heal.ts`, run after any failed live 
 
 ## Live results
 
-- 2026-12-02, Windows, first run: 3/5 healed (output format, renamed npm script, new required flag). The two misses (renamed file, moved folder) had the same cause: the error says what is missing but not what replaced it, so Claude returned the script unchanged or guessed. Fix: the working-tree view above, and a no-change repair is now rejected before it is run. To be measured again.
+- 2026-12-02, Windows, first run: 3/5 healed (output format, renamed npm script, new required flag). The two misses (renamed file, moved folder) had the same cause: the error says what is missing but not what replaced it, so Claude returned the script unchanged or guessed. Fix: the working-tree view above, and a no-change repair is now rejected before it is run. 
+- 2026-12-02, Windows, after the fix: 5/5 healed (renamed file $0.0122, output format $0.0076, moved folder $0.0097, renamed npm script $0.0106, new required flag $0.0085; 3.7 to 7.5 s each; costs are the API-price estimate Claude Code reports, taken from the Pro allowance). Five cases is a small sample; M10's eval harness should grow it.

@@ -83,16 +83,15 @@ M7 (AI holes, healing, learning) is in progress, paused at a safe point on 2026-
 - [x] F7.2 Backend (`llm/src/holes.ts`): one `claude -p` call per hole with `--json-schema`, input wrapped as data, recursion guard, cache by script version and inputs, 2 retries with backoff on transient errors only, $0.05 per hole and $0.50 per run (`REFLEX_HOLE_BUDGET_USD`). Each run shows what every hole cost.
 - [x] F7.1/F7.2 live: `rfx doctor --holes` on Windows (Claude Code 2.1.334): all five hole types answered correctly for $0.0013 in total, about 1,120 tokens of fixed overhead per call (ADR 0018). Windows lookup now also checks `~/.local/bin` and `where.exe`.
 - [x] F7.3 Healing (ADR 0019): failures classified (transient retried, precondition explained, drift and logic repaired); one capped sonnet repair returning the whole script; static checks; the regression suite must still verify; the failed run is resumed and the old version restored if it still fails; `rfx rollback`. Tested end to end with a stand-in `claude` (repair kept, renamed script rejected, regression break rejected, failed repair rolled back, precondition left alone).
-- [ ] F7.3 live: `pnpm eval:heal -- --yes` on Aadharsh's machine (5 injected-drift cases, at most 5 sonnet calls) to measure the heal rate against the 70% target.
+- [x] F7.3 live: `pnpm eval:heal -- --yes` on Windows healed 5/5 injected-drift cases (target 70%) after the repair was shown the working tree; the first run was 3/5 (ADR 0019).
 - [ ] F7.4 Hole learning (P1), F7.5 `rfx tweak` (P1).
 
 Coverage (lines): compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, core 91.6%, llm 91.7%, capture 76.7% (its entry file runs through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
 
 ## Next (when work resumes)
 
-1. Record the live `pnpm eval:heal` result in ADR 0019.
-2. F7.4 hole learning and F7.5 `rfx tweak` (both P1).
-3. Then M8.
+1. F7.4 hole learning and F7.5 `rfx tweak` (both P1).
+2. Then M8.
 
 ## Assumptions made
 

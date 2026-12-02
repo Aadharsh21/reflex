@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir } from '@reflex/core/testing';
 import { describe, expect, it } from 'vitest';
@@ -164,6 +164,35 @@ describe('script cards', () => {
       expect(r.stale.map((d) => d.split(/[\\/]/).pop()).sort()).toEqual(['bare', 'old']);
     } finally {
       home.cleanup();
+      repo.cleanup();
+    }
+  });
+
+  it('trusts size and time to skip hashing, and notices an edit', () => {
+    const repo = tempDir();
+    try {
+      mkdirSync(join(repo.dir, '.git'));
+      const dir = join(repo.dir, '.reflex', 'scripts', 'quick');
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, 'script.ts');
+      writeFileSync(file, "defineReflex({ name: 'quick', description: 'old' })");
+      const st = statSync(file);
+      const card = {
+        ...LIBRARY[0],
+        name: 'quick',
+        description: 'from card',
+        sourceHash: 'not checked',
+        sourceSize: st.size,
+        sourceMtimeMs: st.mtimeMs,
+      };
+      writeFileSync(join(dir, CARD_FILE), JSON.stringify(card));
+      expect(readCards(repo.dir, {}).stale).toEqual([]);
+      writeFileSync(file, "defineReflex({ name: 'quick', description: 'new!' })");
+      utimesSync(file, new Date(), new Date(Date.now() + 5000));
+      const r = readCards(repo.dir, {});
+      expect(r.stale).toHaveLength(1);
+      expect(r.cards[0]!.description).toBe('new!');
+    } finally {
       repo.cleanup();
     }
   });

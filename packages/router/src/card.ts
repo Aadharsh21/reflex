@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { homePaths } from '@reflex/core/home';
 import { findRepoRoot } from '@reflex/core/paths';
@@ -30,6 +30,9 @@ export interface ScriptCard {
   aliases: string[];
   /** sha256 of script.ts when the card was written; a mismatch means the card is stale. */
   sourceHash: string;
+  /** Size and modification time of script.ts then: if both match, the hash is not re-read. */
+  sourceSize?: number;
+  sourceMtimeMs?: number;
 }
 
 export const CARD_FILE = 'card.json';
@@ -60,12 +63,18 @@ function scan(root: string, scope: ScriptCard['scope'], out: CardRead, seen: Set
     const file = SCRIPT_FILES.map((f) => join(dir, f)).find((f) => existsSync(f));
     if (!file) continue;
     seen.add(name);
-    const source = readFileSync(file);
-    const hash = sourceHash(source);
     let card: ScriptCard | null = null;
     try {
       card = JSON.parse(readFileSync(join(dir, CARD_FILE), 'utf8')) as ScriptCard;
     } catch {}
+    // The prompt hook reads every card on every prompt: a size and time match skips hashing.
+    const st = statSync(file);
+    if (card?.v === 1 && card.sourceSize === st.size && card.sourceMtimeMs === st.mtimeMs) {
+      out.cards.push({ ...card, name, scope });
+      continue;
+    }
+    const source = readFileSync(file);
+    const hash = sourceHash(source);
     if (card?.v === 1 && card.sourceHash === hash) {
       out.cards.push({ ...card, name, scope });
       continue;

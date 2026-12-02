@@ -3,7 +3,7 @@
 // Node's own start-up, which Reflex cannot shrink and which async hooks do not add to a turn.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -59,6 +59,8 @@ for (let i = 0; i < 100; i++) {
       aliases: [],
       examples: [{ prompt: `please ${description} now`, params: {} }],
       sourceHash: createHash('sha256').update(source).digest('hex'),
+      sourceSize: statSync(join(dir, 'script.ts')).size,
+      sourceMtimeMs: statSync(join(dir, 'script.ts')).mtimeMs,
     }),
   );
 }
@@ -125,7 +127,9 @@ for (const [event, payload] of Object.entries(cases)) {
     wallP95: +pct(wall, 95).toFixed(1),
   };
   results[event] = res;
-  if (res.inProcessP95 > (event.includes('routing') ? ROUTE_BUDGET_MS : BUDGET_MS)) failed = true;
+  // Every prompt runs the router over the script library, so prompts get the routing budget.
+  if (res.inProcessP95 > (event.startsWith('user-prompt-submit') ? ROUTE_BUDGET_MS : BUDGET_MS))
+    failed = true;
 }
 rmSync(home, { recursive: true, force: true });
 

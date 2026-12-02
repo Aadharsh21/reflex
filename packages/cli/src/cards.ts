@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CARD_FILE, type ParamCard, readCards, type ScriptCard, sourceHash } from '@reflex/router';
 import type { DefinedReflex } from '@reflex/runtime';
@@ -85,6 +85,8 @@ export function buildCard(entry: ScriptEntry, def: DefinedReflex): ScriptCard {
     examples: examples(entry.dir),
     aliases: (def.aliases ?? []).map((a) => a.toLowerCase()),
     sourceHash: sourceHash(readFileSync(entry.file)),
+    sourceSize: statSync(entry.file).size,
+    sourceMtimeMs: statSync(entry.file).mtimeMs,
   };
 }
 

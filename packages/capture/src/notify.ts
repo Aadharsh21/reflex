@@ -91,3 +91,50 @@ export function refreshedRecently(ms: number, env: NodeJS.ProcessEnv = process.e
     return false;
   }
 }
+
+interface HeldLine {
+  runId: string;
+  script: string;
+  event: string;
+  root: string;
+  preview: string;
+  at: number;
+}
+
+/**
+ * Triggered runs that stopped before an external effect (written by `rfx trigger`), for this
+ * repo, from the last day, not yet mentioned. Each is mentioned once (shared shown log).
+ */
+export function pendingHeld(cwd: string, env: NodeJS.ProcessEnv = process.env): HeldLine[] {
+  const file = join(homePaths(env).root, 'held.jsonl');
+  if (!existsSync(file)) return [];
+  const shown = shownIds(env);
+  const here = norm(cwd);
+  const out: HeldLine[] = [];
+  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+    if (!line) continue;
+    try {
+      const h = JSON.parse(line) as HeldLine;
+      const root = norm(h.root);
+      if (shown.has(h.runId) || Date.now() - h.at > 86_400_000) continue;
+      if (here === root || here.startsWith(`${root}/`)) out.push(h);
+    } catch {}
+  }
+  return out;
+}
+
+export function heldLine(h: HeldLine): string {
+  return `Reflex: ${h.script} (from ${h.event}) is waiting to ${h.preview}. Finish it: rfx resume ${h.runId} --yes`;
+}
+
+/** True if this repo has a `claude:stop` trigger (read on every Stop, so kept cheap). */
+export function hasStopTrigger(root: string): boolean {
+  const file = join(root, '.reflex', 'triggers.json');
+  if (!existsSync(file)) return false;
+  try {
+    const t = JSON.parse(readFileSync(file, 'utf8')) as { triggers?: { event?: string }[] };
+    return (t.triggers ?? []).some((x) => x.event === 'claude:stop');
+  } catch {
+    return false;
+  }
+}

@@ -13,9 +13,18 @@ import {
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homePaths, isInternal } from '@reflex/core/home';
+import { findRepoRoot } from '@reflex/core/paths';
 import { decide, extractParams, Router, readCards } from '@reflex/router';
 import { capture } from './capture.ts';
-import { markShown, pendingSuggestion, refreshedRecently, suggestionLine } from './notify.ts';
+import {
+  hasStopTrigger,
+  heldLine,
+  markShown,
+  pendingHeld,
+  pendingSuggestion,
+  refreshedRecently,
+  suggestionLine,
+} from './notify.ts';
 
 const started = performance.now();
 
@@ -49,10 +58,40 @@ function notify(raw: string): void {
   } catch {
     return;
   }
+  const lines: string[] = [];
+  for (const h of pendingHeld(cwd)) {
+    markShown(h.runId);
+    lines.push(heldLine(h));
+  }
   const item = pendingSuggestion(cwd);
-  if (!item) return;
-  markShown(item.id);
-  process.stdout.write(JSON.stringify({ systemMessage: suggestionLine(item) }));
+  if (item) {
+    markShown(item.id);
+    lines.push(suggestionLine(item));
+  }
+  if (lines.length) process.stdout.write(JSON.stringify({ systemMessage: lines.join('\n') }));
+}
+
+/** `claude:stop` triggers: run them in the background so the turn is not held up. */
+function stopTriggers(raw: string): void {
+  if (process.env.REFLEX_NO_BACKGROUND === '1') return;
+  let cwd = '';
+  try {
+    const p = JSON.parse(raw) as { cwd?: unknown };
+    if (typeof p.cwd === 'string') cwd = p.cwd;
+  } catch {
+    return;
+  }
+  if (!cwd) return;
+  const root = findRepoRoot(cwd);
+  if (!hasStopTrigger(root)) return;
+  const rfx = fileURLToPath(new URL('./rfx.mjs', import.meta.url));
+  if (!existsSync(rfx)) return;
+  spawn(process.execPath, [rfx, 'trigger', 'claude:stop'], {
+    cwd: root,
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+  }).unref();
 }
 
 const RFX = () => fileURLToPath(new URL('./rfx.mjs', import.meta.url));
@@ -166,6 +205,7 @@ function main(): void {
       else if (p && prompt) nudge(prompt, p);
     }
     if (event === 'stop' && r.status === 'written') refreshInBackground();
+    if (event === 'stop') stopTriggers(raw);
   } catch (err) {
     try {
       const root = homePaths().root;

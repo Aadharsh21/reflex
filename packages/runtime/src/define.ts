@@ -163,6 +163,11 @@ export interface RunContext<P> {
    * assertion signature so it can be destructured from the context (TS2775 otherwise).
    */
   assert(condition: unknown, message: string): void;
+  /**
+   * Run another script from the library and return what it returns (chains, F8.1). Its own
+   * effects policy applies; a held or failed run stops this one. Available in `rfx` runs.
+   */
+  call(name: string, params?: Record<string, unknown>): Promise<unknown>;
 }
 
 export interface ReflexDefinition<S extends z.ZodType = z.ZodType> {
@@ -173,6 +178,13 @@ export interface ReflexDefinition<S extends z.ZodType = z.ZodType> {
   effects?: EffectClass[];
   /** Other names the router may match. */
   aliases?: string[];
+  /**
+   * What `run` returns, checked after every run. Declaring it lets chains wire this script's
+   * output into the next script's parameters and catch type mismatches when the chain is made.
+   */
+  output?: z.ZodType;
+  /** For chains: the scripts it runs, in order (shown by `rfx list`, used by the router). */
+  chain?: string[];
   run(ctx: RunContext<z.output<S>>): unknown | Promise<unknown>;
 }
 

@@ -42,6 +42,7 @@ import {
   HoleAnswerError,
   HoleUnavailableError,
   MissingRecordingError,
+  ReflexError,
   ShellError,
   UndeclaredEffectError,
 } from './errors.ts';
@@ -164,6 +165,8 @@ export interface RunOptions {
   allowExternal?: boolean;
   /** Recordings to replay in verify mode. */
   cassette?: Cassette;
+  /** Runs another script for `ctx.call` (the CLI provides it; absent, `call` fails). */
+  call?: (name: string, params: Record<string, unknown>) => Promise<unknown>;
   /** Events of an earlier run; its completed steps are skipped and their outputs reused. */
   resumeFrom?: RunEvent[];
   holes?: HoleHandler;
@@ -781,8 +784,20 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
       assert: (condition, message) => {
         if (!condition) throw new AssertionFailedError(message);
       },
+      call: async (name, params = {}) => {
+        if (!opts.call) throw new ReflexError(`call("${name}") needs the rfx CLI to find scripts.`);
+        return opts.call(name, params);
+      },
     };
     returned = await def.run(ctx as RunContext<never>);
+    if (def.output && mode !== 'dry-run') {
+      const r = def.output.safeParse(returned);
+      if (!r.success)
+        throw new AssertionFailedError(
+          `The script returned the wrong shape:\n${z.prettifyError(r.error)}`,
+        );
+      returned = r.data;
+    }
   } catch (err) {
     error = errText(err);
     errorName = err instanceof Error ? err.name : 'Error';

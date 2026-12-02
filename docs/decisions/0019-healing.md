@@ -1,0 +1,31 @@
+# 0019: Healing failed runs
+
+- Date: 2026-12-02
+- Status: accepted. Pipeline tested end to end with a stand-in `claude`; the live drift rate is pending (`pnpm eval:heal`).
+
+## Context
+
+F7.3: when a script breaks because the world changed, Reflex should fix it without the user redoing the task, but a repair must never quietly change what the script does. AGENT.md forbids weakening the verifier to make a repair pass.
+
+## Options considered
+
+1. Ask Claude to redo the whole task in a session and re-record: always works, costs a full session of tokens each time.
+2. Patch the failing step only, as a diff: small, but diffs from a model often fail to apply.
+3. One capped call that returns the whole script, then the same checks a newly compiled script gets.
+
+## Decision
+
+Option 3, in `packages/healer` and `cli/src/heal.ts`, run after any failed live run (`--no-heal` or `REFLEX_NO_HEAL=1` turns it off):
+- Classify the error first. Transient (network, rate limits, locks): retry by resuming, after 2 s and 8 s. Precondition (uncommitted work, not signed in, permissions, disk full): say what to do, change nothing. Drift (missing file, unknown flag, command not found) and logic (anything else): ask for a repair.
+- One `claude -p` call (sonnet, capped at $0.25, recursion guard on) with the script, failing step, error and the last operations, all as data blocks, returning `{source, explanation}`.
+- Static checks before running anything: same name, same parameters, no wider effects, no new imports, nothing like `eval` or `child_process`.
+- If the script has recorded runs, the repair must reproduce every one of them in the sandbox (the same differential verifier, unchanged). A repair that changes what a recorded run did is rejected.
+- The old script is kept as `versions/vN.ts`, then the failed run is resumed with the repair, so finished steps are not repeated. If it still fails, the old version is put back.
+- If anything rejects the repair, the user is told to ask Claude to do the task this time and save it again.
+- `rfx rollback <name>` puts back the newest kept version (the replaced one is kept as `versions/rolled-back-*.ts`).
+
+## Consequences
+
+- A repair is never kept unless it has both reproduced the past and finished the present.
+- Scripts written by hand have no recorded runs, so for them the only check is that the run finishes; rollback covers mistakes.
+- `pnpm eval:heal -- --yes` runs five injected-drift cases (renamed file, changed output format, moved directory, renamed npm script, new required flag) through the real `claude`: at most five sonnet calls. The 70% target is measured there, not here.

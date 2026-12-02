@@ -6,6 +6,8 @@
 //
 //   node scripts/eval-heal.mjs          print the plan and the expected number of calls
 //   node scripts/eval-heal.mjs --yes    run it (one repair call per case, sonnet)
+//   --case <name>                       run only that case
+// A case that does not heal keeps its folder (script, kept versions, heal.log) for a look.
 //
 // Set REFLEX_CLAUDE_BIN to a stand-in to dry-run the harness without spending anything.
 import { spawnSync } from 'node:child_process';
@@ -131,10 +133,14 @@ const CASES = [
   },
 ];
 
+const only = process.argv.includes('--case')
+  ? process.argv[process.argv.indexOf('--case') + 1]
+  : null;
+const cases = only ? CASES.filter((c) => c.name === only) : CASES;
 const git = (cwd, ...args) => spawnSync('git', args, { cwd, encoding: 'utf8' });
 
 console.log(
-  `Healing eval: ${CASES.length} injected-drift cases, at most ${CASES.length} repair calls (sonnet, capped at $0.25 each).`,
+  `Healing eval: ${cases.length} injected-drift cases, at most ${cases.length} repair calls (sonnet, capped at $0.25 each).`,
 );
 if (!process.argv.includes('--yes')) {
   console.log('Nothing run. Pass --yes to run it.');
@@ -144,7 +150,7 @@ if (!process.argv.includes('--yes')) {
 const home = mkdtempSync(join(tmpdir(), 'reflex-heal-eval-'));
 const rows = [];
 try {
-  for (const c of CASES) {
+  for (const c of cases) {
     const dir = mkdtempSync(join(tmpdir(), `heal-${c.name}-`));
     for (const [f, text] of Object.entries(c.files)) {
       mkdirSync(join(dir, f, '..'), { recursive: true });
@@ -193,6 +199,7 @@ try {
     try {
       ok = r.status === 0 && c.check(dir);
     } catch {}
+    writeFileSync(join(dir, 'heal.log'), `${r.stdout}\n${r.stderr}`);
     const cost = /\$(\d+\.\d+)\)/.exec(r.stderr)?.[1];
     rows.push({
       case: c.name,
@@ -200,9 +207,9 @@ try {
       healed: ok,
       seconds: Math.round((Date.now() - t0) / 100) / 10,
       costUsd: cost ? Number(cost) : null,
-      note: ok ? '' : r.stderr.trim().split('\n').slice(-3).join(' | '),
+      note: ok ? '' : `kept in ${dir} (see heal.log)`,
     });
-    rmSync(dir, { recursive: true, force: true });
+    if (ok) rmSync(dir, { recursive: true, force: true });
   }
 } finally {
   rmSync(home, { recursive: true, force: true });

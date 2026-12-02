@@ -1009,6 +1009,39 @@ describe('rfx tweak (M7)', () => {
     expect(readFileSync(file, 'utf8')).toBe(source);
   });
 
+  it('gives Claude one more try when a change fails a check, with the reason', () => {
+    const { name, file, source } = saved();
+    // The first answer drops the push (fails the recorded run); the second keeps it.
+    const bad = source
+      .split('\n')
+      .filter((l) => !l.includes('git push'))
+      .join('\n');
+    const good = source.replace(/\n {2}\},\n\}\);\s*$/, "\n    log('done');\n  },\n});\n");
+    const withLog = (src: string) =>
+      /run\(\{[^}]*\blog\b/.test(src) ? src : src.replace('async run({', 'async run({ log,');
+    const a = join(home.dir, 'a.ts');
+    const b = join(home.dir, 'b.ts');
+    writeFileSync(a, bad);
+    writeFileSync(b, withLog(good));
+    const log = join(home.dir, 'tweak.log');
+    const r = rfx(['tweak', name, 'print', 'done', 'at', 'the', 'end'], {
+      REFLEX_NO_LLM: '',
+      REFLEX_CLAUDE_BIN: FAKE_CLAUDE,
+      REFLEX_FAKE_SOURCES: `${a};${b}`,
+      REFLEX_FAKE_LOG: log,
+    });
+    expect(r.code, r.err).toBe(0);
+    expect(r.err).toMatch(/Asking again: run 1: no longer does/);
+    expect(r.err).toContain(`Tweaked ${name}`);
+    expect(readFileSync(file, 'utf8')).toContain("log('done')");
+    const calls = readFileSync(log, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as { prompt: string });
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.prompt).toContain('An earlier attempt was rejected: run 1: no longer does');
+  });
+
   it('asks before a change that lets the script do more, and says when nothing changed', () => {
     writeScript(
       'notes',

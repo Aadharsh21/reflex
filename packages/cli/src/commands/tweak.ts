@@ -38,95 +38,110 @@ export async function tweakCommand(
   }
   const before = readFileSync(entry.file, 'utf8');
   const def: DefinedReflex = await loadScript(entry.file);
-  if (!ctx.json) ctx.err(c.dim(`Asking Claude to change ${name}…`));
-  let p: Awaited<ReturnType<typeof proposeTweak>>;
-  try {
-    p = await proposeTweak(opts.llm ?? claudeCli, { script: name, source: before, request });
-  } catch (err) {
-    ctx.err(`No change made: ${(err as Error).message}`);
-    return 1;
-  }
-  if (p.source.trim() === before.trim()) {
-    ctx.err(`Claude found nothing to change (${p.explanation || 'no reason given'}).`);
-    return 1;
-  }
-
-  const drafts = join(homePaths(ctx.env).root, 'drafts', `${name}-tweak`);
-  rmSync(drafts, { recursive: true, force: true });
-  mkdirSync(drafts, { recursive: true });
-  writeFileSync(join(drafts, '..', 'package.json'), '{ "private": true, "type": "module" }\n');
-  writeFileSync(join(drafts, 'script.ts'), p.source);
-  let candidate: DefinedReflex;
-  try {
-    candidate = await loadScript(join(drafts, 'script.ts'));
-  } catch (err) {
-    ctx.err(`The changed script does not load (${(err as Error).message}); nothing saved.`);
-    return 1;
-  }
   const was = shapeOf(def);
-  const now = shapeOf(candidate);
-  // A tweak may add optional parameters; it may not drop or rename existing ones.
-  const kept = { ...now, params: now.params.filter((x) => was.params.includes(x)) };
-  const problems = checkPatch(
-    { source: before, shape: was },
-    { source: p.source, shape: kept },
-  ).filter((x) => x !== 'it widened the effects');
-  if (problems.length) {
-    ctx.err(`Rejected the change: ${problems.join('; ')}. Nothing saved.`);
-    return 1;
-  }
-  const wider = now.effects.filter((e) => !was.effects.includes(e));
-  const diff = lineDiff(before, p.source);
-  if (!ctx.json) {
-    ctx.err(diff.map((l) => (l.startsWith('+') ? c.green(l) : c.red(l))).join('\n'));
-  }
-  if (wider.length && !opts.yes) {
-    ctx.err(
-      c.yellow(
-        `This change lets ${name} do more: ${wider.join(', ')}. Run again with --yes to accept it. Nothing saved.`,
-      ),
-    );
-    return 2;
-  }
-
   const cases = readCases(ctx, entry);
-  let checked = 'no recorded runs to check against';
-  let added: string[] = [];
-  if (cases.length) {
-    const r = await verifyAndPromote(ctx, {
-      name: `${name}-tweak`,
-      scope: entry.scope,
-      source: p.source,
-      cases,
-      compare: 'extends',
-      dryRun: true,
-    });
-    if (r.status !== 'checked') {
+  const drafts = join(homePaths(ctx.env).root, 'drafts', `${name}-tweak`);
+  const clean = (t: string) => t.replace(/[.\s]+$/, '');
+  let feedback = '';
+  let spent = 0;
+
+  // One retry: a change that fails a check goes back to Claude once, with the reason.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    if (!ctx.json)
       ctx.err(
-        `Rejected the change: ${r.verdict.mismatches.slice(0, 5).join('; ') || r.verdict.summary}. Nothing saved.`,
+        c.dim(attempt === 1 ? `Asking Claude to change ${name}…` : `Asking again: ${feedback}`),
       );
+    let p: Awaited<ReturnType<typeof proposeTweak>>;
+    try {
+      p = await proposeTweak(opts.llm ?? claudeCli, {
+        script: name,
+        source: before,
+        request: feedback
+          ? `${request}\n(An earlier attempt was rejected: ${feedback}. Fix that.)`
+          : request,
+      });
+    } catch (err) {
+      ctx.err(`No change made: ${(err as Error).message}`);
       return 1;
     }
-    added = r.verdict.added ?? [];
-    checked = `the ${cases.length} recorded run${cases.length === 1 ? '' : 's'} still do everything they did`;
-  }
-  replaceWithVersion(entry, p.source);
-  rmSync(drafts, { recursive: true, force: true });
-  rmSync(join(homePaths(ctx.env).root, 'drafts', `${name}-tweak`), {
-    recursive: true,
-    force: true,
-  });
-  await writeCard(entry);
-  if (ctx.json) {
-    ctx.out(
-      JSON.stringify({ name, explanation: p.explanation, added, checked, usage: p.usage }, null, 2),
+    spent += p.usage.costUsd;
+    if (p.source.trim() === before.trim()) {
+      ctx.err(`Claude found nothing to change (${p.explanation || 'no reason given'}).`);
+      return 1;
+    }
+    rmSync(drafts, { recursive: true, force: true });
+    mkdirSync(drafts, { recursive: true });
+    writeFileSync(join(drafts, '..', 'package.json'), '{ "private": true, "type": "module" }\n');
+    writeFileSync(join(drafts, 'script.ts'), p.source);
+    let candidate: DefinedReflex;
+    try {
+      candidate = await loadScript(join(drafts, 'script.ts'));
+    } catch (err) {
+      feedback = `the script does not load (${clean((err as Error).message)})`;
+      continue;
+    }
+    const now = shapeOf(candidate);
+    // A tweak may add optional parameters; it may not drop or rename existing ones.
+    const kept = { ...now, params: now.params.filter((x) => was.params.includes(x)) };
+    const problems = checkPatch(
+      { source: before, shape: was },
+      { source: p.source, shape: kept },
+    ).filter((x) => x !== 'it widened the effects');
+    if (problems.length) {
+      feedback = problems.join('; ');
+      continue;
+    }
+    const wider = now.effects.filter((e) => !was.effects.includes(e));
+    const diff = lineDiff(before, p.source);
+    if (!ctx.json) ctx.err(diff.map((l) => (l.startsWith('+') ? c.green(l) : c.red(l))).join('\n'));
+    if (wider.length && !opts.yes) {
+      ctx.err(
+        c.yellow(
+          `This change lets ${name} do more: ${wider.join(', ')}. Run again with --yes to accept it. Nothing saved.`,
+        ),
+      );
+      return 2;
+    }
+
+    let checked = 'no recorded runs to check against';
+    let added: string[] = [];
+    if (cases.length) {
+      const r = await verifyAndPromote(ctx, {
+        name: `${name}-tweak`,
+        scope: entry.scope,
+        source: p.source,
+        cases,
+        compare: 'extends',
+        dryRun: true,
+      });
+      if (r.status !== 'checked') {
+        feedback = clean(r.verdict.mismatches.slice(0, 3).join('; ') || r.verdict.summary);
+        continue;
+      }
+      added = r.verdict.added ?? [];
+      checked = `the ${cases.length} recorded run${cases.length === 1 ? '' : 's'} still do everything they did`;
+    }
+    replaceWithVersion(entry, p.source);
+    rmSync(drafts, { recursive: true, force: true });
+    await writeCard(entry);
+    if (ctx.json) {
+      ctx.out(
+        JSON.stringify(
+          { name, explanation: p.explanation, added, checked, attempts: attempt, costUsd: spent },
+          null,
+          2,
+        ),
+      );
+      return 0;
+    }
+    ctx.err(
+      `${c.green('✓')} Tweaked ${c.bold(name)}: ${p.explanation} ${c.dim(`($${spent.toFixed(4)})`)}`,
     );
+    if (added.length) ctx.err(`  adds: ${added.join(', ')}`);
+    ctx.err(c.dim(`  ${checked}. \`rfx rollback ${name}\` puts back the previous version.`));
     return 0;
   }
-  ctx.err(
-    `${c.green('✓')} Tweaked ${c.bold(name)}: ${p.explanation} ${c.dim(`($${p.usage.costUsd.toFixed(4)})`)}`,
-  );
-  if (added.length) ctx.err(`  adds: ${added.join(', ')}`);
-  ctx.err(c.dim(`  ${checked}. \`rfx rollback ${name}\` puts back the previous version.`));
-  return 0;
+  rmSync(drafts, { recursive: true, force: true });
+  ctx.err(`Rejected the change: ${feedback}. Nothing saved.`);
+  return 1;
 }

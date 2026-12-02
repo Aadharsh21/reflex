@@ -14,10 +14,17 @@ process.stdin.on('end', () => {
   const props = schema.properties ?? {};
   let out = {};
   if ('source' in props) {
-    out = {
-      source: readFileSync(process.env.REFLEX_FAKE_SOURCE, 'utf8'),
-      explanation: 'fake repair',
-    };
+    // REFLEX_FAKE_SOURCES: several files separated by ';', one per call (counted from the log).
+    let file = process.env.REFLEX_FAKE_SOURCE;
+    if (process.env.REFLEX_FAKE_SOURCES) {
+      const files = process.env.REFLEX_FAKE_SOURCES.split(';');
+      let n = 0;
+      try {
+        n = readFileSync(process.env.REFLEX_FAKE_LOG, 'utf8').split('\n').filter(Boolean).length;
+      } catch {}
+      file = files[Math.min(n, files.length - 1)];
+    }
+    out = { source: readFileSync(file, 'utf8'), explanation: 'fake repair' };
   } else if ('text' in props) out = { text: process.env.REFLEX_FAKE_TEXT ?? 'fake text' };
   else if ('choice' in props) out = { choice: props.choice.enum[0] };
   else if ('answer' in props) out = { answer: true, reason: 'fake' };

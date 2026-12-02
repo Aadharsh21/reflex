@@ -50,6 +50,9 @@ importers:
       '@reflex/core':
         specifier: workspace:*
         version: link:../core
+      '@reflex/healer':
+        specifier: workspace:*
+        version: link:../healer
       '@reflex/llm':
         specifier: workspace:*
         version: link:../llm
@@ -90,6 +93,15 @@ importers:
       zod:
         specifier: ^4.1.0
         version: 4.6.7
+
+  packages/healer:
+    dependencies:
+      '@reflex/core':
+        specifier: workspace:*
+        version: link:../core
+      '@reflex/llm':
+        specifier: workspace:*
+        version: link:../llm
 
   packages/llm:
     dependencies:

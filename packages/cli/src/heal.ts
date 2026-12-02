@@ -144,7 +144,8 @@ export function describeWorld(cwd: string, error: string): string {
     let dir = isAbsolute(p) ? dirname(p) : dirname(resolve(cwd, p));
     while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
     const rel = relative(cwd, dir) || '.';
-    if (rel.startsWith('..')) continue;
+    // Outside the repo, or on another drive (Windows gives an absolute path then): skip.
+    if (rel.startsWith('..') || isAbsolute(rel)) continue;
     parts.push(
       `Missing: ${relative(cwd, resolve(cwd, p))}\nFiles in ${rel}/:\n${listing(dir).join('\n')}`,
     );

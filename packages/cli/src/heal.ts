@@ -87,7 +87,7 @@ const versionNumbers = (dir: string) =>
     : [];
 
 /** Keep the current script as the next `versions/vN.ts`, then write the new source. */
-function replaceWithVersion(entry: ScriptEntry, source: string): void {
+export function replaceWithVersion(entry: ScriptEntry, source: string): void {
   const versions = join(entry.dir, 'versions');
   mkdirSync(versions, { recursive: true });
   const next = (versionNumbers(versions).at(-1) ?? 0) + 1;

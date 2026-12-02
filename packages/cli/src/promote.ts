@@ -100,11 +100,17 @@ export interface PromoteInput {
   cases: Case[];
   /** Replace this script (merge); its previous version is kept under `versions/`. */
   replace?: ScriptEntry;
+  /** `extends` for tweaks: the recorded runs must still happen, additions are allowed. */
+  compare?: 'same' | 'extends';
+  /** Check only; never write to the library (the caller decides after seeing the verdict). */
+  dryRun?: boolean;
 }
 
 export type PromoteResult =
   | { status: 'verified'; file: string; verdict: Verdict }
-  | { status: 'rejected' | 'inconclusive'; draft: string; verdict: Verdict };
+  | { status: 'rejected' | 'inconclusive'; draft: string; verdict: Verdict }
+  /** Verified, but `dryRun` asked not to save it. */
+  | { status: 'checked'; draft: string; verdict: Verdict };
 
 /** Verify a compiled script against every case; only a verified script reaches the library. */
 export async function verifyAndPromote(ctx: Ctx, input: PromoteInput): Promise<PromoteResult> {
@@ -128,7 +134,11 @@ export async function verifyAndPromote(ctx: Ctx, input: PromoteInput): Promise<P
       head: c.episode.repo.head,
     });
   }
-  const verdict = await verifyAll({ candidate, episodes });
+  const verdict = await verifyAll({
+    candidate,
+    episodes,
+    ...(input.compare ? { compare: input.compare } : {}),
+  });
   const tests = input.cases.map((c) => ({
     episode: c.episode.id,
     prompt: c.episode.prompts,
@@ -137,8 +147,10 @@ export async function verifyAndPromote(ctx: Ctx, input: PromoteInput): Promise<P
     reference: c.literalSource,
     verdict: { status: verdict.status, summary: verdict.summary, at: new Date().toISOString() },
   }));
-  if (verdict.status !== 'verified') {
+  if (verdict.status !== 'verified' || input.dryRun) {
     writeFileSync(join(draft, 'verdict.json'), `${JSON.stringify({ verdict, tests }, null, 2)}\n`);
+    if (verdict.status === 'verified')
+      return { status: 'checked', draft: join(draft, 'script.ts'), verdict };
     return { status: verdict.status, draft: join(draft, 'script.ts'), verdict };
   }
 

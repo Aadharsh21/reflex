@@ -921,3 +921,91 @@ export default defineReflex({
     expect(existsSync(l2)).toBe(false);
   });
 });
+
+describe('rfx tweak (M7)', () => {
+  function saved() {
+    tagRun('v9.0.0', 'tag v9.0.0 and push it');
+    const r = rfx(['--json', 'save', '--no-llm']);
+    expect(r.code, r.err).toBe(0);
+    const { name, file } = JSON.parse(r.out) as { name: string; file: string };
+    return { name, file, source: readFileSync(file, 'utf8') };
+  }
+  const withFake = (source: string) => {
+    const fix = join(home.dir, 'tweaked.ts');
+    writeFileSync(fix, source);
+    return { REFLEX_NO_LLM: '', REFLEX_CLAUDE_BIN: FAKE_CLAUDE, REFLEX_FAKE_SOURCE: fix };
+  };
+
+  it('saves a change that keeps everything the recorded run did, and shows what it adds', () => {
+    const { name, file, source } = saved();
+    // Add a step at the end of run().
+    const tweaked = source.replace(
+      /\n {2}\},\n\}\);\s*$/,
+      "\n    await step('log tag', () => fs.write('TAGS.log', params.tag));\n  },\n});\n",
+    );
+    expect(tweaked).not.toBe(source);
+    const r = rfx(
+      ['tweak', name, 'also', 'log', 'the', 'tag'],
+      // The generated script may not take `fs` yet.
+      withFake(
+        /run\(\{[^}]*\bfs\b/.test(tweaked)
+          ? tweaked
+          : tweaked.replace('async run({', 'async run({ fs,'),
+      ),
+    );
+    expect(r.code, r.err).toBe(0);
+    expect(r.err).toContain(`Tweaked ${name}: fake repair`);
+    expect(r.err).toContain('adds:');
+    expect(r.err).toContain('TAGS.log');
+    expect(r.err).toContain('the 1 recorded run still do everything they did');
+    expect(readFileSync(file, 'utf8')).toContain('TAGS.log');
+    expect(existsSync(join(file, '..', 'versions', 'v1.ts'))).toBe(true);
+    expect(rfx(['rollback', name]).out).toContain('Restored');
+    expect(readFileSync(file, 'utf8')).toBe(source);
+  });
+
+  it('rejects a change that stops doing what the recorded run did', () => {
+    const { name, file, source } = saved();
+    const dropped = source
+      .split('\n')
+      .filter((l) => !l.includes('git push'))
+      .join('\n');
+    expect(dropped).not.toBe(source);
+    const r = rfx(['tweak', name, 'stop', 'pushing'], withFake(dropped));
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('Rejected the change: run 1: no longer does');
+    expect(readFileSync(file, 'utf8')).toBe(source);
+  });
+
+  it('asks before a change that lets the script do more, and says when nothing changed', () => {
+    writeScript(
+      'notes',
+      `import { defineReflex } from '@aadharsh21/reflex/runtime';
+export default defineReflex({
+  name: 'notes',
+  description: 'write notes',
+  effects: ['read', 'local-write'],
+  async run({ fs, step }) {
+    await step('write', () => fs.write('N.md', 'x'));
+  },
+});
+`,
+    );
+    const file = join(repo.dir, '.reflex', 'scripts', 'notes', 'script.ts');
+    const original = readFileSync(file, 'utf8');
+    const wider = original.replace(
+      "effects: ['read', 'local-write']",
+      "effects: ['read', 'local-write', 'external']",
+    );
+    const r = rfx(['tweak', 'notes', 'also', 'publish', 'it'], withFake(wider));
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('This change lets notes do more: external. Run again with --yes');
+    expect(readFileSync(file, 'utf8')).toBe(original);
+    const ok = rfx(['tweak', 'notes', 'also', 'publish', 'it', '--yes'], withFake(wider));
+    expect(ok.code, ok.err).toBe(0);
+    expect(ok.err).toContain('no recorded runs to check against');
+    expect(rfx(['tweak', 'notes', 'nothing'], withFake(wider)).err).toContain(
+      'Claude found nothing to change',
+    );
+  });
+});

@@ -21,6 +21,7 @@ import {
   showSession,
 } from './commands/sessions.ts';
 import { acceptCommand, dismissCommand, maybeTip, suggestCommand } from './commands/suggest.ts';
+import { tweakCommand } from './commands/tweak.ts';
 import { type Ctx, makeCtx, VERSION } from './env.ts';
 import { rollbackCommand } from './heal.ts';
 import { findScript } from './library.ts';
@@ -218,6 +219,17 @@ export function buildProgram(
         }
         return rollbackCommand(ctx, entry);
       }),
+    );
+  program
+    .command('tweak <name> <change...>')
+    .description(
+      'change a script in words ("also run the e2e tests"); checked against its recorded runs',
+    )
+    .option('--yes', 'accept a change that lets the script do more (new effects)')
+    .action(
+      wrap((ctx, name: string, change: string[], o: { yes?: boolean }) =>
+        tweakCommand(ctx, name, change.join(' '), o),
+      ),
     );
   program
     .command('suggest')

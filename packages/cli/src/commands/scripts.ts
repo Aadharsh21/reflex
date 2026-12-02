@@ -28,6 +28,7 @@ import {
   type ScriptEntry,
 } from '../library.ts';
 import { loadScript } from '../loader.ts';
+import { printNext } from '../next.ts';
 
 /** `--bump minor --dry --name=x` style leftovers become a params object. */
 export function parseParamArgs(args: string[]): Record<string, string | boolean> {
@@ -268,6 +269,8 @@ async function execute(
   }
   if (result.status === 'failed' && !ctx.json)
     ctx.err(c.dim(`Resume after fixing: rfx resume ${runId}`));
+  if (result.status === 'ok' && mode === 'live' && !ctx.json && !flags.unattended)
+    printNext(ctx, def.name, runId);
   return EXIT[result.status];
 }
 

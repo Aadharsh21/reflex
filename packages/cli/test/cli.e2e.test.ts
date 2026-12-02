@@ -1293,3 +1293,23 @@ describe('triggers (M8)', () => {
     expect(rfx(['on', 'claude:stop', 'run', 'missing']).err).toContain('No script named "missing"');
   });
 });
+
+describe('next-step suggestions (M8)', () => {
+  it('offers what you usually run next, and stops when dismissed', () => {
+    const script = (name: string) => `import { defineReflex } from '@aadharsh21/reflex/runtime';
+export default defineReflex({ name: '${name}', description: '${name}', run() {} });
+`;
+    writeScript('build', script('build'));
+    writeScript('deploy', script('deploy'));
+    for (let i = 0; i < 3; i++) {
+      rfx(['run', 'build']);
+      rfx(['run', 'deploy']);
+    }
+    const r = rfx(['run', 'build']);
+    expect(r.err).toContain('You usually run deploy next (3 of the last 3 times): rfx run deploy');
+    expect(rfx(['dismiss-next', 'build', 'deploy']).out).toContain(
+      'will not suggest deploy after build',
+    );
+    expect(rfx(['run', 'build']).err).not.toContain('You usually run');
+  });
+});

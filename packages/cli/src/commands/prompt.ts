@@ -24,6 +24,7 @@ import {
 import { parseRunJournal, type RunEvent } from '@reflex/runtime/runner';
 import { refreshCards } from '../cards.ts';
 import { type Ctx, distFile } from '../env.ts';
+import { nextLine } from '../next.ts';
 
 /**
  * `rfx <anything>` typed as a Claude Code prompt (or in a terminal): pick the script, fill its
@@ -265,6 +266,10 @@ async function runInBackground(
   const cwd = findRepoRoot(ctx.cwd);
   startDetached(ctx, args, cwd, runId);
   const outcome = summarizeRun(script, runId, await waitForRun(ctx, runId, waitMs));
+  if (outcome.status === 'ok') {
+    const next = nextLine(ctx, script, runId);
+    if (next) outcome.text += `\n${next}`;
+  }
   if (outcome.status === 'held') {
     const file = pendingFile(ctx, session);
     mkdirSync(join(file, '..'), { recursive: true });

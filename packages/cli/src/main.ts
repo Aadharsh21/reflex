@@ -26,6 +26,7 @@ import { tweakCommand } from './commands/tweak.ts';
 import { type Ctx, makeCtx, VERSION } from './env.ts';
 import { rollbackCommand } from './heal.ts';
 import { findScript } from './library.ts';
+import { dismissNextCommand } from './next.ts';
 import {
   offCommand,
   onCommand,
@@ -272,6 +273,10 @@ export function buildProgram(
     .description('run file and schedule triggers for this repo until stopped')
     .option('--for <seconds>', 'stop after this many seconds')
     .action(wrap((ctx, o: { for?: string }) => watchCommand(ctx, o)));
+  program
+    .command('dismiss-next <script> <next>')
+    .description('stop suggesting <next> after <script>')
+    .action(wrap((ctx, a: string, b: string) => dismissNextCommand(ctx, a, b)));
   program
     .command('suggest')
     .alias('suggestions')

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { INTERNAL_ENV } from '@reflex/core/home';
 
@@ -94,10 +94,54 @@ export interface ClaudeCommand {
 }
 
 /**
+ * True when `file` is a Windows executable (starts with the `MZ` header). npm's
+ * `@anthropic-ai/claude-code` ships `bin/claude.exe` as a small text placeholder that its
+ * postinstall replaces with the native binary; if that step did not finish, the placeholder is
+ * still there and starting it fails, so it must not count as a find.
+ */
+function isNativeExe(file: string): boolean {
+  let fd: number | undefined;
+  try {
+    fd = openSync(file, 'r');
+    const head = Buffer.alloc(2);
+    return readSync(fd, head, 0, 2, 0) === 2 && head.toString('latin1') === 'MZ';
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+/**
+ * Where Claude Code can live inside an npm prefix folder (the one holding `claude.cmd`):
+ * the package's own `bin/claude.exe`, the platform package's native binary (nested under the
+ * package, or hoisted next to it), and the older JavaScript entry points.
+ */
+function npmCandidates(dir: string): string[] {
+  const pkg = join(dir, 'node_modules', '@anthropic-ai', 'claude-code');
+  const native = `claude-code-win32-${process.arch}`;
+  return [
+    join(pkg, 'bin', 'claude.exe'),
+    join(pkg, 'node_modules', '@anthropic-ai', native, 'claude.exe'),
+    join(dir, 'node_modules', '@anthropic-ai', native, 'claude.exe'),
+    join(pkg, 'cli.js'),
+    join(pkg, 'cli.mjs'),
+  ];
+}
+
+/** A command for `file` if it can be started: a native exe directly, a script with Node. */
+function runnable(file: string | undefined): ClaudeCommand | undefined {
+  if (!file || !existsSync(file)) return undefined;
+  if (/\.exe$/i.test(file)) return isNativeExe(file) ? { command: file, args: [] } : undefined;
+  return { command: process.execPath, args: [file] };
+}
+
+/**
  * How to start the `claude` CLI without a shell. On Windows the native installer gives
  * `claude.exe`, but an npm install gives a `claude.cmd` shim, and starting a `.cmd` with
  * arguments needs `shell: true`, which Node 24 deprecates (DEP0190) because the arguments are
- * not escaped. So for the shim we run the JavaScript file it points at with Node directly.
+ * not escaped. So for the shim we start what it points at directly (a native exe, or a
+ * JavaScript file with Node), and we also look inside npm's folder in case the shim is missing.
  */
 export function resolveClaude(
   env: NodeJS.ProcessEnv = process.env,
@@ -121,18 +165,15 @@ export function resolveClaude(
   ].filter((d): d is string => typeof d === 'string' && d !== '');
   const dirs = [...(env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean), ...known];
   for (const dir of dirs) {
-    const exe = join(dir, 'claude.exe');
-    if (existsSync(exe)) return { command: exe, args: [] };
+    const direct = runnable(join(dir, 'claude.exe'));
+    if (direct) return direct;
     const shim = join(dir, 'claude.cmd');
-    if (existsSync(shim)) {
-      const fromShim = /"%(?:~dp0|dp0%)\\?([^"]+\.m?js)"/i.exec(readFileSync(shim, 'utf8'))?.[1];
-      const candidates = [
-        fromShim && join(dir, fromShim),
-        join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js'),
-        join(dir, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.mjs'),
-      ];
-      const script = candidates.find((c): c is string => typeof c === 'string' && existsSync(c));
-      if (script) return { command: process.execPath, args: [script] };
+    const target = existsSync(shim)
+      ? /"%(?:~dp0|dp0%)\\?([^"]+\.(?:m?js|exe))"/i.exec(readFileSync(shim, 'utf8'))?.[1]
+      : undefined;
+    for (const file of [target && join(dir, target), ...npmCandidates(dir)]) {
+      const cmd = runnable(file || undefined);
+      if (cmd) return cmd;
     }
   }
   // Last resort: ask Windows where it is (covers installs in places not listed above).
@@ -146,7 +187,7 @@ export function resolveClaude(
       .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
-    const exe = found.find((f) => /\.exe$/i.test(f));
+    const exe = found.find((f) => /\.exe$/i.test(f) && isNativeExe(f));
     if (exe) return { command: exe, args: [] };
     const shim = found.find((f) => /\.cmd$/i.test(f));
     if (shim) return resolveClaude({ ...env, PATH: dirname(shim), REFLEX_NO_WHERE: '1' }, platform);

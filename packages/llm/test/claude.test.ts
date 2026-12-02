@@ -122,7 +122,7 @@ describe('resolveClaude', () => {
         command: process.execPath,
         args: [cli],
       });
-      writeFileSync(join(dir, 'claude.exe'), '');
+      writeFileSync(join(dir, 'claude.exe'), 'MZ');
       expect(resolveClaude({ PATH: dir }, 'win32')).toEqual({
         command: join(dir, 'claude.exe'),
         args: [],
@@ -134,7 +134,7 @@ describe('resolveClaude', () => {
       // Not on this shell's PATH, but where the native installer puts it.
       const bin = join(dir, 'home', '.local', 'bin');
       mkdirSync(bin, { recursive: true });
-      writeFileSync(join(bin, 'claude.exe'), '');
+      writeFileSync(join(bin, 'claude.exe'), 'MZ');
       expect(
         resolveClaude({ PATH: '', USERPROFILE: join(dir, 'home'), REFLEX_NO_WHERE: '1' }, 'win32'),
       ).toEqual({ command: join(bin, 'claude.exe'), args: [] });
@@ -145,6 +145,52 @@ describe('resolveClaude', () => {
       });
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('finds an npm install whose shim points at bin/claude.exe, or whose shim is missing', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const { resolveClaude } = await import('../src/claude.ts');
+    const appdata = mkdtempSync(join(tmpdir(), 'reflex-npm-'));
+    try {
+      // Claude Code 2.1.x from npm: the claude.cmd shim starts bin\claude.exe, which postinstall
+      // copies from the platform package. After an interrupted auto-update the shims are
+      // stashed under temp names and bin\claude.exe is still the text placeholder.
+      const npm = join(appdata, 'npm');
+      const pkg = join(npm, 'node_modules', '@anthropic-ai', 'claude-code');
+      const native = join(
+        pkg,
+        'node_modules',
+        '@anthropic-ai',
+        `claude-code-win32-${process.arch}`,
+      );
+      mkdirSync(join(pkg, 'bin'), { recursive: true });
+      mkdirSync(native, { recursive: true });
+      writeFileSync(
+        join(pkg, 'bin', 'claude.exe'),
+        'echo "Error: claude native binary not installed." >&2\nexit 1\n',
+      );
+      writeFileSync(join(native, 'claude.exe'), 'MZ\x90\x00');
+      writeFileSync(join(npm, '.claude.cmd-mqkAzpQf'), 'stashed shim');
+      const env = { PATH: '', APPDATA: appdata, REFLEX_NO_WHERE: '1' };
+      expect(resolveClaude(env, 'win32')).toEqual({
+        command: join(native, 'claude.exe'),
+        args: [],
+      });
+      // A finished install: the shim on PATH points at a real bin\claude.exe.
+      writeFileSync(join(pkg, 'bin', 'claude.exe'), 'MZ\x90\x00');
+      writeFileSync(
+        join(npm, 'claude.cmd'),
+        '@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*\r\n',
+      );
+      expect(resolveClaude({ PATH: npm, REFLEX_NO_WHERE: '1' }, 'win32')).toEqual({
+        command: join(pkg, 'bin', 'claude.exe'),
+        args: [],
+      });
+    } finally {
+      rmSync(appdata, { recursive: true, force: true });
     }
   });
 });

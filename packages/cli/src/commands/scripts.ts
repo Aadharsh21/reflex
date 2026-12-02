@@ -93,6 +93,9 @@ export function holeBackend(ctx: Ctx, script: string, hash: string): HoleHandler
     llm: claudeCli,
     cacheDir: join(homePaths(ctx.env).root, 'cache', 'holes'),
     scope: `${script}@${hash}`,
+    ...(ctx.env.REFLEX_NO_LEARN === '1'
+      ? {}
+      : { learnFile: join(homePaths(ctx.env).root, 'learned.json') }),
     perRunUsd: Number.isFinite(perRun) && perRun > 0 ? perRun : 0.5,
   });
 }
@@ -110,11 +113,13 @@ function printer(ctx: Ctx, verbose: boolean): (e: RunEvent) => void {
         if (e.kind === 'hole' && e.outcome === 'ran') {
           // AI holes always show what they cost: the point of Reflex is knowing.
           const u = e.usage;
-          const cost = e.cached
-            ? 'cached, no tokens'
-            : u
-              ? `${u.inputTokens + u.outputTokens} tokens, $${u.costUsd.toFixed(4)}`
-              : '';
+          const cost = e.learned
+            ? 'learned, no tokens'
+            : e.cached
+              ? 'cached, no tokens'
+              : u
+                ? `${u.inputTokens + u.outputTokens} tokens, $${u.costUsd.toFixed(4)}`
+                : '';
           ctx.err(`  ${c.magenta('ai')} ${clip(e.detail, 80)} ${c.dim(cost)}`);
           break;
         }

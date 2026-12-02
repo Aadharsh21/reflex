@@ -755,6 +755,38 @@ export default defineReflex({
 });
 
 describe('AI holes in a live run (M7)', () => {
+  it('learns a decision that never changes, and then it costs nothing (F7.4)', () => {
+    writeScript(
+      'gate',
+      `import { defineReflex, z } from '@aadharsh21/reflex/runtime';
+export default defineReflex({
+  name: 'gate',
+  description: 'write a release note when there are changes',
+  params: z.object({ n: z.string() }),
+  effects: ['read', 'local-write'],
+  async run({ hole, fs, step, params }) {
+    const j = await hole.judge('are there user-facing changes', { input: params.n });
+    if (j.answer) await step('note', () => fs.write('NOTE.md', params.n));
+  },
+});
+`,
+    );
+    const log = join(home.dir, 'fake.log');
+    const extra = { REFLEX_NO_LLM: '', REFLEX_CLAUDE_BIN: FAKE_CLAUDE, REFLEX_FAKE_LOG: log };
+    for (let i = 1; i <= 5; i++)
+      expect(rfx(['run', 'gate', '--n', `change ${i}`], extra).err).toMatch(
+        /ai judge .* tokens, \$/,
+      );
+    const sixth = rfx(['run', 'gate', '--n', 'change 6'], extra);
+    expect(sixth.err).toContain('learned, no tokens');
+    expect(readFileSync(join(repo.dir, 'NOTE.md'), 'utf8')).toBe('change 6');
+    expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(5);
+    // Turned off, it asks again.
+    expect(
+      rfx(['run', 'gate', '--n', 'change 7'], { ...extra, REFLEX_NO_LEARN: '1' }).err,
+    ).not.toContain('learned');
+  });
+
   it('answers through claude -p with the recursion guard, shows the cost, and caches', () => {
     writeScript(
       'notes',

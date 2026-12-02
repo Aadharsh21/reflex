@@ -390,26 +390,28 @@ describe('rfx save across symlinked paths', () => {
   });
 });
 
-describe('repeats: suggestions, accept, dismiss and merge', () => {
-  let n = 0;
-  function tagRun(version: string, prompt: string) {
-    const session = `sess-rep-${n++}`;
-    const send = (event: string, payload: Record<string, unknown>) =>
-      spawnSync(process.execPath, [HOOK, event], {
-        input: JSON.stringify({ session_id: session, cwd: repo.dir, ...payload }),
-        env: env(),
-      });
-    send('user-prompt-submit', { prompt });
-    for (const command of [`git tag ${version}`, `git push origin ${version}`]) {
-      const r = spawnSync('bash', ['-c', command], { cwd: repo.dir, encoding: 'utf8' });
-      send('post-tool-use', {
-        tool_name: 'Bash',
-        tool_input: { command },
-        tool_response: { stdout: r.stdout, stderr: r.stderr },
-      });
-    }
-    send('stop', { last_assistant_message: `Tagged ${version}.` });
+let tagRuns = 0;
+/** A tag-and-push task as Claude would do it, sent through the hooks. */
+function tagRun(version: string, prompt: string) {
+  const session = `sess-rep-${tagRuns++}`;
+  const send = (event: string, payload: Record<string, unknown>) =>
+    spawnSync(process.execPath, [HOOK, event], {
+      input: JSON.stringify({ session_id: session, cwd: repo.dir, ...payload }),
+      env: env(),
+    });
+  send('user-prompt-submit', { prompt });
+  for (const command of [`git tag ${version}`, `git push origin ${version}`]) {
+    const r = spawnSync('bash', ['-c', command], { cwd: repo.dir, encoding: 'utf8' });
+    send('post-tool-use', {
+      tool_name: 'Bash',
+      tool_input: { command },
+      tool_response: { stdout: r.stdout, stderr: r.stderr },
+    });
   }
+  send('stop', { last_assistant_message: `Tagged ${version}.` });
+}
+
+describe('repeats: suggestions, accept, dismiss and merge', () => {
   const notify = () =>
     spawnSync(process.execPath, [HOOK, 'notify'], {
       input: JSON.stringify({ session_id: 'x', cwd: repo.dir }),
@@ -786,5 +788,125 @@ export default defineReflex({
     const again = rfx(['run', 'notes'], extra);
     expect(again.err).toContain('cached, no tokens');
     expect(readFileSync(log, 'utf8').trim().split('\n')).toHaveLength(1);
+  });
+});
+
+describe('healing a failed run (M7)', () => {
+  const copyScript = (
+    file: string,
+    name = 'copy-notes',
+  ) => `import { defineReflex } from '@aadharsh21/reflex/runtime';
+
+export default defineReflex({
+  name: '${name}',
+  description: 'copy the notes into OUT.md',
+  effects: ['read', 'local-write'],
+  async run({ sh, step }) {
+    await step('copy', () => sh\`cp ${file} OUT.md\`);
+  },
+});
+`;
+  function setup(repaired: string) {
+    writeScript('copy-notes', copyScript('NOTES.md'));
+    // The world drifted: the file the script reads was renamed.
+    writeFileSync(join(repo.dir, 'CHANGES.md'), '# Changes\n');
+    const fix = join(home.dir, 'repaired.ts');
+    writeFileSync(fix, repaired);
+    const log = join(home.dir, 'fake.log');
+    return {
+      log,
+      extra: {
+        REFLEX_NO_LLM: '',
+        REFLEX_CLAUDE_BIN: FAKE_CLAUDE,
+        REFLEX_FAKE_SOURCE: fix,
+        REFLEX_FAKE_LOG: log,
+      },
+    };
+  }
+  const script = () =>
+    readFileSync(join(repo.dir, '.reflex', 'scripts', 'copy-notes', 'script.ts'), 'utf8');
+
+  it('repairs drift, finishes the run, keeps the old version, and can roll back', () => {
+    const { extra, log } = setup(copyScript('CHANGES.md'));
+    const r = rfx(['run', 'copy-notes'], extra);
+    expect(r.code, r.err).toBe(0);
+    expect(r.err).toContain('Asking Claude for a small repair of copy-notes (drift)');
+    expect(r.err).toMatch(
+      /Repaired copy-notes: fake repair \(no recorded runs to check against, \$0\.0012\)/,
+    );
+    expect(readFileSync(join(repo.dir, 'OUT.md'), 'utf8')).toBe('# Changes\n');
+    expect(script()).toContain('cp CHANGES.md');
+    const [call] = readFileSync(log, 'utf8')
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as Record<string, unknown>);
+    expect(call).toMatchObject({ internal: '1', model: 'sonnet', keys: ['source', 'explanation'] });
+    expect(call!.prompt).toContain('<data label="error">');
+
+    const back = rfx(['rollback', 'copy-notes']);
+    expect(back.out).toContain('Restored copy-notes v1');
+    expect(script()).toContain('cp NOTES.md');
+    expect(rfx(['rollback', 'copy-notes']).err).toContain('has no earlier version');
+  });
+
+  it('rejects a repair that changes what the script is', () => {
+    const { extra } = setup(copyScript('CHANGES.md', 'something-else'));
+    const r = rfx(['run', 'copy-notes'], extra);
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain('Rejected the repair: it renamed the script');
+    expect(r.err).toContain('Ask Claude to do it this time: "copy the notes into OUT.md"');
+    expect(script()).toContain('cp NOTES.md');
+  });
+
+  it('rolls back a repair that does not finish the run', () => {
+    const { extra } = setup(copyScript('STILL-MISSING.md'));
+    const r = rfx(['run', 'copy-notes'], extra);
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain('The repair did not finish the run, so the previous version is back.');
+    expect(script()).toContain('cp NOTES.md');
+  });
+
+  it('rejects a repair that no longer reproduces the recorded runs', () => {
+    tagRun('v8.0.0', 'tag v8.0.0 and push it');
+    const saved = rfx(['--json', 'save', '--no-llm']);
+    expect(saved.code, saved.err).toBe(0);
+    const { name, file } = JSON.parse(saved.out) as { name: string; file: string };
+    const original = readFileSync(file, 'utf8');
+    expect(original).toContain('git tag ${params.tag}');
+    // A "repair" that changes what the recorded run did (forces the tag).
+    const fix = join(home.dir, 'forced.ts');
+    writeFileSync(fix, original.replace('git tag ${params.tag}', 'git tag -f ${params.tag}'));
+    const extra = { REFLEX_NO_LLM: '', REFLEX_CLAUDE_BIN: FAKE_CLAUDE, REFLEX_FAKE_SOURCE: fix };
+    // The tag already exists, so the first step fails.
+    const r = rfx(['run', name, '--tag', 'v8.0.0', '--yes'], extra);
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain('Rejected the repair: it no longer reproduces the recorded runs');
+    expect(readFileSync(file, 'utf8')).toBe(original);
+  });
+
+  it('never patches when the user has to act, and stays off when asked', () => {
+    writeScript(
+      'dirty',
+      `import { defineReflex } from '@aadharsh21/reflex/runtime';
+export default defineReflex({
+  name: 'dirty',
+  description: 'switch branch',
+  effects: ['read', 'local-write'],
+  async run({ sh, step }) {
+    await step('fail', () => sh\`echo "error: Your local changes would be overwritten by checkout" >&2; exit 1\`);
+  },
+});
+`,
+    );
+    const log = join(home.dir, 'fake.log');
+    const extra = { REFLEX_NO_LLM: '', REFLEX_CLAUDE_BIN: FAKE_CLAUDE, REFLEX_FAKE_LOG: log };
+    const r = rfx(['run', 'dirty'], extra);
+    expect(r.err).toContain(
+      'Reflex did not change the script: Commit or stash your changes, then resume.',
+    );
+    expect(existsSync(log)).toBe(false);
+    const { extra: e2, log: l2 } = setup(copyScript('CHANGES.md'));
+    rfx(['run', 'copy-notes', '--no-heal'], e2);
+    expect(existsSync(l2)).toBe(false);
   });
 });

@@ -150,6 +150,8 @@ export interface RunFlags {
   runId?: string;
   /** Do not try to repair a failed run (set for runs started by healing itself). */
   noHeal?: boolean;
+  /** Started by a trigger: nobody is there to confirm anything, even with a terminal. */
+  unattended?: boolean;
   dryRun?: boolean;
   record?: boolean;
   yes?: boolean;
@@ -184,7 +186,7 @@ async function execute(
     journal,
     error: null,
   });
-  const interactive = process.stdin.isTTY === true && !ctx.json;
+  const interactive = process.stdin.isTTY === true && !ctx.json && !flags.unattended;
   const sourceHash = sha256(readFileSync(entry.file));
   const result = await runScript(def, {
     cwd,

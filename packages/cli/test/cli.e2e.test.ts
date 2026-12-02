@@ -1163,3 +1163,133 @@ describe('chains (M8)', () => {
     expect(git(repo.remote, 'rev-parse', 'main')).toBe(before);
   });
 });
+
+describe('triggers (M8)', () => {
+  const head = "import { defineReflex } from '@aadharsh21/reflex/runtime';\n";
+  const stampScript = (name: string, file: string) =>
+    `${head}export default defineReflex({
+  name: '${name}',
+  description: 'stamp ${file}',
+  async run({ fs, step, sh }) {
+    const last = await sh\`git log -1 --format=%s\`;
+    await step('stamp', () => fs.write('${file}', last.stdout.trim()));
+  },
+});
+`;
+  async function waitFor(check: () => boolean, ms = 15_000) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (check()) return true;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    return check();
+  }
+  const commit = (msg: string) =>
+    spawnSync('git', ['commit', '-q', '--allow-empty', '-m', msg], {
+      cwd: repo.dir,
+      env: env(),
+      encoding: 'utf8',
+    });
+
+  it('runs a script from a git hook, and removes the hook block again', async () => {
+    writeScript('stamp', stampScript('stamp', 'STAMP.txt'));
+    const on = rfx(['on', 'git:post-commit', 'run', 'stamp']);
+    expect(on.code, on.err).toBe(0);
+    expect(on.out).toContain('installed in .git/hooks/post-commit');
+    commit('hello from git');
+    expect(await waitFor(() => existsSync(join(repo.dir, 'STAMP.txt')))).toBe(true);
+    expect(readFileSync(join(repo.dir, 'STAMP.txt'), 'utf8')).toBe('hello from git');
+    const id = (JSON.parse(rfx(['--json', 'triggers']).out) as { triggers: { id: string }[] })
+      .triggers[0]!.id;
+    rfx(['off', id]);
+    expect(readFileSync(join(repo.dir, '.git', 'hooks', 'post-commit'), 'utf8')).not.toContain(
+      'reflex',
+    );
+  });
+
+  it('runs file and schedule triggers while rfx watch runs', async () => {
+    writeScript('stamp', stampScript('stamp', 'STAMP.txt'));
+    writeScript('tick', stampScript('tick', 'TICK.txt'));
+    expect(rfx(['on', 'file:docs/**/*.md', 'run', 'stamp']).code).toBe(0);
+    expect(rfx(['on', 'schedule:* * * * *', 'run', 'tick']).code).toBe(0);
+    const watcher = spawn(process.execPath, [RFX, 'watch', '--for', '8'], {
+      cwd: repo.dir,
+      env: env(),
+    });
+    let log = '';
+    watcher.stderr.on('data', (d) => {
+      log += String(d);
+    });
+    // The schedule fires on the first tick; then change a matching file.
+    expect(await waitFor(() => existsSync(join(repo.dir, 'TICK.txt')))).toBe(true);
+    await new Promise((r) => setTimeout(r, 1500));
+    mkdirSync(join(repo.dir, 'docs', 'guide'), { recursive: true });
+    writeFileSync(join(repo.dir, 'docs', 'guide', 'intro.md'), '# hi');
+    writeFileSync(join(repo.dir, 'notes.txt'), 'not a doc');
+    expect(await waitFor(() => existsSync(join(repo.dir, 'STAMP.txt'))), log).toBe(true);
+    watcher.kill();
+    expect(log).toContain('schedule:* * * * * → tick: ok');
+    expect(log).toContain('file:docs/**/*.md → stamp: ok');
+  });
+
+  it('runs claude:stop triggers from the Stop hook', async () => {
+    writeScript('stamp', stampScript('stamp', 'STOP.txt'));
+    rfx(['on', 'claude:stop', 'run', 'stamp']);
+    spawnSync(process.execPath, [HOOK, 'stop'], {
+      input: JSON.stringify({
+        session_id: 'stop-trigger',
+        cwd: repo.dir,
+        last_assistant_message: 'done',
+      }),
+      env: env({ REFLEX_NO_BACKGROUND: '' }),
+    });
+    expect(await waitFor(() => existsSync(join(repo.dir, 'STOP.txt')))).toBe(true);
+  });
+
+  it('holds an unattended external effect instead of running it, and says so once', async () => {
+    writeScript(
+      'push-it',
+      `${head}export default defineReflex({
+  name: 'push-it',
+  description: 'push',
+  effects: ['read', 'local-write', 'external'],
+  async run({ sh, step }) {
+    await step('push', () => sh\`git push -q origin HEAD\`);
+  },
+});
+`,
+    );
+    rfx(['on', 'git:post-commit', 'run', 'push-it']);
+    const before = git(repo.remote, 'rev-parse', 'main');
+    commit('do not push me');
+    const logFile = join(home.dir, 'triggers.log');
+    expect(
+      await waitFor(() => existsSync(logFile) && readFileSync(logFile, 'utf8').includes('"held"')),
+    ).toBe(true);
+    expect(git(repo.remote, 'rev-parse', 'main')).toBe(before);
+    expect(rfx(['triggers']).out).toMatch(
+      /waiting: push-it \(from git:post-commit\) wants to git push -q origin HEAD\. Finish it: rfx resume run_\S+ --yes/,
+    );
+    const notifyOnce = () =>
+      spawnSync(process.execPath, [HOOK, 'notify'], {
+        input: JSON.stringify({ session_id: 'n', cwd: repo.dir }),
+        env: env(),
+        encoding: 'utf8',
+      }).stdout;
+    expect(notifyOnce()).toContain(
+      'push-it (from git:post-commit) is waiting to git push -q origin HEAD',
+    );
+    expect(notifyOnce()).toBe('');
+  });
+
+  it('explains bad events', () => {
+    writeScript('stamp', stampScript('stamp', 'X.txt'));
+    expect(rfx(['on', 'schedule:61 * * * *', 'run', 'stamp']).err).toContain(
+      'schedule: bad minute "61"',
+    );
+    expect(rfx(['on', 'git:pre-rebase', 'run', 'stamp']).err).toContain(
+      'Git trigger must be one of',
+    );
+    expect(rfx(['on', 'claude:stop', 'run', 'missing']).err).toContain('No script named "missing"');
+  });
+});

@@ -26,6 +26,13 @@ import { tweakCommand } from './commands/tweak.ts';
 import { type Ctx, makeCtx, VERSION } from './env.ts';
 import { rollbackCommand } from './heal.ts';
 import { findScript } from './library.ts';
+import {
+  offCommand,
+  onCommand,
+  triggerCommand,
+  triggersCommand,
+  watchCommand,
+} from './triggers.ts';
 
 // Node still flags a few built-ins we rely on (SQLite, type stripping) as experimental on some
 // versions. Users should not see that noise on every command.
@@ -242,6 +249,29 @@ export function buildProgram(
         chainCommand(ctx, name, scripts, o),
       ),
     );
+  program
+    .command('on <event> <words...>')
+    .description('run a script on git:<hook>, file:<glob>, schedule:"<cron>" or claude:stop')
+    .allowUnknownOption()
+    .helpOption(false)
+    .action(wrap((ctx, event: string, words: string[]) => onCommand(ctx, event, words)));
+  program
+    .command('off <id>')
+    .description('remove a trigger')
+    .action(wrap((ctx, id: string) => offCommand(ctx, id)));
+  program
+    .command('triggers')
+    .description('list the triggers in this repo and any runs waiting for you')
+    .action(wrap((ctx) => triggersCommand(ctx)));
+  program
+    .command('trigger <event>', { hidden: true })
+    .option('--path <path>', 'the file that changed (file triggers)')
+    .action(wrap((ctx, event: string, o: { path?: string }) => triggerCommand(ctx, event, o)));
+  program
+    .command('watch')
+    .description('run file and schedule triggers for this repo until stopped')
+    .option('--for <seconds>', 'stop after this many seconds')
+    .action(wrap((ctx, o: { for?: string }) => watchCommand(ctx, o)));
   program
     .command('suggest')
     .alias('suggestions')

@@ -1,6 +1,6 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { INTERNAL_ENV } from '@reflex/core/home';
 
 /**
@@ -110,7 +110,16 @@ export function resolveClaude(
     return { command: env.REFLEX_CLAUDE_BIN, args: [] };
   }
   if (platform !== 'win32') return { command: 'claude', args: [] };
-  const dirs = (env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean);
+  // PATH first, then where the installers put claude when a shell's PATH does not have it:
+  // the native installer (~/.local/bin), its older location, and npm's global folder.
+  const home = env.USERPROFILE ?? env.HOME ?? '';
+  const known = [
+    home && join(home, '.local', 'bin'),
+    env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Programs', 'claude'),
+    env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'AnthropicClaude'),
+    env.APPDATA && join(env.APPDATA, 'npm'),
+  ].filter((d): d is string => typeof d === 'string' && d !== '');
+  const dirs = [...(env.PATH ?? env.Path ?? '').split(delimiter).filter(Boolean), ...known];
   for (const dir of dirs) {
     const exe = join(dir, 'claude.exe');
     if (existsSync(exe)) return { command: exe, args: [] };
@@ -125,6 +134,22 @@ export function resolveClaude(
       const script = candidates.find((c): c is string => typeof c === 'string' && existsSync(c));
       if (script) return { command: process.execPath, args: [script] };
     }
+  }
+  // Last resort: ask Windows where it is (covers installs in places not listed above).
+  if (process.platform === 'win32' && !env.REFLEX_NO_WHERE) {
+    const r = spawnSync('where.exe', ['claude'], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 5000,
+    });
+    const found = (r.stdout ?? '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const exe = found.find((f) => /\.exe$/i.test(f));
+    if (exe) return { command: exe, args: [] };
+    const shim = found.find((f) => /\.cmd$/i.test(f));
+    if (shim) return resolveClaude({ ...env, PATH: dirname(shim), REFLEX_NO_WHERE: '1' }, platform);
   }
   return { command: 'claude.exe', args: [] };
 }

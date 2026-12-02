@@ -304,6 +304,10 @@ export async function holeSmoke(ctx: Ctx): Promise<number> {
       ),
     );
   }
+  if (failed && rows.some((r) => /could not start claude/.test(r[1] ?? '')))
+    ctx.out(
+      `Reflex could not find Claude Code (tried ${resolveClaude().command}). Find it with \`Get-Command claude\` (PowerShell) or \`which claude\`, then set REFLEX_CLAUDE_BIN to that path.`,
+    );
   return failed ? 1 : 0;
 }
 

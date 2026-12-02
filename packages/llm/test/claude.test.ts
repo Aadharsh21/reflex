@@ -127,7 +127,17 @@ describe('resolveClaude', () => {
         command: join(dir, 'claude.exe'),
         args: [],
       });
-      expect(resolveClaude({ PATH: '' }, 'win32')).toEqual({ command: 'claude.exe', args: [] });
+      expect(resolveClaude({ PATH: '', REFLEX_NO_WHERE: '1' }, 'win32')).toEqual({
+        command: 'claude.exe',
+        args: [],
+      });
+      // Not on this shell's PATH, but where the native installer puts it.
+      const bin = join(dir, 'home', '.local', 'bin');
+      mkdirSync(bin, { recursive: true });
+      writeFileSync(join(bin, 'claude.exe'), '');
+      expect(
+        resolveClaude({ PATH: '', USERPROFILE: join(dir, 'home'), REFLEX_NO_WHERE: '1' }, 'win32'),
+      ).toEqual({ command: join(bin, 'claude.exe'), args: [] });
       expect(resolveClaude({ PATH: dir }, 'linux')).toEqual({ command: 'claude', args: [] });
       expect(resolveClaude({ REFLEX_CLAUDE_BIN: '/x/claude' }, 'win32')).toEqual({
         command: '/x/claude',

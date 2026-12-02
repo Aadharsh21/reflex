@@ -62,3 +62,15 @@ describe('git hooks', () => {
     }
   });
 });
+
+describe('paths', () => {
+  it('treats spellings of the same folder as the same', async () => {
+    const { samePath } = await import('../src/triggers.ts');
+    const { mkdtempSync, realpathSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'rfx-same-'));
+    expect(samePath(dir, `${realpathSync(dir)}/`)).toBe(true);
+    expect(samePath(dir, join(dir, '..'))).toBe(false);
+    if (process.platform === 'win32') expect(samePath(dir, dir.toUpperCase())).toBe(true);
+  });
+});

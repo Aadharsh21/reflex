@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   watch,
   writeFileSync,
 } from 'node:fs';
@@ -246,7 +247,7 @@ export function offCommand(ctx: Ctx, id: string): number {
 export function triggersCommand(ctx: Ctx): number {
   const root = findRepoRoot(ctx.cwd);
   const list = readTriggers(root);
-  const held = heldRuns(ctx).filter((h) => h.root === root);
+  const held = heldRuns(ctx).filter((h) => samePath(h.root, root));
   if (ctx.json) {
     ctx.out(JSON.stringify({ triggers: list, held }, null, 2));
     return 0;
@@ -273,6 +274,22 @@ export interface HeldRun {
   root: string;
   preview: string;
   at: number;
+}
+
+/**
+ * The same folder, however it was spelled: a git hook on Windows may report a short (8.3) or
+ * differently cased path for the repo the terminal knows by its long name.
+ */
+export function samePath(a: string, b: string): boolean {
+  const canon = (p: string) => {
+    let r = p;
+    try {
+      r = realpathSync.native(p);
+    } catch {}
+    r = r.replace(/\\/g, '/').replace(/\/+$/, '');
+    return process.platform === 'win32' ? r.toLowerCase() : r;
+  };
+  return canon(a) === canon(b);
 }
 
 const heldFile = (ctx: Ctx) => join(homePaths(ctx.env).root, 'held.jsonl');

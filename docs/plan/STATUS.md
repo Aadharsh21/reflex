@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6, except that M10 (eval harnes
 
 ## Current milestone
 
-M10 (eval harness). The harness is built and tested offline; the live run on Windows is next (Aadharsh runs `pnpm eval --yes`), then benchmarks.md from those numbers. After that: M9 (dashboard).
+M9 (dashboard) is built (ADR 0026); it waits for a look on Windows with real sessions. M10's live run still waits for Aadharsh (`pnpm eval --yes` on Windows; it cannot run from the cloud session). Next: M11 landing page, which needs the host and domain from Aadharsh before any deploy.
 
 ## Done
 
@@ -34,7 +34,7 @@ M10 (eval harness). The harness is built and tested offline; the live run on Win
 - [x] F1.3 Recursion guard: `REFLEX_INTERNAL=1` makes the hook exit before reading input (tested on the real bundle).
 - [x] F1.4 `rfx sessions`, `show`, `pause`, `resume`, `forget`, `.reflexignore` (paths and whole repo).
 - [x] F1.5 `rfx doctor` with pass/warn/fail and a fix for: Node, Claude Code, plugin enabled, hooks (fires a real test event), Git Bash or bash, REFLEX_HOME, daemon, `claude -p` (only with `--live`, since it costs a call).
-- [ ] F1.6 Token baseline adapter (P1): episodes carry an `estimated` baseline placeholder; transcript adapter moves to M10 where it is first needed.
+- [x] F1.6 Token baseline adapter: episode baselines are read from Claude Code's transcript at ingest (ADR 0026).
 
 ### M2 IR and episodes
 - [x] F2.1 Idempotent ingestion into `node:sqlite` (partial last lines left for later).
@@ -110,6 +110,13 @@ M10 (eval harness). The harness is built and tested offline; the live run on Win
 
 Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, core 91.6%, llm 91.7%, capture 76.7% (its entry file runs through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
 
+### M9 Dashboard (ADR 0026)
+- [x] Savings data: token baselines per task from Claude Code transcripts (subagents included, de-duplicated by message), priced from a pinned table (API prices as of 2026-12-03). Savings per run = median baseline of the script's source tasks minus what its AI holes spent; unmeasured scripts say so.
+- [x] F9.1 `rfx ui`: `node:http` on 127.0.0.1, random port, per-launch key traded for a port-named HttpOnly cookie, Host check, Origin plus header key for writes, strict CSP, no traversal. 8 security tests plus an end-to-end test through the bundle.
+- [x] F9.2 Pages: Overview, Library (sortable, filter, inline detail), Runs and Run detail (step waterfall, ops, holes, errors), AI steps, Suggestions (dismiss with optimistic update; accept as a copyable command), Settings (recording, built-ins, triggers, data size). Seeded-database tests for empty, normal and worst-case data (64-character names, 12.9B tokens, 1,250 runs, a script never run). axe: 0 violations on all views, light and dark. Checked at 1360 and 390 px.
+- [x] F9.3 Motion: one authored moment (the collapse bar), press feedback, 150 to 250 ms state transitions, reduced motion honored. Hallmark sloplint 0 FAIL.
+- [ ] Open it on Windows with real sessions and look at the numbers with Aadharsh.
+
 ### M10 Eval harness (in progress, ADR 0023)
 - [x] F10.1 12 tasks with fixture repos built in code, prompts, two recording variants, a held-out variant and automatic checks; a test proves every check fails before the work and passes after it. One judgment task on purpose.
 - [x] F10.2 harness: recordings through `claude -p --output-format json` with the plugin, compile with `rfx suggest`/`accept` (or `save`), held-out through `rfx <prompt>`, every Reflex model call metered, resumable at a usage limit, plan and estimate printed first; `pnpm eval`, `pnpm eval --yes`, `pnpm eval:report`. 20 tests, including an end-to-end run with a stand-in for claude that resumes after a simulated limit.
@@ -130,7 +137,6 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 
 ## Next
 
-- M9 dashboard: before any UI, install and use the design skills Aadharsh asked for (2026-12-03): Emil Kowalski's skills (`emilkowalski/skills`), Impeccable (`pbakaus/impeccable`), Hallmark (`nutlope/hallmark`), Anthropic's frontend-design, and a motion-focused skill; audit with `impeccable audit` and `hallmark audit` before calling a page done. Palette direction chosen: lagoon blue, cloud white, bubblegum pink accent (swatch to propose at M9 start).
 - M11 landing page: ask for the host (Netlify or Vercel) and domain before deploying.
 - M12: README, Windows marketplace install check, v1.0.0.
 

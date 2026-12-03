@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- `rfx ui`: a local dashboard of what Reflex saved you, measured from your own Claude Code sessions (what Claude spent on a task, from its transcript, against what the script spent), with your scripts, every run step by step, what AI steps cost, suggestions and settings. It opens only from the link it prints, and only on this machine.
 - Four more built-in scripts that answer the questions a new session spends tokens on: `rfx context` (tools, versions, exact test, lint and build commands, layout and languages), `rfx repo-map` (the files the rest of the code uses most, with their functions and types, in about 2,000 tokens), `rfx catch-up` (what landed on main since you last looked: pull requests, features, fixes, breaking changes, tags and dependency changes) and `rfx affected-tests` (runs only the tests your changes can reach).
 - After you run `rfx context` once in a repo, Claude gets a short project snapshot at the start of each session there, and it refreshes itself when the repo changes. `REFLEX_CONTEXT=off` turns it off.
 - `pnpm eval`: measures Claude Code doing 12 everyday chores from scratch against Reflex replaying them, and writes `docs/benchmarks.md` with the results, a chart, and where Reflex does not help. It prints how many Claude Code runs it will make before running, and stops and resumes cleanly at a usage limit.

@@ -1,0 +1,63 @@
+{
+  "v": 1,
+  "name": "catch-up",
+  "scope": "builtin",
+  "description": "Catch up on what changed in the repo since I last looked: new commits on the main branch by area and person, merged pull requests, features, fixes, breaking changes, new tags and dependency changes",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "since",
+      "type": "string",
+      "required": false,
+      "description": "A tag, commit, or time like \"3 days\" or 2026-11-20 (default: since the last catch-up, or 7 days)"
+    },
+    {
+      "name": "branch",
+      "type": "string",
+      "required": false,
+      "description": "Branch to read (default: the remote default branch)"
+    },
+    {
+      "name": "fetch",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "description": "Fetch from origin first"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "catch me up on this repo",
+      "params": {}
+    },
+    {
+      "prompt": "what changed since I was away",
+      "params": {}
+    },
+    {
+      "prompt": "what did the team merge this week",
+      "params": {}
+    },
+    {
+      "prompt": "what's new on main",
+      "params": {}
+    },
+    {
+      "prompt": "what changed since v1.2.0",
+      "params": {}
+    }
+  ],
+  "aliases": [
+    "whats-new",
+    "what-changed",
+    "recent-changes",
+    "repo-news"
+  ],
+  "sourceHash": "f4abb98f9d6bceff99be6f526d19943832f2a9e15ded8dc1d769cc2f7ac13025",
+  "requires": [
+    "git"
+  ]
+}

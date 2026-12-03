@@ -105,6 +105,22 @@ export const BUILTIN_QUERIES: Labeled[] = [
   { q: 'organize my downloads folder', script: 'organize' },
   { q: 'sort the files in this folder by type', script: 'organize', params: { by: 'type' } },
   { q: 'tidy up this folder', script: 'organize' },
+  // context
+  { q: 'snapshot this project for Claude', script: 'context' },
+  { q: 'give Claude the project context', script: 'context' },
+  { q: 'update the project context', script: 'context' },
+  // repo-map
+  { q: 'make a repo map', script: 'repo-map' },
+  { q: 'map this codebase', script: 'repo-map' },
+  { q: 'map the code under src/api', script: 'repo-map', params: { focus: 'src/api' } },
+  // catch-up
+  { q: 'catch me up on this repo', script: 'catch-up' },
+  { q: 'what changed since I was away', script: 'catch-up' },
+  { q: 'what changed since v1.2.0', script: 'catch-up' },
+  // affected-tests
+  { q: 'run the tests affected by my changes', script: 'affected-tests' },
+  { q: 'test only what I changed', script: 'affected-tests' },
+  { q: 'list the tests my changes affect', script: 'affected-tests', params: { mode: 'list' } },
   // Everyday requests: none of these may run a built-in.
   { q: 'how do I undo my last commit', script: null },
   { q: 'explain what git rebase does', script: null },
@@ -131,6 +147,11 @@ export const BUILTIN_QUERIES: Labeled[] = [
   { q: 'release the database lock when the job ends', script: null },
   { q: 'commit to a design for the cache', script: null },
   { q: 'check whether the user is an admin before saving', script: null },
+  { q: 'add more context to this error message', script: null },
+  { q: 'map the users to their roles', script: null },
+  { q: 'what changed in this function', script: null },
+  { q: 'write tests for the changes in the parser', script: null },
+  { q: 'catch the exception in the upload handler', script: null },
 ];
 
 /**
@@ -175,6 +196,12 @@ export const BUILTIN_HELD_OUT: Labeled[] = [
   },
   { q: 'are there any duplicate files here', script: 'dedupe-files' },
   { q: 'clean up my downloads folder', script: 'organize' },
+  { q: 'what is this project and how do I run it', script: 'context' },
+  { q: 'which files matter most in this repo', script: 'repo-map' },
+  { q: 'what did the team merge this week', script: 'catch-up' },
+  { q: 'which tests cover what I changed', script: 'affected-tests' },
+  { q: 'give me an overview of the codebase structure', script: 'repo-map' },
+  { q: "what's new on main since friday", script: 'catch-up' },
   // must not run anything
   { q: 'what is semantic versioning', script: null },
   { q: 'how do I write a good commit message', script: null },
@@ -186,6 +213,9 @@ export const BUILTIN_HELD_OUT: Labeled[] = [
   { q: 'rename this file', script: null },
   { q: 'commit to the repo pattern for data access', script: null },
   { q: 'profile the slow endpoint', script: null },
+  { q: 'what context does this hook run in', script: null },
+  { q: 'map over the list and double each number', script: null },
+  { q: 'which tests are flaky', script: null },
 ];
 
 function score(router: Router, set: Labeled[]) {
@@ -235,7 +265,7 @@ function score(router: Router, set: Labeled[]) {
 
 describe('built-in scripts in the router', () => {
   it('ships one card per built-in, each with examples', () => {
-    expect(BUILTINS).toHaveLength(16);
+    expect(BUILTINS).toHaveLength(20);
     for (const c of BUILTINS) {
       expect(c.scope).toBe('builtin');
       expect(c.examples.length, c.name).toBeGreaterThanOrEqual(3);

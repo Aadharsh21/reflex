@@ -1,0 +1,63 @@
+{
+  "v": 1,
+  "name": "affected-tests",
+  "scope": "builtin",
+  "description": "Run only the tests my changes can affect: follow imports from the changed files to the tests that reach them, then run those tests with the project runner",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "base",
+      "type": "string",
+      "required": false,
+      "description": "Compare against this branch or commit instead of the uncommitted changes"
+    },
+    {
+      "name": "mode",
+      "type": "enum",
+      "required": false,
+      "default": "run",
+      "description": "Run the affected tests, or only list them",
+      "values": [
+        "run",
+        "list"
+      ]
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "run the tests affected by my changes",
+      "params": {}
+    },
+    {
+      "prompt": "which tests cover what I changed",
+      "params": {}
+    },
+    {
+      "prompt": "test only what I changed",
+      "params": {}
+    },
+    {
+      "prompt": "list the tests my changes affect",
+      "params": {
+        "mode": "list"
+      }
+    },
+    {
+      "prompt": "run the related tests for this branch",
+      "params": {}
+    }
+  ],
+  "aliases": [
+    "related-tests",
+    "impacted-tests",
+    "test-changes",
+    "smart-test"
+  ],
+  "sourceHash": "cbb44234e449212cb5a7b54d38253432120589f20d5525d6e20575d945796f6b",
+  "requires": [
+    "git"
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "v": 1,
+  "name": "context",
+  "scope": "builtin",
+  "description": "Snapshot this project and machine for Claude: tools and versions, git state, layout, languages, entry points, and the exact test, lint and build commands",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [],
+  "examples": [
+    {
+      "prompt": "give Claude the project context",
+      "params": {}
+    },
+    {
+      "prompt": "snapshot this project",
+      "params": {}
+    },
+    {
+      "prompt": "summarize this repo for Claude",
+      "params": {}
+    },
+    {
+      "prompt": "what is this project and how do I run it",
+      "params": {}
+    },
+    {
+      "prompt": "which tools and commands does this project use",
+      "params": {}
+    }
+  ],
+  "aliases": [
+    "project-context",
+    "snapshot",
+    "project-info",
+    "repo-info"
+  ],
+  "sourceHash": "a3b93cc0e1988dcac3f63d94cb61211263ce9e59277b4265b80773bdee362bf5"
+}

@@ -1367,7 +1367,9 @@ describe('built-in scripts', () => {
     for (const name of ['check', 'commit', 'release', 'log-summary', 'organize'])
       expect(r.out).toContain(name);
     expect(r.out).toMatch(/ci-failure\s+(?:ready|needs the gh command)/);
-    expect(rfx(['list'], on).out).toMatch(/Built in \(16\): changelog, check, ci-failure/);
+    expect(rfx(['list'], on).out).toMatch(
+      /Built in \(20\): affected-tests, catch-up, changelog, check/,
+    );
   });
 
   it('runs one from a Claude Code prompt with no model call, and holds before a push', () => {

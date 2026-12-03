@@ -1,0 +1,66 @@
+{
+  "v": 1,
+  "name": "repo-map",
+  "scope": "builtin",
+  "description": "Map the codebase for Claude: the most important files ranked by how much other code uses them, with their main functions, classes and types",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "focus",
+      "type": "string",
+      "required": false,
+      "description": "A folder or file to favor, such as src/api"
+    },
+    {
+      "name": "budget",
+      "type": "number",
+      "required": false,
+      "default": 8000,
+      "description": "Size of the map in characters (about 4 per token)"
+    },
+    {
+      "name": "tests",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Also list test files"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "map this codebase",
+      "params": {}
+    },
+    {
+      "prompt": "make a repo map",
+      "params": {}
+    },
+    {
+      "prompt": "which files matter most in this repo",
+      "params": {}
+    },
+    {
+      "prompt": "show the main functions and classes",
+      "params": {}
+    },
+    {
+      "prompt": "map the code under src/api",
+      "params": {
+        "focus": "src/api"
+      }
+    }
+  ],
+  "aliases": [
+    "codebase-map",
+    "code-map",
+    "map-repo",
+    "architecture-map"
+  ],
+  "sourceHash": "4145cc39022887abac57373dc11bb011b003150c1985abd4e34d2508dfdbc03a",
+  "requires": [
+    "git"
+  ]
+}

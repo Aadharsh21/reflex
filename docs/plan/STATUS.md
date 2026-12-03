@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6, except that M10 (eval harnes
 
 ## Current milestone
 
-M0 to M8 are built and tested, plus a built-in library of 16 scripts (ADR 0022). Next: M10 (eval harness), then M9 (dashboard).
+M10 (eval harness). The harness is built and tested offline; the live run on Windows is next (Aadharsh runs `pnpm eval --yes`), then benchmarks.md from those numbers. After that: M9 (dashboard).
 
 ## Done
 
@@ -103,17 +103,36 @@ M0 to M8 are built and tested, plus a built-in library of 16 scripts (ADR 0022).
 
 Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, core 91.6%, llm 91.7%, capture 76.7% (its entry file runs through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
 
-## Next (M10 plan, before M9)
+### M10 Eval harness (in progress, ADR 0023)
+- [x] F10.1 12 tasks with fixture repos built in code, prompts, two recording variants, a held-out variant and automatic checks; a test proves every check fails before the work and passes after it. One judgment task on purpose.
+- [x] F10.2 harness: recordings through `claude -p --output-format json` with the plugin, compile with `rfx suggest`/`accept` (or `save`), held-out through `rfx <prompt>`, every Reflex model call metered, resumable at a usage limit, plan and estimate printed first; `pnpm eval`, `pnpm eval --yes`, `pnpm eval:report`. 20 tests, including an end-to-end run with a stand-in for claude that resumes after a simulated limit.
+- [x] F10.3 report: two medians (tasks Reflex did; all tasks with misses as 0%), totals, pay-back runs, "where Reflex does not help"; chart as SVG.
+- [x] Four compiler gaps found by the harness, fixed with tests (ADR 0024). Offline: 8 of 11 everyday tasks compile, and all 8 replay right; the judgment task is refused.
+- [ ] Live run on Windows and benchmarks.md from it.
 
-1. Re-read the M10 sections of PLAN.md, ARCHITECTURE.md and FEATURES.md and write the plan here.
-2. Measure token use of a fresh Claude Code run against the script run for the same task (transcript usage and OTel), starting with the built-ins (commit, check, ci-failure, log-summary, csv-profile), and write `docs/benchmarks.md` from the harness only.
-3. Then M9: install and use Emil Kowalski's design skills before building UI (AGENT.md section 6), and propose the palette with a swatch.
+## M10 plan (as written before building)
+
+Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2 recorded Claude Code runs each (24 `claude -p` sessions), plus small naming calls and any holes. He runs it on Windows; it stops cleanly at a usage limit and resumes.
+
+1. `eval/tasks`: 12 recurring tasks, each with a fixture repo built in code (local bare remote, no network), a prompt template, two recording variants, one held-out variant, and an automatic success check. One task (fixing a failing test) is judgment work on purpose, for the "where Reflex does not help" section.
+2. `eval/harness` (TypeScript, run directly with Node 24): per task, two `claude -p --output-format json --plugin-dir packages/plugin` runs in the task's repo (usage and `total_cost_usd` from the JSON), then `rfx suggest` + `rfx accept` (or `rfx save` when the two runs differ), then the held-out prompt through `rfx <task>`, then the check. Every model call Reflex makes goes through a metering wrapper (`REFLEX_CLAUDE_BIN`), so compile, parameter fills and holes are all counted.
+3. Baseline for the held-out variant: the median of the task's two recorded runs (same task, other parameters). `--fresh-baseline` adds a third live run on the held-out prompt; it is off by default to save his Pro usage. benchmarks.md says which one was used.
+4. Isolation: separate `REFLEX_HOME`, `--setting-sources project,local`, `--strict-mcp-config`, `--no-session-persistence` (eval runs stay out of his history and `rfx import`), built-ins off during recording, `--max-budget-usd` per run.
+5. `pnpm eval` prints the plan and estimate; `pnpm eval --yes` runs; `pnpm eval:report` rewrites `docs/benchmarks.md` and its SVG charts from `eval/results/latest.json`. Hook latency comes from `bench:hooks`, healing from `eval:heal` results.
+6. Tested offline end to end with a stand-in `claude` that does each task's scripted steps and sends the real plugin hooks.
+
+## Next
+
+- M9 dashboard: before any UI, install and use the design skills Aadharsh asked for (2026-12-03): Emil Kowalski's skills (`emilkowalski/skills`), Impeccable (`pbakaus/impeccable`), Hallmark (`nutlope/hallmark`), Anthropic's frontend-design, and a motion-focused skill; audit with `impeccable audit` and `hallmark audit` before calling a page done. Palette direction chosen: lagoon blue, cloud white, bubblegum pink accent (swatch to propose at M9 start).
+- M11 landing page: ask for the host (Netlify or Vercel) and domain before deploying.
+- M12: README, Windows marketplace install check, v1.0.0.
 
 ## Assumptions made
 
 - `rfx resume` with no argument resumes capture; with a run id it resumes that run (FEATURES.md uses the name for both).
 - Commits use `Aadharsh21@users.noreply.github.com` (decided 2026-12-03). GitHub links it to the Aadharsh21 account (the commits API shows him as the author), so no history rewrite is needed.
-- The token baseline adapter (F1.6, P1) is deferred to M10, where savings are first measured.
+- The token baseline adapter (F1.6, P1) is deferred to M10, where savings are first measured. The eval uses `claude -p` JSON usage instead (ARCHITECTURE.md 5.3 option 1), so the transcript adapter is only needed for the dashboard's real-usage savings (M9).
+- Eval baseline: the median of each task's two recorded runs, not a third fresh run, to fit the Pro plan (ADR 0023). `--fresh-baseline` measures the other way.
 
 ## Risks
 
@@ -123,6 +142,8 @@ Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtim
 - Built-in routing prefers asking to guessing on phrasing it has not seen (20% run on the held-out set, 68% with the one-word offer); more examples from real use will raise it.
 - Scripts in a user's repo do not type-check in their editor yet: the runtime ships no `.d.ts`. They run fine; editor types are planned with M7's runtime hardening.
 - A task that started from uncommitted changes verifies as "inconclusive" (ADR 0009); the draft is kept for review.
+
+- Offline, three task shapes are still refused: sed patterns with an escaped old value, next-number sequences (migrations), bulleted command output. Fixing them waits for the live run, so the compiler is not tuned to guesses about how Claude works.
 
 ## Open questions for Aadharsh
 

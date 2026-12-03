@@ -121,3 +121,20 @@ export function seededRandom(seed = 0x9e3779b9): () => number {
     return x / 0x1_0000_0000;
   };
 }
+
+/** Folder (inside the repository) where scripts leave reports for you or Claude to read. */
+export const OUT_DIR = '.reflex/out';
+
+/**
+ * The files a script writes to leave a report: the report itself and a `.gitignore` that keeps
+ * the folder out of commits. Write them with the script's `fs` so the writes are tracked.
+ */
+export function reportFiles(name: string, markdown: string): { path: string; content: string }[] {
+  return [
+    { path: `${OUT_DIR}/.gitignore`, content: '*\n' },
+    {
+      path: `${OUT_DIR}/${name}.md`,
+      content: markdown.endsWith('\n') ? markdown : `${markdown}\n`,
+    },
+  ];
+}

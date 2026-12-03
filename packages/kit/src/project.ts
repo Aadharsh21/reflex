@@ -524,7 +524,9 @@ export function commandsFor(info: ProjectInfo, task: Task): ProjectCommand[] {
 /** Output that means the tool is not installed (as opposed to finding problems). */
 export function looksMissing(output: string, exitCode: number): boolean {
   if (exitCode === 0) return false;
-  return /command not found|is not recognized as an internal or external command|no such (?:command|subcommand)|not found in PATH|ENOENT|could not determine executable to run|Cannot find module ['"][^'"]*(?:biome|eslint|prettier|typescript|vitest|jest)|No module named (?:pytest|ruff|mypy|black|flake8)|error: no such command: `\w+`|executable file not found/i.test(
+  // 127 is the shell's own "command not found" exit code.
+  if (exitCode === 127) return true;
+  return /: not found\s*$|command not found|is not recognized as an internal or external command|no such (?:command|subcommand)|not found in PATH|ENOENT|could not determine executable to run|Cannot find module ['"][^'"]*(?:biome|eslint|prettier|typescript|vitest|jest)|No module named (?:pytest|ruff|mypy|black|flake8)|error: no such command: `\w+`|executable file not found/i.test(
     output,
   );
 }

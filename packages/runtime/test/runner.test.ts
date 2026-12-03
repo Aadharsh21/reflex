@@ -420,6 +420,37 @@ describe('runtime: sh, fs, git, env, params', () => {
     expect(outside.errorName).toBe('UndeclaredEffectError');
   });
 
+  it('asks once per step for a run of unknown effects', async () => {
+    const previews: string[] = [];
+    const s = defineReflex({
+      name: 'outside-moves',
+      description: 'x',
+      effects: ['read', 'local-write', 'unknown'],
+      run: async ({ fs, step }) => {
+        await fs.write('one.txt', '1');
+        await fs.write('two.txt', '2');
+        await step('move both out', async () => {
+          await fs.move('one.txt', '../reflex-out-one.txt');
+          await fs.move('two.txt', '../reflex-out-two.txt');
+        });
+        await step('move one back', () => fs.move('../reflex-out-one.txt', 'one.txt'));
+      },
+    });
+    const r = await runScript(s, {
+      cwd: repo.dir,
+      confirm: async (preview) => {
+        previews.push(preview);
+        return true;
+      },
+    });
+    expect(r.status).toBe('ok');
+    expect(previews).toHaveLength(2);
+    expect(previews[0]).toMatch(
+      /move one\.txt -> \.\.\/reflex-out-one\.txt \(and the rest of "move both out"\)/,
+    );
+    expect(existsSync(join(repo.dir, '..', 'reflex-out-two.txt'))).toBe(true);
+  });
+
   it('treats writes outside the workspace as unknown effects', async () => {
     const s = defineReflex({
       name: 'escape',

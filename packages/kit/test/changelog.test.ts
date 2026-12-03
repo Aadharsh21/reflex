@@ -58,7 +58,7 @@ describe('changelog', () => {
       entry('Fixed', 'Old fix'),
       entry('Fixed', 'New fix'),
     ]);
-    expect(added).toBe(2);
+    expect(added.map((e) => e.text)).toEqual(['New thing', 'New fix']);
     const out = renderChangelog(doc);
     expect(out).toContain(
       '### Added\n\n- New thing\n- Hand-written entry\n  with a second line\n\n### Fixed\n\n- New fix\n\n## [1.1.0]',

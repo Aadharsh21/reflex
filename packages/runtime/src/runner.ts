@@ -263,7 +263,7 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
   const recorded: Cassette | undefined = mode === 'record' ? emptyCassette() : undefined;
   const cassette = opts.cassette;
   const used = { sh: new Set<number>(), http: new Set<number>(), holes: new Set<number>() };
-  const stepScope = new AsyncLocalStorage<{ index: number; approved: boolean }>();
+  const stepScope = new AsyncLocalStorage<{ index: number; name: string; approved: boolean }>();
   const fixedNow = mode === 'verify' && cassette?.now !== undefined ? cassette.now : undefined;
   if (recorded) recorded.now = Date.now();
 
@@ -294,10 +294,11 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
     return false;
   };
 
-  const confirmExternal = async (preview: string, effect: EffectClass) => {
+  const confirmExternal = async (preview: string, effect: EffectClass, rest?: string) => {
     if (opts.allowExternal) return;
     if (!opts.confirm) throw new ConfirmationRequiredError(preview, false);
-    if (!(await opts.confirm(preview, effect))) throw new ConfirmationRequiredError(preview, true);
+    const asked = rest ? `${preview} (and the rest of "${rest}")` : preview;
+    if (!(await opts.confirm(asked, effect))) throw new ConfirmationRequiredError(preview, true);
   };
 
   /** Decide what to do with an effect: run it, stub it, or replay a recording. */
@@ -319,8 +320,12 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
         return 'replayed';
       return 'ran';
     }
-    if (needsConfirmation(effect) && !stepScope.getStore()?.approved)
-      await confirmExternal(detail, effect);
+    const scope = stepScope.getStore();
+    if (needsConfirmation(effect) && !scope?.approved) {
+      // One answer covers the rest of the step (a step that moves 100 files asks once).
+      await confirmExternal(detail, effect, scope?.name);
+      if (scope) scope.approved = true;
+    }
     return 'ran';
   };
 
@@ -753,7 +758,7 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
     emit({ t: 'step-start', index, name, external });
     const t0 = performance.now();
     try {
-      const out = await stepScope.run({ index, approved }, async () => fn());
+      const out = await stepScope.run({ index, name, approved }, async () => fn());
       emit({
         t: 'step',
         index,

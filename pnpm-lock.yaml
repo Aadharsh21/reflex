@@ -103,13 +103,25 @@ importers:
         specifier: workspace:*
         version: link:../llm
 
+  packages/kit: {}
+
   packages/llm:
     dependencies:
       '@reflex/core':
         specifier: workspace:*
         version: link:../core
 
-  packages/plugin: {}
+  packages/plugin:
+    devDependencies:
+      '@reflex/core':
+        specifier: workspace:*
+        version: link:../core
+      '@reflex/kit':
+        specifier: workspace:*
+        version: link:../kit
+      '@reflex/runtime':
+        specifier: workspace:*
+        version: link:../runtime
 
   packages/router:
     dependencies:

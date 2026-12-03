@@ -188,11 +188,11 @@ function writtenEntries(doc: ChangelogDoc): Set<string> {
   return s;
 }
 
-/** Add entries to the unreleased section. Returns how many were new. */
-export function addEntries(doc: ChangelogDoc, entries: Entry[]): number {
+/** Add entries to the unreleased section. Returns the ones that were new. */
+export function addEntries(doc: ChangelogDoc, entries: Entry[]): Entry[] {
   const r = unreleased(doc);
   const written = writtenEntries(doc);
-  let added = 0;
+  const added: Entry[] = [];
   // Entries arrive newest first; changelogs list newest first too, above older unreleased ones.
   const fresh = entries.filter((e) => !written.has(normalizeEntry(e.text)));
   const bySection = new Map<string, string[]>();
@@ -201,7 +201,7 @@ export function addEntries(doc: ChangelogDoc, entries: Entry[]): number {
     if (!bySection.has(section)) bySection.set(section, []);
     bySection.get(section)!.push(`- ${e.text}`);
     written.add(normalizeEntry(e.text));
-    added++;
+    added.push(e);
   }
   for (const [section, items] of bySection) {
     const existing = r.groups.get(section) ?? [];

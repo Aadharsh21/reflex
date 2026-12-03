@@ -54,6 +54,9 @@ function valueStrings(params: Record<string, unknown>): string[] {
 
 const VALUE_TOKEN =
   /^(v?\d+(\.\d+)+([-+][\w.]+)?|-?\d+(\.\d+)?(px|ms|s|kb|mb)?|https?:\/\/\S+|(\.{0,2}\/|~\/)?[\w.-]+([/\\][\w.@-]+)+\/?)$/i;
+/** File names (`sales.csv`) and code identifiers (`getUser`, `UserCard`, `user_id`) are values too. */
+const NAME_TOKEN =
+  /^(?:[\w-]+\.(?:[a-z]{1,4}\d?|gz|json|yaml|toml|lock)|[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*|[a-z][a-z0-9]*_[a-z0-9_]+)$/;
 
 /**
  * Words a prompt uses to say what to do, without the values it passes: quoted text, versions,
@@ -63,7 +66,7 @@ export function intentOf(text: string): string[] {
   const unquoted = text.replace(/"[^"]*"|'[^']{2,}'|`[^`]*`/g, ' ');
   return contentWords(
     rawTokens(unquoted)
-      .filter((t) => !VALUE_TOKEN.test(t) && !t.startsWith('-'))
+      .filter((t) => !VALUE_TOKEN.test(t) && !NAME_TOKEN.test(t) && !t.startsWith('-'))
       .join(' '),
   );
 }
@@ -81,6 +84,8 @@ interface Doc {
   words: Map<string, number>;
   length: number;
   phrases: Set<string>[];
+  /** Names, aliases and example prompts only (no description): what built-ins match against. */
+  named: Set<string>[];
   /** Words that stand for parameter values (enum options), explained but not required. */
   values: Set<string>;
 }
@@ -93,11 +98,20 @@ function nameWords(name: string): string[] {
 }
 
 function buildDoc(card: ScriptCard): Doc {
+  const enums = new Set(card.params.filter((p) => p.type === 'enum').map((p) => p.name));
+  // For the strict (built-in) match, option words stay in the phrase: "run the tests" is
+  // evidence for the check script's tests option, not a value to ignore.
+  const freeValues = (params: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(params).filter(([k]) => !enums.has(k)));
+  const named: string[][] = [
+    nameWords(card.name),
+    ...card.aliases.map((a) => [...nameWords(a), ...contentWords(a)]),
+    ...card.examples.map((e) => intentOf(withoutValues(e.prompt, freeValues(e.params)))),
+  ].filter((p) => p.length > 0);
   const phrases: string[][] = [
     nameWords(card.name),
     contentWords(card.description),
-    ...card.aliases.map((a) => [...nameWords(a), ...contentWords(a)]),
-    ...card.examples.map((e) => intentOf(withoutValues(e.prompt, e.params))),
+    ...named.slice(1),
   ].filter((p) => p.length > 0);
   const words = new Map<string, number>();
   for (const p of phrases) for (const w of p) words.set(w, (words.get(w) ?? 0) + 1);
@@ -111,11 +125,13 @@ function buildDoc(card: ScriptCard): Doc {
     words,
     length: [...words.values()].reduce((a, b) => a + b, 0),
     phrases: phrases.map((p) => new Set(p)),
+    named: named.map((p) => new Set(p)),
     values,
   };
 }
 
-export class Router {
+/** One collection of scripts with its own word statistics. */
+class Index {
   readonly docs: Doc[];
   private readonly df = new Map<string, number>();
   private readonly avgLength: number;
@@ -146,27 +162,97 @@ export class Router {
     return s;
   }
 
+  private weight(ws: Iterable<string>): number {
+    let s = 0;
+    for (const w of ws) s += this.idf(w);
+    return s;
+  }
+
   /** Best weighted F1 between the prompt's words and one of the script's phrases. */
   fit(query: string[], d: Doc): number {
     const q = new Set(query.filter((w) => !d.values.has(w)));
     if (q.size === 0) return 0;
-    const weight = (ws: Iterable<string>) => {
-      let s = 0;
-      for (const w of ws) s += this.idf(w);
-      return s;
-    };
-    const qWeight = weight(q);
+    const qWeight = this.weight(q);
     // Precision: how much of the prompt the script explains anywhere in its words.
-    const explained = weight([...q].filter((w) => d.words.has(w)));
+    const explained = this.weight([...q].filter((w) => d.words.has(w)));
     const precision = explained / qWeight;
     let best = 0;
     for (const p of d.phrases) {
-      const shared = weight([...p].filter((w) => q.has(w)));
-      const recall = shared / weight(p);
+      const shared = this.weight([...p].filter((w) => q.has(w)));
+      const recall = shared / this.weight(p);
       if (recall + precision === 0) continue;
       best = Math.max(best, (2 * precision * recall) / (precision + recall));
     }
     return best;
+  }
+
+  /**
+   * Phrase-only fit for built-in scripts: the prompt must match one of the script's own names,
+   * aliases or example prompts closely (precision against that phrase, not the whole card).
+   * Built-in cards describe broad chores in prose, so their whole vocabulary explains too much.
+   */
+  strictFit(query: string[], d: Doc): number {
+    const q = new Set(query);
+    if (q.size === 0) return 0;
+    const qWeight = this.weight(q);
+    let best = 0;
+    for (const p of d.named) {
+      const shared = this.weight([...p].filter((w) => q.has(w)));
+      if (shared === 0) continue;
+      const precision = shared / qWeight;
+      const recall = shared / this.weight(p);
+      best = Math.max(best, (2 * precision * recall) / (precision + recall));
+    }
+    return best;
+  }
+
+  rank(query: string[], strict: boolean): Candidate[] {
+    const scored = this.docs.map((d) => ({
+      card: d.card,
+      fit: strict ? this.strictFit(query, d) : this.fit(query, d),
+      bm25: this.bm25(query, d),
+    }));
+    const byFit = [...scored].sort((a, b) => b.fit - a.fit);
+    const byBm25 = [...scored].sort((a, b) => b.bm25 - a.bm25);
+    const rrf = new Map<Candidate, number>();
+    for (const list of [byFit, byBm25])
+      list.forEach((c, i) => {
+        rrf.set(c, (rrf.get(c) ?? 0) + 1 / (60 + i));
+      });
+    return scored
+      .filter((c) => c.fit > 0 || c.bm25 > 0)
+      .sort((a, b) => rrf.get(b)! - rrf.get(a)! || b.fit - a.fit);
+  }
+}
+
+/** A user script fitting this well makes a built-in ask instead of run. */
+const OWN_CLOSE = 0.55;
+
+/** Built-in scripts run only on a close match to one of their own phrases. */
+export const BUILTIN_MATCH: MatchThresholds = { run: 0.8, margin: 0.15, candidate: 0.4 };
+
+/** Questions about something ("what is a pull request", "explain rebase") never run a built-in. */
+const QUESTION =
+  /^\s*(?:(?:what|who|which)\s+(?:is|are|was|were)\b|(?:explain|describe|teach me|tell me about)\b|how\s+(?:do|does|can|could|should|would)\s+(?:i|you|we|one|it)\b)/i;
+
+/** A question about something rather than a request to do it. */
+export function isQuestion(text: string): boolean {
+  return QUESTION.test(text);
+}
+
+export class Router {
+  /** The user's own scripts (project and global): routed exactly as they always were. */
+  private readonly own: Index;
+  /** Scripts that ship with Reflex: a separate index and a stricter match. */
+  private readonly builtin: Index;
+
+  constructor(cards: ScriptCard[]) {
+    this.own = new Index(cards.filter((c) => c.scope !== 'builtin'));
+    this.builtin = new Index(cards.filter((c) => c.scope === 'builtin'));
+  }
+
+  get docs(): Doc[] {
+    return [...this.own.docs, ...this.builtin.docs];
   }
 
   /** Exact script name (or alias) at the start of the prompt: `tag-push v2.4.0`. */
@@ -178,54 +264,63 @@ export class Router {
     for (const d of this.docs) {
       const names = [d.card.name, ...d.card.aliases.map((a) => a.toLowerCase())];
       if (!names.includes(first)) continue;
-      // Built-in names are ordinary words ("check", "format"): they count as the script's name
-      // only when the rest is parameters ("release minor"), not a sentence about something else.
-      if (
-        d.card.scope === 'builtin' &&
-        !intentOf(rest).every((w) => d.words.has(w) || d.values.has(w))
-      )
-        continue;
+      // Built-in names are ordinary words ("check", "format", "release"): they count as the
+      // name only when the rest is parameter values ("release minor"), not more words.
+      if (d.card.scope === 'builtin') {
+        const params = new Set(d.card.params.flatMap((p) => nameWords(p.name)));
+        if (!intentOf(rest).every((w) => d.values.has(w) || params.has(w))) continue;
+      }
       return { card: d.card, rest };
     }
     return null;
   }
 
+  /** Candidates from both collections, best fit first; the user's own first on a tie. */
   rank(text: string): Candidate[] {
     const query = intentOf(text);
-    const scored = this.docs.map((d) => ({
-      card: d.card,
-      fit: this.fit(query, d),
-      bm25: this.bm25(query, d),
-    }));
-    // On equal fit, the user's own scripts come first.
-    const own = (c: Candidate) => (c.card.scope === 'builtin' ? 1 : 0);
-    const byFit = [...scored].sort((a, b) => b.fit - a.fit);
-    const byBm25 = [...scored].sort((a, b) => b.bm25 - a.bm25);
-    const rrf = new Map<Candidate, number>();
-    for (const list of [byFit, byBm25])
-      list.forEach((c, i) => {
-        rrf.set(c, (rrf.get(c) ?? 0) + 1 / (60 + i));
-      });
-    return scored
-      .filter((c) => c.fit > 0 || c.bm25 > 0)
-      .sort((a, b) => rrf.get(b)! - rrf.get(a)! || b.fit - a.fit || own(a) - own(b));
+    const own = this.own.rank(query, false);
+    const builtin = this.builtin.rank(query, true);
+    return [...own, ...builtin].sort(
+      (a, b) =>
+        b.fit - a.fit ||
+        (a.card.scope === 'builtin' ? 1 : 0) - (b.card.scope === 'builtin' ? 1 : 0),
+    );
   }
 
   route(text: string, t: MatchThresholds = DEFAULT_MATCH): RouteDecision {
+    const query = intentOf(text);
+    const own = this.own.rank(query, false);
+    const top = own[0];
     const exact = this.exact(text);
-    if (exact) return { kind: 'run', card: exact.card, fit: 1, exact: true, rest: exact.rest };
-    const ranked = this.rank(text);
-    const [top] = ranked;
-    if (!top) return { kind: 'none' };
-    // The user's own script beats a built-in one that fits about as well: it encodes how they
-    // work. (A built-in still has to beat every user script by the margin to run.)
-    const rivals = ranked
-      .slice(1)
-      .filter((c) => !(top.card.scope !== 'builtin' && c.card.scope === 'builtin'));
-    const bestOther = Math.max(0, ...rivals.map((c) => c.fit));
-    if (top.fit >= t.run && top.fit - bestOther >= t.margin && top.fit >= bestOther)
-      return { kind: 'run', card: top.card, fit: top.fit, exact: false, rest: text };
-    const candidates = ranked.filter((c) => c.fit >= t.candidate).slice(0, 3);
+    // A user script named exactly, or a built-in named exactly unless a user script fits the
+    // whole prompt well ("format and lint" when you have a format-and-lint script of your own).
+    if (exact && (exact.card.scope !== 'builtin' || (top?.fit ?? 0) < t.run))
+      return { kind: 'run', card: exact.card, fit: 1, exact: true, rest: exact.rest };
+    if (top) {
+      const bestOther = Math.max(0, ...own.slice(1).map((c) => c.fit));
+      if (top.fit >= t.run && top.fit - bestOther >= t.margin)
+        return { kind: 'run', card: top.card, fit: top.fit, exact: false, rest: text };
+    }
+    const builtin = this.builtin.rank(query, true);
+    const b = builtin[0];
+    if (b && !QUESTION.test(text)) {
+      const bt = BUILTIN_MATCH;
+      const bOther = Math.max(0, ...builtin.slice(1).map((c) => c.fit));
+      // A user script that fits at all well is a better guess than a built-in.
+      const ownClose = (top?.fit ?? 0) >= OWN_CLOSE;
+      if (b.fit >= bt.run && b.fit - bOther >= bt.margin && !ownClose)
+        return { kind: 'run', card: b.card, fit: b.fit, exact: false, rest: text };
+    }
+    const candidates = [
+      ...own.filter((c) => c.fit >= t.candidate),
+      ...builtin.filter((c) => c.fit >= BUILTIN_MATCH.candidate),
+    ]
+      .sort(
+        (x, y) =>
+          y.fit - x.fit ||
+          (x.card.scope === 'builtin' ? 1 : 0) - (y.card.scope === 'builtin' ? 1 : 0),
+      )
+      .slice(0, 3);
     return candidates.length ? { kind: 'ask', candidates } : { kind: 'none' };
   }
 }
@@ -242,7 +337,7 @@ export function decide(
   t: MatchThresholds = DEFAULT_MATCH,
 ): RouteDecision {
   const d = router.route(text, t);
-  if (d.kind !== 'run' || d.exact || d.fit >= SURE) return d;
+  if (d.kind !== 'run' || d.exact || (d.fit >= SURE && d.card.scope !== 'builtin')) return d;
   if (extract(d.rest, d.card).missing.length === 0) return d;
   return {
     kind: 'ask',

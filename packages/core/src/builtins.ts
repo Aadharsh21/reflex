@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { reflexHome } from './home.ts';
@@ -102,7 +102,19 @@ export function unmetRequirements(
     const [kind, ...rest] = r.split(':');
     const arg = rest.join(':');
     if (kind === 'git') return existsSync(join(root, '.git'));
-    if (kind === 'file') return existsSync(join(root, arg)) || existsSync(join(cwd, arg));
+    if (kind === 'file') {
+      if (!arg.includes('*')) return existsSync(join(root, arg)) || existsSync(join(cwd, arg));
+      // A simple pattern like *.sln, matched against the names in the root folder.
+      const re = new RegExp(
+        `^${arg.replace(/[.+^${}()[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`,
+        'i',
+      );
+      try {
+        return readdirSync(root).some((n) => re.test(n));
+      } catch {
+        return false;
+      }
+    }
     if (kind === 'bin') return onPath(arg, env);
     return true; // unknown requirement kinds never block
   };

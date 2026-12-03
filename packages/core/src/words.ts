@@ -5,7 +5,7 @@
  */
 
 export const STOP_WORDS = new Set(
-  'a an the and or but to of in on at for with from by into it its this that these those my your our me you we us please can could would should will just then now also again do does did make get set use run some all any new one'.split(
+  'a an the and or but to of in on at for with from by into it its this that these those my your our me you we us please can could would should will just then now also again do does did make get set use run some all any new one are was were been being have has had there here what which who when where why how about than too very out over each every off yet'.split(
     ' ',
   ),
 );
@@ -26,6 +26,18 @@ export const SYNONYMS: Record<string, string> = {
   summary: 'report',
   delete: 'remove',
   drop: 'remove',
+  prune: 'remove',
+  erase: 'remove',
+  prettify: 'format',
+  reformat: 'format',
+  autoformat: 'format',
+  autoformatter: 'format',
+  formatter: 'format',
+  linter: 'lint',
+  linting: 'lint',
+  pipeline: 'ci',
+  workflow: 'ci',
+  raise: 'open',
 };
 
 /** One canonical form for a lowercase word: stemmed, then synonym-folded. */

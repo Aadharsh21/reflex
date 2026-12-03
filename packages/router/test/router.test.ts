@@ -152,7 +152,10 @@ describe('script cards', () => {
       mk(project, 'bare');
       mk(global, 'fresh', { description: 'hidden by the project one' });
       mk(global, 'shared', {});
-      const r = readCards(join(repo.dir, 'sub'), { REFLEX_HOME: home.dir });
+      const r = readCards(join(repo.dir, 'sub'), {
+        REFLEX_HOME: home.dir,
+        REFLEX_NO_BUILTINS: '1',
+      });
       expect(r.cards.map((c) => [c.name, c.scope])).toEqual([
         ['bare', 'project'],
         ['fresh', 'project'],
@@ -186,10 +189,10 @@ describe('script cards', () => {
         sourceMtimeMs: st.mtimeMs,
       };
       writeFileSync(join(dir, CARD_FILE), JSON.stringify(card));
-      expect(readCards(repo.dir, {}).stale).toEqual([]);
+      expect(readCards(repo.dir, { REFLEX_NO_BUILTINS: '1' }).stale).toEqual([]);
       writeFileSync(file, "defineReflex({ name: 'quick', description: 'new!' })");
       utimesSync(file, new Date(), new Date(Date.now() + 5000));
-      const r = readCards(repo.dir, {});
+      const r = readCards(repo.dir, { REFLEX_NO_BUILTINS: '1' });
       expect(r.stale).toHaveLength(1);
       expect(r.cards[0]!.description).toBe('new!');
     } finally {

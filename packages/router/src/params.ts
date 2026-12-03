@@ -139,14 +139,24 @@ function fromTemplate(
       const shaped = typeof recorded === 'string' && shapeOf(recorded) !== 'word';
       // A shaped value (a version, a number) is the one token of that shape; a plain word is
       // the one next to the open end of the slot, or the only word between two anchors.
-      if (shaped || ok.length === 1) value = ok.length === 1 ? ok[0] : undefined;
-      else if (!after) value = ok.at(-1);
-      else if (!before) value = ok[0];
+      // The open-end rule only holds when the slot really is at that end of the template:
+      // "rename user to account everywhere" said without "everywhere" has no end anchor.
+      const atEnd = ![...Array(tpl.length - i - 1).keys()].some((k) => !slotOf.has(i + 1 + k));
+      const atStart = ![...Array(i).keys()].some((k) => !slotOf.has(k));
+      const bounded = (before && after) || (!after && atEnd) || (!before && atStart);
+      if (shaped) value = ok.length === 1 ? ok[0] : undefined;
+      else if (ok.length === 1 && bounded) value = ok[0];
+      else if (!after && atEnd) value = ok.at(-1);
+      else if (!before && atStart) value = ok[0];
     }
     if (value !== undefined && !filled.get(p)!.includes(value)) filled.get(p)!.push(value);
   }
+  // One word of the prompt cannot be two different parameters ("rename this file").
+  const taken = new Map<string, number>();
+  for (const vals of filled.values()) for (const v of vals) taken.set(v, (taken.get(v) ?? 0) + 1);
   for (const [p, vals] of filled) {
     const v = vals[0]!;
+    if ((taken.get(v) ?? 0) > 1) continue;
     if (vals.length !== 1 || !fits(p, v, example.params[p.name])) continue;
     if (STOP_WORDS.has(v.toLowerCase())) continue;
     out.params[p.name] = coerce(p, v);
@@ -212,13 +222,37 @@ export function extractParams(text: string, card: ScriptCard): Extraction {
     }
   }
 
-  // 3. alignment with recorded prompts, most similar first
+  // 3. yes/no options named in words: "commit and push", "open a draft", "do not open it"
+  const stem = (w: string) => w.toLowerCase().replace(/(?:ing|ed|es|s)$/, '');
+  const lower = tokens.map((t) => t.toLowerCase().replace(/[.,!?;:]+$/, ''));
+  for (const p of card.params) {
+    if (p.name in out.params || p.type !== 'boolean') continue;
+    const words = p.name
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .split(/[\s_-]+/)
+      .map(stem)
+      .filter(Boolean);
+    for (let i = 0; i + words.length <= lower.length; i++) {
+      if (used.has(i) || !words.every((w, k) => stem(lower[i + k]!) === w)) continue;
+      const before = lower.slice(Math.max(0, i - 3), i);
+      const negated =
+        before.some((w) =>
+          ['not', 'no', "don't", 'dont', 'without', 'never', 'skip', 'nor'].includes(w),
+        ) || /^(?:no|non)-/.test(lower[i]!);
+      out.params[p.name] = !negated;
+      out.sources[p.name] = 'enum';
+      for (let k = 0; k < words.length; k++) used.add(i + k);
+      break;
+    }
+  }
+
+  // 4. alignment with recorded prompts, most similar first
   for (const ex of card.examples) {
     if (card.params.every((p) => p.name in out.params)) break;
     fromTemplate(tokens, used, ex, card, out);
   }
 
-  // 4. shapes and quotes for what is still missing
+  // 5. shapes and quotes for what is still missing
   for (const p of card.params) {
     if (p.name in out.params) continue;
     const example = card.examples.map((e) => e.params[p.name]).find((v) => v !== undefined);

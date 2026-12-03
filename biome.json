@@ -12,7 +12,8 @@
       "!**/coverage",
       "!**/node_modules",
       "!**/fixtures/**/*.jsonl",
-      "!**/*.md"
+      "!**/*.md",
+      "!packages/plugin/library/*/card.json"
     ]
   },
   "formatter": {

@@ -6,6 +6,7 @@ import { safeFileName } from '@reflex/core/home';
 import { type Episode, EpisodeSchema } from '@reflex/core/ir';
 import type { JournalLine } from '@reflex/core/journal';
 import { findRepoRoot } from '@reflex/core/paths';
+import { type TranscriptMessage, transcriptMessages, usageByWindow } from '@reflex/core/usage';
 import { openDatabase } from './sqlite.ts';
 
 const MIGRATIONS: string[] = [
@@ -276,6 +277,22 @@ export class Store {
     }[];
     const lines = rows.map((r) => JSON.parse(r.data) as JournalLine);
     const episodes = segment(lines, { root, markers });
+    // What Claude spent on each task, from Claude Code's own transcript (when it can be read).
+    const transcript = lines.find(
+      (l) => l.event === 'session-start' && typeof l.data.transcriptPath === 'string',
+    )?.data.transcriptPath as string | undefined;
+    if (transcript && episodes.length) {
+      const messages = readTranscriptUsage(transcript);
+      if (messages.length) {
+        const usage = usageByWindow(
+          messages,
+          episodes.map((e) => e.startedAt),
+        );
+        episodes.forEach((e, i) => {
+          if (usage[i]) e.baseline = usage[i];
+        });
+      }
+    }
     this.db.prepare('DELETE FROM episodes WHERE session_id = ?').run(sessionId);
     const ins = this.db.prepare(
       `INSERT INTO episodes (id, session_id, idx, intent, outcome, started_at, ended_at, action_count, useful_count, data)
@@ -471,4 +488,20 @@ function toSession(r: Record<string, unknown>): SessionRow {
     actions: Number(r.actions),
     episodes: Number(r.episodes),
   };
+}
+
+/** Model calls in a transcript and in its subagents' transcripts (a folder named after it). */
+export function readTranscriptUsage(file: string): TranscriptMessage[] {
+  const out: TranscriptMessage[] = [];
+  try {
+    out.push(...transcriptMessages(readFileSync(file, 'utf8')));
+  } catch {
+    return [];
+  }
+  const sub = join(file.replace(/\.jsonl$/, ''), 'subagents');
+  try {
+    for (const f of readdirSync(sub))
+      if (f.endsWith('.jsonl')) out.push(...transcriptMessages(readFileSync(join(sub, f), 'utf8')));
+  } catch {}
+  return out.sort((a, b) => a.at - b.at);
 }

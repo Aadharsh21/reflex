@@ -57,7 +57,8 @@ function timeOf(line: Obj, fallback: number): number {
   return fallback;
 }
 
-export function readTranscript(text: string): TranscriptRead {
+/** `path` is kept on the session so token usage can be read from it later. */
+export function readTranscript(text: string, path?: string): TranscriptRead {
   const out: TranscriptRead = {
     session: null,
     cwd: null,
@@ -112,7 +113,10 @@ export function readTranscript(text: string): TranscriptRead {
     const ts = timeOf(line, lastTs);
     lastTs = ts;
     if (!started && out.session && out.cwd) {
-      push('session-start', ts, { source: 'transcript' });
+      push('session-start', ts, {
+        source: 'transcript',
+        ...(path ? { transcriptPath: path } : {}),
+      });
       started = true;
     }
 

@@ -101,7 +101,7 @@ export function importCommand(ctx: Ctx, opts: ImportOptions): number {
     }
     let read: ReturnType<typeof readTranscript>;
     try {
-      read = readTranscript(readFileSync(file, 'utf8'));
+      read = readTranscript(readFileSync(file, 'utf8'), file);
     } catch {
       unreadable++;
       continue;

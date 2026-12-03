@@ -60,6 +60,45 @@ describe('store', () => {
     expect(ep!.actions[0]!.effect).toBe('local-write');
   });
 
+  it('measures what each task cost from the Claude Code transcript, subagents included', () => {
+    const transcript = join(home.dir, 'abc.jsonl');
+    const msg = (id: string, at: number, input: number) =>
+      JSON.stringify({
+        type: 'assistant',
+        timestamp: new Date(at).toISOString(),
+        message: {
+          id,
+          model: 'claude-sonnet-5-5',
+          usage: { input_tokens: input, output_tokens: 10 },
+        },
+      });
+    writeFileSync(
+      transcript,
+      [msg('a', 1002, 100), msg('a', 1002, 100), msg('b', 6000, 7)].join('\n'),
+    );
+    mkdirSync(join(home.dir, 'abc', 'subagents'), { recursive: true });
+    writeFileSync(join(home.dir, 'abc', 'subagents', 'agent-1.jsonl'), msg('c', 1003, 50));
+    record('s-1', [
+      ['session-start', { source: 'startup', transcript_path: transcript }],
+      ...TASK.slice(1),
+    ]);
+    record('s-1', [['user-prompt-submit', { prompt: 'write the weekly report' }]], 5000);
+    store.ingestAll(journal());
+    const [first, second] = store.episodes('s-1');
+    expect(first!.baseline).toMatchObject({ inputTokens: 150, outputTokens: 20, estimated: false });
+    expect(first!.baseline.costUsd).toBeCloseTo((150 * 2 + 20 * 10) / 1e6, 12);
+    expect(second!.baseline).toMatchObject({ inputTokens: 7, estimated: false });
+  });
+
+  it('keeps the placeholder when the transcript is gone', () => {
+    record('s-1', [
+      ['session-start', { source: 'startup', transcript_path: join(home.dir, 'missing.jsonl') }],
+      ...TASK.slice(1),
+    ]);
+    store.ingestAll(journal());
+    expect(store.episodes('s-1')[0]!.baseline.estimated).toBe(true);
+  });
+
   it('is idempotent: ingesting twice adds nothing', () => {
     record('s-1', TASK);
     store.ingestAll(journal());

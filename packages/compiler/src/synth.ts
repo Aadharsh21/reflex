@@ -92,6 +92,9 @@ function jsString(t: Template, ctx: Ctx): string {
 
 /** An `sh` or `ps` tagged template: literal parts are shell source, references are quoted. */
 function shTemplate(t: Template, ctx: Ctx, tag = 'sh'): string {
+  // Values in a quoted heredoc body go in as plain text: the whole command is built here.
+  if (t.some((p) => 'raw' in p && p.raw))
+    return `${tag}.raw(\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${String(${expr(p.ref, ctx)})}`)).join('')}\`)`;
   return `${tag}\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${${expr(p.ref, ctx)}}`)).join('')}\``;
 }
 

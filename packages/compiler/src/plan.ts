@@ -1,7 +1,10 @@
 import type { EffectClass } from '@reflex/core/effects';
 
-/** A piece of generated text: a literal, or a reference to a binding. */
-export type Part = { lit: string } | { ref: string };
+/**
+ * A piece of generated text: a literal, or a reference to a binding. A `raw` reference sits in
+ * a quoted heredoc body, where Bash reads text as-is, so its value goes in without shell quotes.
+ */
+export type Part = { lit: string } | { ref: string; raw?: true };
 export type Template = Part[];
 
 /** How a derived value is pulled out of an earlier step's output. */

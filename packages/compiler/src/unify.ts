@@ -364,6 +364,34 @@ function classify(hole: Hole, ctx: Ctx): boolean {
   return false;
 }
 
+const OUTPUT_MARK = '\u0000output\u0000';
+
+/**
+ * New file text that pastes an earlier command's whole output (a report of `git log`, a list
+ * from `ls`) is that output plus fixed text around it. Bind the output (trimmed) as a derived
+ * value and mark where it sits, so only the text around it is compared across runs.
+ */
+function spliceOutput(texts: string[], ctx: Ctx): string[] {
+  for (let q = ctx.position - 1; q >= 0; q--) {
+    if (ctx.optional.has(q)) continue;
+    const outs = ctx.acts.map((list) => list[q]!.result.output.trim());
+    if (outs.some((o) => o.length < 12) || outs.every((o) => o === outs[0])) continue;
+    if (!texts.every((t, i) => t.includes(outs[i]!))) continue;
+    addBinding(
+      ctx,
+      {
+        value: outs[0]!,
+        kind: 'derived',
+        name: uniqueName('output', ctx.used),
+        derived: { from: ctx.acts[0]![q]!.seq, how: { type: 'trim' } },
+      },
+      outs,
+    );
+    return texts.map((t, i) => t.replace(outs[i]!, OUTPUT_MARK));
+  }
+  return texts;
+}
+
 /** Nothing in the recordings explains these values: Claude chooses or writes them each run. */
 function judgment(values: string[], ctx: Ctx): void {
   const prose = /\.(?:md|mdx|txt|rst)$|(?:^|\/)(?:CHANGELOG|README|NOTES)[^/]*$/i.test(
@@ -662,7 +690,10 @@ export function compileCluster(
     ctx.slot = { path: perEp[0]!.path, kind: acts[0]![p]!.kind };
     for (let s = 0; s < perEp[0]!.texts.length; s++) {
       const texts = perEp.map((x) => x.texts[s] ?? '');
-      const { holes } = antiUnify(texts);
+      const written =
+        (ctx.slot.kind === 'write' && s === 1) ||
+        (ctx.slot.kind === 'edit' && s > 0 && s % 2 === 0);
+      const { holes } = antiUnify(written ? spliceOutput(texts, ctx) : texts);
       const unexplained = holes.filter((h) => !classify(h, ctx));
       if (unexplained.length === 0) continue;
       const isContent = s > 0 && (ctx.slot.kind === 'write' || ctx.slot.kind === 'edit');

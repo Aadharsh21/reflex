@@ -17,7 +17,12 @@ const SUBCOMMAND = /^[a-z][a-z-]*$/;
 const KNOWN_FILES =
   /(?:^|\/)(package\.json|CHANGELOG\.md|README\.md|tsconfig\.json|Cargo\.toml|pyproject\.toml|go\.mod|Dockerfile|\.gitignore)$/i;
 
+/** Commands whose arguments are free text: what the text looks like is not the task's shape. */
+const TEXT_COMMANDS = new Set(['echo', 'printf']);
+
 function argType(a: string): string {
+  // `NAME=value`: a setting, whether the value is a URL, a path or a word.
+  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(a)) return '<kv>';
   if (/^v?\d+\.\d+\.\d+/.test(a)) return '<ver>';
   if (/^\d+$/.test(a)) return '<num>';
   if (/[/\\]|\.[A-Za-z0-9]{1,6}$/.test(a)) return '<path>';
@@ -46,7 +51,9 @@ export function actionSkeleton(a: Action): string[] {
           .replace(/\.(?:exe|cmd)$/, '');
         const parts = [head];
         argv.slice(1).forEach((w, i) => {
-          if (w.startsWith('-')) parts.push(w.split('=')[0]!);
+          if (TEXT_COMMANDS.has(head)) {
+            if (parts.at(-1) !== '<text>') parts.push('<text>');
+          } else if (w.startsWith('-')) parts.push(w.split('=')[0]!);
           else if (i === 0 && SUBCOMMAND.test(w)) parts.push(w);
           else parts.push(argType(w));
         });

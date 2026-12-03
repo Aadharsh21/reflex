@@ -65,7 +65,9 @@ export function promptCandidates(prompts: string[]): string[] {
 }
 
 function boundaryOk(text: string, start: number, value: string): boolean {
-  const before = text[start - 1] ?? '';
+  // A letter right after a backslash is an escape (`\bname\b`, `\nname`), not part of the word.
+  const escaped = start >= 2 && text[start - 2] === '\\' && /[A-Za-z]/.test(text[start - 1]!);
+  const before = escaped ? '' : (text[start - 1] ?? '');
   const after = text[start + value.length] ?? '';
   const first = value[0] ?? '';
   const last = value[value.length - 1] ?? '';
@@ -716,6 +718,47 @@ function powerShellTemplate(command: string, bindings: Binding[]): Template {
   return canonicalPowerShell(filled) === canonicalPowerShell(command) ? out : lit(command);
 }
 
+/**
+ * Values inside quoted heredoc bodies (`cat >> f <<'EOF'`, `git commit -F- <<'EOF'`,
+ * `"$(cat <<'EOF' ... EOF)"`). Bash reads those bodies as plain text, so a value goes in as-is.
+ * Words outside the bodies stay literal, and an unquoted heredoc (which expands `$`) keeps the
+ * whole command literal: if a run needs a value there, verification says so.
+ */
+function heredocTemplate(command: string, bindings: Binding[]): Template {
+  const bodies: { start: number; end: number }[] = [];
+  const op = /(?<!<)<<(?!<)-?[ \t]*(\\?)(['"]?)([A-Za-z_][A-Za-z0-9_]*)\2/g;
+  for (let m = op.exec(command); m; m = op.exec(command)) {
+    if (!m[1] && !m[2]) return lit(command);
+    const nl = command.indexOf('\n', m.index);
+    if (nl === -1) return lit(command);
+    const start = nl + 1;
+    const close = new RegExp(`^[\\t]*${m[3]}\\r?$`, 'm');
+    const rest = command.slice(start);
+    const hit = close.exec(rest);
+    if (!hit) return lit(command);
+    bodies.push({ start, end: start + hit.index });
+    op.lastIndex = start + hit.index;
+  }
+  const out: Part[] = [];
+  let pos = 0;
+  for (const b of bodies) {
+    const parts = substitute(
+      command.slice(b.start, b.end),
+      bindings.filter((x) => !x.value.includes('\n')),
+    );
+    if (!parts.some((p) => 'ref' in p)) continue;
+    if (b.start > pos) out.push({ lit: command.slice(pos, b.start) });
+    for (const p of parts) out.push('ref' in p ? { ref: p.ref, raw: true } : p);
+    pos = b.end;
+  }
+  if (out.length === 0) return lit(command);
+  if (pos < command.length) out.push({ lit: command.slice(pos) });
+  const filled = out
+    .map((p) => ('ref' in p ? (bindings.find((b) => b.id === p.ref)?.value ?? '') : p.lit))
+    .join('');
+  return filled === command ? out : lit(command);
+}
+
 /** Shell source for a recorded command with binding references spliced into its words. */
 export function shellTemplate(
   command: string,
@@ -725,7 +768,8 @@ export function shellTemplate(
   if (bindings.length === 0) return lit(command);
   if (shell === 'powershell') return powerShellTemplate(command, bindings);
   const list = tryParseBash(command);
-  if (!list || /<</.test(command)) return lit(command);
+  if (!list) return lit(command);
+  if (/<</.test(command)) return heredocTemplate(command, bindings);
   const out: Part[] = [];
   let pos = 0;
   const words = list.items.flatMap((i) =>

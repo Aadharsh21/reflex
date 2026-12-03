@@ -85,6 +85,17 @@ describe('substitution (property-based)', () => {
       { ref: 'b1' },
     ]);
   });
+
+  it('reads a backslash escape as a boundary (`\\bgetUser\\b` in a sed or grep pattern)', () => {
+    const b = [bind('b1', 'getUser')];
+    expect(substitute("sed -i 's/\\bgetUser\\b/x/g' a.js", b)).toEqual([
+      { lit: "sed -i 's/\\b" },
+      { ref: 'b1' },
+      { lit: "\\b/x/g' a.js" },
+    ]);
+    // A letter with no backslash before it is still part of the word.
+    expect(substitute('bgetUser', b)).toEqual([{ lit: 'bgetUser' }]);
+  });
 });
 
 describe('extractions', () => {

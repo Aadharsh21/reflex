@@ -319,6 +319,18 @@ describe('fingerprints', () => {
     ).toEqual(['sh:git tag <ver>', 'sh:git push <str> <ver>', 'sh:git commit -m <str>']);
   });
 
+  it('treat free text and NAME=value as one shape whatever the value looks like', () => {
+    const a = structureTokens(ep('x', ['echo "REDIS_URL=redis://localhost:6379" >> .env.example']));
+    const b = structureTokens(ep('x', ['echo "LOG_LEVEL=info" >> .env.example']));
+    expect(a).toEqual(b);
+    expect(
+      structureTokens(ep('x', ['printf "done: src/a.ts" > a.txt', 'printf done > b.txt'])),
+    ).toEqual(['sh:printf <text>', 'sh:printf <text>']);
+    expect(structureTokens(ep('x', ['env NODE_ENV=production node app.js']))).toEqual([
+      'sh:env <kv> <str> <path>',
+    ]);
+  });
+
   it('ignore typed values in intent', () => {
     expect([...intentWords(ep('Tag v2.3.0 and push it', []))]).toEqual(['tag', 'push']);
   });

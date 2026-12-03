@@ -3,6 +3,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Template } from '../src/plan.ts';
 import { segment } from '../src/segment.ts';
+import { synthesize } from '../src/synth.ts';
 import { align, antiUnify, compileCluster, tokenize } from '../src/unify.ts';
 import { ROOT, SessionBuilder } from './helpers.ts';
 
@@ -215,6 +216,55 @@ describe('repeat compilation on fixture pairs', () => {
       ok: false,
       reason: expect.stringMatching(/at least two/),
     });
+  });
+});
+
+describe('values inside heredoc bodies', () => {
+  const append = (session: string, name: string, delim: string) =>
+    episode(session, `add a test for the ${name} route`, (b) => {
+      b.bash(
+        `cat >> test/routes.test.js <<${delim}\n\ntest('GET /${name} answers', () => {\n  assert.ok(call('/${name}'));\n});\n${delim.replace(/'/g, '')}`,
+      );
+    });
+
+  it('a quoted heredoc body takes the value as plain text (sh.raw)', () => {
+    const r = compileCluster([append('h1', 'health', "'EOF'"), append('h2', 'version', "'EOF'")]);
+    if (!r.ok) throw new Error(r.reason);
+    const step = r.plan.steps.find((s) => s.kind === 'sh');
+    if (step?.kind !== 'sh') throw new Error('no sh step');
+    expect(step.template.filter((p) => 'ref' in p && p.raw)).toHaveLength(2);
+    const name = r.plan.bindings.find((b) => b.kind === 'param')!.name;
+    const code = synthesize(r.plan);
+    expect(code).toContain("sh.raw(`cat >> test/routes.test.js <<'EOF'");
+    expect(code).toContain(`call('/\${String(params.${name})}')`);
+  });
+
+  it('an unquoted heredoc (which expands $) stays literal, and verification decides', () => {
+    const r = compileCluster([append('u1', 'health', 'EOF'), append('u2', 'version', 'EOF')]);
+    const step = r.ok ? r.plan.steps.find((s) => s.kind === 'sh') : undefined;
+    if (step?.kind === 'sh') expect(step.template.every((p) => 'lit' in p)).toBe(true);
+  });
+});
+
+describe('command output pasted into a file', () => {
+  const report = (session: string, since: string, log: string) =>
+    episode(session, `write the commits since ${since} to reports/${since}.md`, (b) => {
+      b.bash(`git log --since=${since} --oneline`, `${log}\n`);
+      b.write(`reports/${since}.md`, `# Commits since ${since}\n\n${log}\n`);
+    });
+
+  it('is that output plus fixed text, not text written fresh', () => {
+    const r = compileCluster([
+      report('r1', '2026-11-01', 'a1b2c3d feat: add search\n9f8e7d6 fix: paginate'),
+      report('r2', '2026-11-15', 'c0ffee1 docs: search guide'),
+    ]);
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.plan.bindings.some((b) => b.kind === 'judgment')).toBe(false);
+    const out = r.plan.bindings.find((b) => b.kind === 'derived')!;
+    expect(out.derived).toMatchObject({ how: { type: 'trim' } });
+    const code = synthesize(r.plan);
+    expect(code).not.toContain('hole.');
+    expect(code).toContain(`pick(gitLog.stdout.trim()`);
   });
 });
 

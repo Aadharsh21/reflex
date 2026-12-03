@@ -35,6 +35,7 @@ import {
   triggersCommand,
   watchCommand,
 } from './triggers.ts';
+import { uiCommand } from './ui/command.ts';
 
 // Node still flags a few built-ins we rely on (SQLite, type stripping) as experimental on some
 // versions. Users should not see that noise on every command.
@@ -331,6 +332,12 @@ export function buildProgram(
     .description('delete a script')
     .option('--yes', 'do not ask')
     .action(wrap((ctx, name: string, o: { yes?: boolean }) => rmCommand(ctx, name, o)));
+  program
+    .command('ui')
+    .description('open the dashboard: savings, scripts, runs, holes, suggestions and settings')
+    .option('--port <n>', 'port (default: a free one)', (v) => Number(v))
+    .option('--no-open', 'print the link without opening a browser')
+    .action(wrap((ctx, o: { port?: number; open?: boolean }) => uiCommand(ctx, o)));
   program
     .command('runs')
     .description('list recent runs')

@@ -269,7 +269,11 @@ describe('the harness end to end (offline stand-in for claude)', () => {
       expect(release!.recordings).toHaveLength(2);
       expect(release!.recordings.every((x) => x.ok)).toBe(true);
       expect(release!.compile).toMatchObject({ path: 'accept', verified: '2/2' });
-      expect(release!.heldOut).toMatchObject({ ok: true, calls: 0, routed: release!.compile!.script });
+      expect(release!.heldOut).toMatchObject({
+        ok: true,
+        calls: 0,
+        routed: release!.compile!.script,
+      });
       // A different bug each time is judgment: Reflex refuses it instead of replaying a fix.
       expect(fix!.compile!.path).toBe('none');
       expect(fix!.heldOut!.ok).toBe(false);

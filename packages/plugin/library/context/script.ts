@@ -56,6 +56,24 @@ function walk(root: string): string[] {
   return out;
 }
 
+const GENERIC_HEADINGS =
+  /^(?:overview|introduction|intro|about|readme|table of contents|contents|getting started|description|summary)$/i;
+
+/** Package folders, grouped by parent once a parent holds many ("playground/* (78)"). */
+export function packageList(dirs: string[]): string {
+  const byParent = new Map<string, string[]>();
+  for (const d of dirs) {
+    const parent = d.includes('/') ? d.slice(0, d.lastIndexOf('/')) : '';
+    byParent.set(parent, [...(byParent.get(parent) ?? []), d]);
+  }
+  const parts: string[] = [];
+  for (const [parent, ds] of byParent) {
+    if (parent && ds.length > 8) parts.push(`${parent}/* (${ds.length})`);
+    else parts.push(...ds);
+  }
+  return parts.length > 30 ? `${parts.slice(0, 30).join(', ')}, …` : parts.join(', ');
+}
+
 const pct = (n: number, total: number) => `${Math.round((100 * n) / Math.max(1, total))}%`;
 const fileCount = (n: number) => `${n} file${n === 1 ? '' : 's'}`;
 
@@ -164,10 +182,12 @@ export default defineReflex({
       if (eco.has('deno')) want.push(['deno', 'deno --version']);
       want.push(['gh', 'gh --version']);
       const out: Record<string, string> = {};
-      for (const [name, cmd] of want) {
-        const v = await first(cmd);
+      // In parallel: some version probes (corepack shims, JVMs) take a second each.
+      const found = await Promise.all(
+        want.map(async ([name, cmd]) => [name, await first(cmd)] as const),
+      );
+      for (const [name, v] of found)
         if (v) out[name] = (/\d+\.\d+(?:\.\d+)?/.exec(v)?.[0] ?? v).slice(0, 40);
-      }
       return out;
     });
 
@@ -295,17 +315,21 @@ export default defineReflex({
 
       const readme = files.find((f) => /^readme(?:\.\w+)?$/i.test(f));
       const readmeText = readme ? (read(readme) ?? '') : '';
-      const title = /^#\s+(.+)$/m.exec(readmeText)?.[1]?.trim() ?? null;
+      const heading = /^#\s+(.+)$/m.exec(readmeText)?.[1]?.trim() ?? null;
+      // A first heading like "Overview" names a section, not the project.
+      const title = heading && !GENERIC_HEADINGS.test(heading) ? heading : null;
       const blurb = readmeText
         .split(/\n\s*\n/)
-        .map((p) => p.trim())
+        .map((p) => p.replace(/^(?:>\s*)+/gm, '').trim())
         .find(
           (p) =>
             p &&
             !p.startsWith('#') &&
             !p.startsWith('[!') &&
             !p.startsWith('<') &&
-            !p.startsWith('!['),
+            !p.startsWith('![') &&
+            !/^\[!\[/.test(p) &&
+            !/^(?:-{3,}|\*{3,}|\|)/.test(p),
         );
       const agentDocs = files
         .filter(
@@ -345,6 +369,12 @@ export default defineReflex({
         (pkg?.name as string | undefined) ??
         (pyproject ? tomlString(pyproject, 'project', 'name') : null) ??
         (cargo ? tomlString(cargo, 'package', 'name') : null) ??
+        // github.com/spf13/cobra/v2 → cobra
+        /^\s*module\s+(\S+)/m
+          .exec(read('go.mod') ?? '')?.[1]
+          ?.replace(/\/v\d+$/, '')
+          .split('/')
+          .pop() ??
         root.split(/[\\/]/).pop()!;
       return {
         name,
@@ -399,6 +429,7 @@ export default defineReflex({
     );
     const totalLines = codeLangs.reduce((a, [, v]) => a + v.lines, 0);
     const langLine = codeLangs
+      .filter(([, v], i) => i === 0 || v.lines >= totalLines * 0.01)
       .slice(0, 4)
       .map(([l, v]) => `${l} ${pct(v.lines, totalLines)}`)
       .join(', ');
@@ -419,11 +450,14 @@ export default defineReflex({
         return c.length ? `${label}: ${c.map((x) => `\`${x.command}\``).join(' or ')}` : null;
       })
       .filter((x): x is string => !!x);
-    const layout = facts.tops
-      .filter((t) => t.name)
-      .slice(0, 10)
-      .map((t) => `${t.name}/ (${t.files})`)
-      .join(', ');
+    const rootCode = files.filter((f) => !f.includes('/') && isCode(f)).length;
+    const layout = [
+      ...(rootCode >= 3 ? [`code at the root (${rootCode})`] : []),
+      ...facts.tops
+        .filter((t) => t.name)
+        .slice(0, 10)
+        .map((t) => `${t.name}/ (${t.files})`),
+    ].join(', ');
     const origin = git
       ? (git.remotes.find((r) => r.startsWith('origin ')) ?? git.remotes[0])
       : undefined;
@@ -461,7 +495,7 @@ export default defineReflex({
       ...(facts.blurb ? [`${facts.blurb}`, ''] : []),
       `- Ecosystems: ${project.ecosystems.join(', ') || 'none detected'}`,
       ...(facts.entries.length ? [`- Entry points: ${facts.entries.join('; ')}`] : []),
-      ...(facts.workspaces.length ? [`- Packages: ${facts.workspaces.join(', ')}`] : []),
+      ...(facts.workspaces.length ? [`- Packages: ${packageList(facts.workspaces)}`] : []),
       ...(facts.workflows.length ? [`- CI workflows: ${facts.workflows.join(', ')}`] : []),
       ...(facts.docker ? ['- Docker: a Dockerfile or compose file is present'] : []),
       ...(facts.envKeys.length

@@ -30,6 +30,41 @@ const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) :
 const under = (file: string, dir: string) => !dir || file.startsWith(`${dir}/`);
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
+/**
+ * A file a test runner runs, not just one under a test folder: conftest.py, fixtures, helpers
+ * and apps used by tests are not tests.
+ */
+export function isTestFile(path: string): boolean {
+  const base = path.split('/').pop()!;
+  if (path.endsWith('.py')) return /^test_.*\.py$|_test\.py$/.test(base);
+  if (path.endsWith('.go')) return base.endsWith('_test.go');
+  if (/\.(?:[cm]?[jt]sx?)$/.test(path)) {
+    if (/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(base) || /(?:^|\/)__tests__\//.test(path))
+      return true;
+    // Mocha-style test folders: test/app.js, but not their fixtures and helpers.
+    return (
+      /^(?:.*\/)?tests?\//.test(path) &&
+      !/\/(?:fixtures?|support|helpers?|utils?|mocks?|__mocks__|__snapshots__|data)\//.test(path)
+    );
+  }
+  return pathKind(path) === 'test' && isCode(path);
+}
+
+/** pytest's configured `testpaths`, when set (tests elsewhere, like examples, are not run). */
+export function pytestPaths(pyproject: string | null, ini: string | null): string[] | null {
+  const pick = (text: string) => {
+    const m = /^\s*testpaths\s*=\s*(\[[^\]]*\]|[^\n]+)/m.exec(text);
+    if (!m) return null;
+    const list = [...m[1]!.matchAll(/["']([^"']+)["']/g)].map((x) => x[1]!);
+    return (list.length ? list : m[1]!.trim().split(/\s+/)).map((p) =>
+      p.replace(/^\.\//, '').replace(/\/$/, ''),
+    );
+  };
+  const section =
+    pyproject && /\[tool\.pytest\.ini_options\]([\s\S]*?)(?:\n\[|$)/.exec(pyproject)?.[1];
+  return (section ? pick(section) : null) ?? (ini ? pick(ini) : null);
+}
+
 type Runner = 'vitest' | 'jest' | 'mocha' | 'node' | 'pytest' | 'go' | null;
 
 /** The runner for a JS test file: the nearest package.json that depends on one, else node:test. */
@@ -146,7 +181,11 @@ export default defineReflex({
         .split('\0')
         .filter(Boolean);
       const fileSet = new Set(files);
-      const tests = files.filter((f) => pathKind(f) === 'test' && isCode(f));
+      const testpaths = pytestPaths(read('pyproject.toml'), read('pytest.ini'));
+      const tests = files.filter(
+        (f) =>
+          isTestFile(f) && (!f.endsWith('.py') || !testpaths || testpaths.some((t) => under(f, t))),
+      );
       const sources: { path: string; text: string }[] = [];
       for (const f of files) {
         if (!GRAPHED.test(f) || /(?:^|\/)node_modules\//.test(f)) continue;
@@ -300,6 +339,15 @@ export default defineReflex({
         const r = await quiet.raw(c.command).nothrow().quiet();
         const out = `${r.stdout}\n${r.stderr}`;
         const secs = ((Date.now() - t0) / 1000).toFixed(1);
+        if (
+          /No test files found|no tests ran|no test files/i.test(out) &&
+          !/\bfail(?:ed|ure)/i.test(out.replace(/No test files found[^\n]*/i, ''))
+        ) {
+          log(
+            `- ${c.label}: the runner's own config leaves these files out, skipped (\`${c.command}\`)`,
+          );
+          return;
+        }
         if (looksMissing(out, r.exitCode)) {
           log(`- ${c.label}: not installed, skipped (\`${c.command}\`)`);
           return;

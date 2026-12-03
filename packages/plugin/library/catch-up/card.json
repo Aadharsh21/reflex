@@ -56,7 +56,7 @@
     "recent-changes",
     "repo-news"
   ],
-  "sourceHash": "f4abb98f9d6bceff99be6f526d19943832f2a9e15ded8dc1d769cc2f7ac13025",
+  "sourceHash": "549c0db823c265ade35a9c59aba08166402ca58db200375ef1e05ce703eaa5bb",
   "requires": [
     "git"
   ]

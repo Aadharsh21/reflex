@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import affectedTests from '../library/affected-tests/script.ts';
-import catchUp, { pullRequestOf, sinceDate } from '../library/catch-up/script.ts';
-import context from '../library/context/script.ts';
+import affectedTests, { isTestFile, pytestPaths } from '../library/affected-tests/script.ts';
+import catchUp, { dependencyLines, pullRequestOf, sinceDate } from '../library/catch-up/script.ts';
+import context, { packageList } from '../library/context/script.ts';
 import repoMap from '../library/repo-map/script.ts';
 import { files, folder, git, type Repo, repo, run } from './helpers.ts';
 
@@ -86,6 +86,35 @@ describe('context', () => {
     expect(summary).toContain('Not a git repository.');
     expect((ran.returned as { files: number }).files).toBe(2);
     expect(out(f.dir, 'context.md')).toContain('console scripts: tool');
+  });
+});
+
+describe('context on real-world layouts', () => {
+  it('names root code, skips section headings and quote marks, and drops tiny languages', async () => {
+    const r = fresh({
+      'go.mod': 'module example.com/cli\n\ngo 1.22\n',
+      'README.md': '![logo](x.png)\n\n# Overview\n\n> A library for building CLIs.\n',
+      'command.go': `package cli\n${'// x\n'.repeat(300)}`,
+      'args.go': 'package cli\n',
+      'flags.go': 'package cli\n',
+      'doc/gen.go': 'package doc\n',
+      'scripts/x.sh': 'echo hi\n',
+    });
+    const ran = await run(context, r.dir, {}, { env });
+    const summary = (ran.returned as { summary: string }).summary;
+    expect(summary).toMatch(/- cli: Go 99%, about/);
+    expect(summary).not.toContain('Shell');
+    expect(summary).not.toContain('Overview');
+    expect(summary).toContain('Layout: code at the root (3), doc/ (1), scripts/ (1).');
+    expect(out(r.dir, 'context.md')).toContain('\nA library for building CLIs.\n');
+  });
+
+  it('groups long package lists by folder', () => {
+    const many = Array.from({ length: 40 }, (_, i) => `playground/p${i}`);
+    expect(packageList(['docs', 'packages/vite', ...many])).toBe(
+      'docs, packages/vite, playground/* (40)',
+    );
+    expect(packageList(['a', 'b'])).toBe('a, b');
   });
 });
 
@@ -186,14 +215,16 @@ describe('catch-up', () => {
     expect(md).toContain('Your local main is 5 commits behind');
     expect(md).toMatch(/## Breaking changes\n\n- sessions replace tokens/);
     expect(md).toContain('- #7 Log in with sessions (Sam)');
-    expect(md).toContain('- #9 refactor: drop the old helper (Priya)');
+    // Squash-merged #9 is a commit like the others; only the merge-commit pull request is listed.
+    expect(md).not.toContain('- #9');
+    expect(md).toContain('Also: 1 refactor.');
     expect(md).toContain('- orders: create orders from carts');
     expect(md).toContain('- rounding in totals');
     expect(md).toMatch(/- src: \d commits/);
     expect(md).toContain('- v2.0.0');
-    expect(md).toContain('added zod ^3.23.0');
-    expect(md).toContain('removed lodash');
-    expect(md).toContain('changed express ^4.0.0 → ^5.0.0');
+    expect(md).toContain('- added zod ^3.23.0 (package.json)');
+    expect(md).toContain('- removed lodash (package.json)');
+    expect(md).toContain('- changed express ^4.0.0 → ^5.0.0 (package.json)');
     expect(md).toContain('1 deleted: src/a.ts');
   });
 
@@ -211,6 +242,28 @@ describe('catch-up', () => {
     const r = pushed();
     const ran = await run(catchUp, r.dir, { since: 'not-a-ref' }, { env });
     expect(ran.status).toBe('aborted');
+  });
+
+  it('collapses one change made in many manifests', () => {
+    const bump = (m: string) => ({
+      manifest: m,
+      added: [],
+      removed: [],
+      changed: ['vite ^8.3 → ^8.4'],
+    });
+    expect(
+      dependencyLines([
+        bump('a/package.json'),
+        bump('b/package.json'),
+        { manifest: 'package.json', added: ['zod ^3'], removed: [], changed: [] },
+      ]),
+    ).toEqual(['- changed vite ^8.3 → ^8.4 (2 manifests)', '- added zod ^3 (package.json)']);
+    expect(
+      dependencyLines(
+        [{ manifest: 'm', added: ['a 1', 'b 1', 'c 1'], removed: [], changed: [] }],
+        2,
+      ),
+    ).toEqual(['- added a 1 (m)', '- added b 1 (m)', '- …and 1 more']);
   });
 
   it('reads times and pull request titles', () => {
@@ -233,6 +286,42 @@ describe('catch-up', () => {
 });
 
 describe('affected-tests', () => {
+  it('knows test files from the helpers and apps around them', () => {
+    for (const f of [
+      'tests/test_app.py',
+      'pkg/x_test.py',
+      'a_test.go',
+      'src/a.test.ts',
+      'src/__tests__/b.ts',
+      'test/app.router.js',
+      'tests/unit/x.mjs',
+    ])
+      expect(isTestFile(f), f).toBe(true);
+    for (const f of [
+      'tests/conftest.py',
+      'tests/test_apps/app.py',
+      'a.go',
+      'test/support/env.js',
+      'test/fixtures/x.js',
+      'src/testing.ts',
+    ])
+      expect(isTestFile(f), f).toBe(false);
+  });
+
+  it('reads pytest testpaths', () => {
+    expect(
+      pytestPaths(
+        '[tool.pytest.ini_options]\ntestpaths = ["tests", "./more/"]\n\n[tool.x]\n',
+        null,
+      ),
+    ).toEqual(['tests', 'more']);
+    expect(pytestPaths(null, '[pytest]\ntestpaths = tests integration\n')).toEqual([
+      'tests',
+      'integration',
+    ]);
+    expect(pytestPaths('[project]\nname="x"\n', null)).toBeNull();
+  });
+
   const project = () =>
     fresh({
       'package.json': JSON.stringify({

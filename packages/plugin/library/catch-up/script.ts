@@ -3,6 +3,7 @@ import {
   diffDeps,
   isManifest,
   LOG_FORMAT,
+  parseCatFileBatch,
   parseCommit,
   parseLog,
   pathKind,
@@ -31,6 +32,29 @@ export function sinceDate(text: string, now: Date): string | null {
     m[2] as 'hour'
   ];
   return new Date(now.getTime() - n * ms).toISOString();
+}
+
+/**
+ * Dependency changes, one line per change. A change made in many manifests at once (a monorepo
+ * bumping one package everywhere) is one line with a count, not one line per manifest.
+ */
+export function dependencyLines(
+  deps: { manifest: string; added: string[]; removed: string[]; changed: string[] }[],
+  max = 25,
+): string[] {
+  const where = new Map<string, string[]>();
+  for (const d of deps)
+    for (const [verb, list] of [
+      ['added', d.added],
+      ['removed', d.removed],
+      ['changed', d.changed],
+    ] as const)
+      for (const x of list)
+        where.set(`${verb} ${x}`, [...(where.get(`${verb} ${x}`) ?? []), d.manifest]);
+  const lines = [...where]
+    .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+    .map(([change, ms]) => `- ${change} (${ms.length === 1 ? ms[0] : `${ms.length} manifests`})`);
+  return lines.length > max ? [...lines.slice(0, max), `- …and ${lines.length - max} more`] : lines;
 }
 
 /** Pull request number and title from a merge or squash commit. */
@@ -131,7 +155,12 @@ export default defineReflex({
         const sha = (
           await git`git rev-list -1 ${`--before=${date}`} ${targetSha}`.nothrow().quiet()
         ).stdout.trim();
-        return { sha: sha || null, label: `since ${params.since}` };
+        return {
+          sha: sha || null,
+          label: /^(?:\d{4}-|yesterday$|today$)/i.test(params.since.trim())
+            ? `since ${params.since}`
+            : `in the last ${params.since.replace(/^last\s+/i, '').replace(/\s+ago$/i, '')}`,
+        };
       }
       const last = saved.lastSeen?.[target];
       if (last && (await ok(last)) && (await isAncestor(last)))
@@ -179,22 +208,34 @@ export default defineReflex({
       }
       const deps: { manifest: string; added: string[]; removed: string[]; changed: string[] }[] =
         [];
-      for (const m of touched.filter(isManifest)) {
-        const show = async (ref: string) => {
-          const r = await git`git show ${`${ref}:${m}`}`.nothrow().quiet();
-          return r.exitCode === 0 ? readDeps(m, r.stdout) : null;
-        };
-        const before = (await show(base.sha!)) ?? new Map<string, string>();
-        const after = (await show(targetSha)) ?? new Map<string, string>();
-        const d = diffDeps(before, after);
-        if (d.added.length + d.removed.length + d.changed.length === 0) continue;
+      // One git process for every manifest at both ends (a monorepo has dozens).
+      const manifests = touched.filter(isManifest).slice(0, 200);
+      const contents = manifests.length
+        ? parseCatFileBatch(
+            (
+              await git.with({
+                input: `${manifests.flatMap((m) => [`${base.sha}:${m}`, `${targetSha}:${m}`]).join('\n')}\n`,
+              })`git cat-file --batch`
+                .nothrow()
+                .quiet()
+            ).stdout,
+          )
+        : [];
+      manifests.forEach((m, k) => {
+        const before = contents[2 * k];
+        const after = contents[2 * k + 1];
+        const d = diffDeps(
+          (before ? readDeps(m, before) : null) ?? new Map<string, string>(),
+          (after ? readDeps(m, after) : null) ?? new Map<string, string>(),
+        );
+        if (d.added.length + d.removed.length + d.changed.length === 0) return;
         deps.push({
           manifest: m,
           added: d.added.map((x) => `${x.name} ${x.to}`),
           removed: d.removed.map((x) => x.name),
           changed: d.changed.map((x) => `${x.name} ${x.from} → ${x.to}`),
         });
-      }
+      });
       const branch = (await git`git rev-parse --abbrev-ref HEAD`.nothrow().quiet()).stdout.trim();
       const tracks = (
         await git`git rev-parse --abbrev-ref --symbolic-full-name @{u}`.nothrow().quiet()
@@ -228,7 +269,11 @@ export default defineReflex({
       }
     }
     const prs = data.firstParent
-      .map((c) => ({ pr: pullRequestOf(c.subject, c.body), author: c.author }))
+      .map((c) => ({
+        pr: pullRequestOf(c.subject, c.body),
+        author: c.author,
+        merge: /^Merge /.test(c.subject),
+      }))
       .filter((x) => x.pr);
     const breaking = parsed.filter((c) => c.breaking);
     const feats = parsed.filter((c) => c.type === 'feat' && !c.breaking);
@@ -260,13 +305,16 @@ export default defineReflex({
             (c) => `- ${c.breakingNote ?? c.description} (${c.hash.slice(0, 7)}, ${c.author})`,
           ),
         );
-      if (prs.length)
+      // Squash-merged pull requests already appear as commits below (with their number), so in a
+      // Conventional Commits repo only merge-commit pull requests get their own list.
+      const listed = conventional ? prs.filter((x) => x.merge) : prs;
+      if (listed.length)
         md.push(
           '',
           '## Merged pull requests',
           '',
-          ...prs.slice(0, 40).map((x) => `- #${x.pr!.number} ${x.pr!.title} (${x.author})`),
-          ...(prs.length > 40 ? [`- …and ${prs.length - 40} more`] : []),
+          ...listed.slice(0, 40).map((x) => `- #${x.pr!.number} ${x.pr!.title} (${x.author})`),
+          ...(listed.length > 40 ? [`- …and ${listed.length - 40} more`] : []),
         );
       if (conventional) {
         if (feats.length)
@@ -285,7 +333,19 @@ export default defineReflex({
             ...fixes.slice(0, 30).map((c) => `- ${line(c)}`),
             ...(fixes.length > 30 ? [`- …and ${fixes.length - 30} more`] : []),
           );
-      } else if (!prs.length)
+        const others = new Map<string, number>();
+        for (const c of parsed)
+          if (!c.breaking && !['feat', 'fix', 'perf'].includes(c.type ?? ''))
+            others.set(c.type ?? 'other', (others.get(c.type ?? 'other') ?? 0) + 1);
+        if (others.size)
+          md.push(
+            '',
+            `Also: ${[...others]
+              .sort((a, b) => b[1] - a[1])
+              .map(([t, n]) => `${n} ${t}`)
+              .join(', ')}.`,
+          );
+      } else
         md.push(
           '',
           '## Commits',
@@ -319,12 +379,7 @@ export default defineReflex({
           '',
           '## Dependencies',
           '',
-          ...data.deps.flatMap((d) => [
-            `- ${d.manifest}:`,
-            ...(d.added.length ? [`  - added ${d.added.join(', ')}`] : []),
-            ...(d.removed.length ? [`  - removed ${d.removed.join(', ')}`] : []),
-            ...(d.changed.length ? [`  - changed ${d.changed.join(', ')}`] : []),
-          ]),
+          ...dependencyLines(data.deps),
           '',
           'Run your install command (`rfx run context` lists it) to pick these up.',
         );

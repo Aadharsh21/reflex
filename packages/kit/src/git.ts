@@ -132,3 +132,29 @@ export function versionFromTag(tag: string, style: TagStyle): string | null {
   const v = tag.slice(style.prefix.length);
   return /^\d+\.\d+\.\d+(?:[-+][\w.]+)?$/.test(v) ? v : null;
 }
+
+/**
+ * Contents from `git cat-file --batch` output, one entry per requested object, in order
+ * (null when missing). Sizes are bytes, so this walks the UTF-8 bytes, not the characters.
+ */
+export function parseCatFileBatch(stdout: string): (string | null)[] {
+  const buf = Buffer.from(stdout, 'utf8');
+  const out: (string | null)[] = [];
+  let i = 0;
+  while (i < buf.length) {
+    const nl = buf.indexOf(10, i);
+    if (nl === -1) break;
+    const header = buf.subarray(i, nl).toString('utf8');
+    i = nl + 1;
+    const m = /^\S+ \S+ (\d+)$/.exec(header);
+    if (!m) {
+      // "<name> missing", "<name> ambiguous" and the like.
+      if (header.trim()) out.push(null);
+      continue;
+    }
+    const size = Number(m[1]);
+    out.push(buf.subarray(i, i + size).toString('utf8'));
+    i += size + 1;
+  }
+  return out;
+}

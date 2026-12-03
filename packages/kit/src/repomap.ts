@@ -6,6 +6,17 @@
  */
 
 import { pathKind } from './diffsum.ts';
+
+const AUXILIARY =
+  /(?:^|\/)(?:examples?|samples?|demos?|playgrounds?|fixtures?|benchmarks?|benchsuite|e2e)\//i;
+/**
+ * Tests, examples, demos, fixtures and benchmarks: their use of a name says less about its
+ * importance than use by the product's own code, and they are rarely what someone looks for.
+ */
+export function isAuxiliary(path: string): boolean {
+  return pathKind(path) === 'test' || AUXILIARY.test(path);
+}
+
 import { clip } from './text.ts';
 
 export type SymbolKind = 'function' | 'class' | 'method' | 'type' | 'const' | 'module';
@@ -80,6 +91,21 @@ const JS: Pattern[] = [
     kind: 'function',
     name: 3,
     exported: (m) => !!m[2],
+  },
+  {
+    // CommonJS: exports.name = ..., module.exports.name = ...
+    re: /^()((?:module\.)?exports\.)([A-Za-z_$][\w$]*)\s*=(?!=)/,
+    kind: 'function',
+    name: 3,
+    exported: () => true,
+  },
+  {
+    // Methods assigned to an object or prototype: res.send = function send(...), Foo.prototype.x = ...
+    re: /^()([A-Za-z_$][\w$]*(?:\.prototype)?)\.([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?function\b/,
+    kind: 'method',
+    name: 3,
+    exported: () => true,
+    member: () => true,
   },
   {
     re: /^(\s*)(export\s+)(?:const|let)\s+([A-Za-z_$][\w$]*)/,
@@ -234,6 +260,7 @@ export function extractSymbols(path: string, text: string): FileSymbols {
   for (const m of text.matchAll(/[A-Za-z_$][\w$]*/g)) idents.set(m[0], (idents.get(m[0]) ?? 0) + 1);
   const pats = patternsFor(path);
   const defs: SymbolDef[] = [];
+  const topLevel = new Set<number>();
   if (pats) {
     const lines = text.split(/\r?\n/);
     let inBlockComment = false;
@@ -253,6 +280,7 @@ export function extractSymbols(path: string, text: string): FileSymbols {
         if (!m) continue;
         const name = m[p.name]!;
         if (CONTROL.has(name)) break;
+        if (!/^\s/.test(line)) topLevel.add(defs.length);
         defs.push({
           name,
           kind: p.kind,
@@ -265,6 +293,11 @@ export function extractSymbols(path: string, text: string): FileSymbols {
       }
     }
   }
+  // A CommonJS module (module.exports, no ESM export) exports what it defines at the top level.
+  if (pats === JS && !/^\s*export\s/m.test(text) && /\b(?:module\.)?exports\b/.test(text))
+    defs.forEach((d, i) => {
+      if (topLevel.has(i) && !d.member) d.exported = true;
+    });
   return { path, defs, idents };
 }
 
@@ -408,7 +441,7 @@ export function rankFiles(files: FileSymbols[], opts: PageRankOptions = {}): Ran
   for (const f of files) {
     const out = new Map<string, number>();
     // Tests use everything they test; that says less about importance than use by real code.
-    const isTest = pathKind(f.path) === 'test';
+    const isTest = isAuxiliary(f.path);
     const weight = isTest ? 0.25 : 1;
     for (const [ident, count] of f.idents) {
       const where =
@@ -460,9 +493,7 @@ export function renderRepoMap(
   const out: string[] = [];
   let used = 0;
   let files = 0;
-  const listable = ranked.filter(
-    (r) => r.defs.length > 0 && (opts.tests || pathKind(r.path) !== 'test'),
-  );
+  const listable = ranked.filter((r) => r.defs.length > 0 && (opts.tests || !isAuxiliary(r.path)));
   for (const r of listable) {
     // Top-level names first by use; members only under a listed container.
     const top = r.defs

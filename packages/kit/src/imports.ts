@@ -80,7 +80,11 @@ const dirOf = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) :
 
 function tryJs(base: string, files: Set<string>): string | null {
   const b = normalize(base);
-  for (const ext of JS_TRY) if (files.has(b + ext)) return b + ext;
+  for (const ext of JS_TRY) {
+    // The repository root itself ("require('..')" from test/) has no leading folder.
+    const c = (b + ext).replace(/^\//, '');
+    if (c && files.has(c)) return c;
+  }
   // TypeScript ESM imports name the compiled file: "./x.js" means "./x.ts".
   const m = /^(.*)\.(m|c)?jsx?$/.exec(b);
   if (m)

@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { diffDeps, readDeps } from '../src/deps.ts';
+import { parseCatFileBatch } from '../src/git.ts';
 import {
   buildImportGraph,
   dependents,
@@ -11,7 +12,7 @@ import {
   workspacePackages,
 } from '../src/imports.ts';
 import { areaOf, isCode, languageOf } from '../src/lang.ts';
-import { extractSymbols, pageRank, rankFiles, renderRepoMap } from '../src/repomap.ts';
+import { extractSymbols, isAuxiliary, pageRank, rankFiles, renderRepoMap } from '../src/repomap.ts';
 
 describe('languages and areas', () => {
   it('names languages and areas', () => {
@@ -320,5 +321,75 @@ describe('rankFiles visibility', () => {
     const c = extractSymbols('other/c.go', 'package other\n\nfunc X() { parseThing() }\n');
     const r = rankFiles([a, b, c]).find((x) => x.path === 'pkg/a.go')!;
     expect(r.defs.find((d) => d.def.name === 'parseThing')!.usedBy).toBe(1);
+  });
+});
+
+describe('real-world shapes', () => {
+  it('reads CommonJS exports', () => {
+    const cjs = extractSymbols(
+      'lib/utils.js',
+      "'use strict';\nexports.etag = createETag();\nmodule.exports.compileTrust = function (v) {};\nfunction createETag() {\n  function inner() {}\n}\nmodule.exports = { createETag };\n",
+    );
+    expect(cjs.defs.map((d) => [d.name, d.exported])).toEqual([
+      ['etag', true],
+      ['compileTrust', true],
+      ['createETag', true],
+      ['inner', false],
+    ]);
+    const proto = extractSymbols(
+      'lib/response.js',
+      'var res = {};\nres.send = function send(body) {\n};\nView.prototype.render = function render(o) {};\nmodule.exports = res;\n',
+    );
+    expect(proto.defs.map((d) => [d.name, d.kind, d.exported, d.member])).toEqual([
+      ['send', 'method', true, true],
+      ['render', 'method', true, true],
+    ]);
+    const esm = extractSymbols('a.js', 'function local() {}\nexport function shared() {}\n');
+    expect(esm.defs.map((d) => [d.name, d.exported])).toEqual([
+      ['local', false],
+      ['shared', true],
+    ]);
+  });
+
+  it('keeps examples, demos and fixtures out of the ranking and the map', () => {
+    expect(isAuxiliary('playground/ssr/src/a.ts')).toBe(true);
+    expect(isAuxiliary('examples/celery/views.py')).toBe(true);
+    expect(isAuxiliary('src/app/example.ts')).toBe(false);
+    const core = extractSymbols('src/core.ts', 'export function coreThing() {}\n');
+    const demo = extractSymbols('examples/demo/msgs.ts', 'export const demoMessage = 1;\n');
+    const users = Array.from({ length: 4 }, (_, i) =>
+      extractSymbols(
+        `examples/demo/u${i}.ts`,
+        'import { demoMessage } from "./msgs";\ndemoMessage;\n',
+      ),
+    );
+    const app = extractSymbols('src/app.ts', 'import { coreThing } from "./core";\ncoreThing();\n');
+    const map = renderRepoMap(rankFiles([core, demo, app, ...users]));
+    expect(map.text.split('\n')[0]).toBe('src/core.ts');
+    expect(map.text).not.toContain('examples/');
+  });
+});
+
+describe('directory imports', () => {
+  it('resolves the repository root and parent folders to their index file', () => {
+    const ctx = {
+      files: new Set(['index.js', 'lib/index.ts', 'test/app.js', 'test/deep/x.js']),
+      aliases: {},
+      packages: {},
+      goModule: null,
+    };
+    expect(resolveImport('test/app.js', '..', ctx)).toEqual(['index.js']);
+    expect(resolveImport('test/app.js', '../', ctx)).toEqual(['index.js']);
+    expect(resolveImport('test/deep/x.js', '../../lib', ctx)).toEqual(['lib/index.ts']);
+  });
+});
+
+describe('git cat-file batches', () => {
+  it('splits contents by byte size, with missing objects as null', () => {
+    const a = '{"name":"é"}\n';
+    const b = 'x';
+    const out = `abc blob ${Buffer.byteLength(a)}\n${a}\nmain:nope missing\ndef blob 1\n${b}\n`;
+    expect(parseCatFileBatch(out)).toEqual([a, null, b]);
+    expect(parseCatFileBatch('')).toEqual([]);
   });
 });

@@ -1,0 +1,13 @@
+{
+  "name": "@reflex/kit",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Aadharsh Arunn",
+  "description": "Pure helpers for Reflex scripts (shipped as @aadharsh21/reflex/kit): project detection, commit and changelog parsing, semver, diff summaries, failure extraction, renames, log and CSV profiling.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  }
+}

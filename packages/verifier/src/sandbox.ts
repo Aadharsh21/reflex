@@ -99,6 +99,12 @@ export function createSandbox(
         : null;
     if (commit) {
       git(base, ['clone', '--quiet', '--shared', '--no-checkout', root, dir]);
+      // Line endings as in the developer's working tree: a clone otherwise takes the machine's
+      // settings (core.autocrlf=true on Git for Windows), and recorded edits stop matching.
+      for (const key of ['core.autocrlf', 'core.eol', 'core.safecrlf']) {
+        const v = tryGit(root, ['config', '--get', key]);
+        if (v) git(dir, ['config', key, v]);
+      }
       git(dir, ['checkout', '--quiet', '--detach', commit]);
       for (const remote of (tryGit(dir, ['remote']) ?? '').split('\n').filter(Boolean))
         git(dir, ['remote', 'remove', remote]);

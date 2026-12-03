@@ -33,6 +33,34 @@ describe('sandbox', () => {
     }
   });
 
+  it("checks files out with the repo's own line-ending settings, not the machine's", () => {
+    // Git for Windows sets core.autocrlf=true for the whole machine; a repo that turns it off
+    // must look the same in the sandbox, or recorded edits stop matching.
+    const r = fixtureRepo();
+    const t = tempDir();
+    const before = process.env.GIT_CONFIG_GLOBAL;
+    try {
+      writeFileSync(join(r.dir, 'notes.md'), '# Notes\n\n- one\n');
+      git(r.dir, 'config', 'core.autocrlf', 'false');
+      git(r.dir, 'add', '-A');
+      git(r.dir, 'commit', '-qm', 'notes');
+      const global = join(t.dir, 'gitconfig');
+      writeFileSync(global, '[core]\n\tautocrlf = true\n');
+      process.env.GIT_CONFIG_GLOBAL = global;
+      const s = createSandbox(r.dir, git(r.dir, 'rev-parse', 'HEAD'));
+      try {
+        expect(readFileSync(join(s.dir, 'notes.md'), 'utf8')).toBe('# Notes\n\n- one\n');
+      } finally {
+        s.cleanup();
+      }
+    } finally {
+      if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = before;
+      t.cleanup();
+      r.cleanup();
+    }
+  });
+
   it('copies the working tree when there is no usable commit, skipping ignored files', () => {
     const r = fixtureRepo();
     try {

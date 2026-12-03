@@ -14,6 +14,9 @@ Running the eval task suite offline (ADR 0023) showed realistic chores that Refl
 3. **Free text is not structure.** Repeat detection read `echo "REDIS_URL=redis://..."` as a path and `echo "LOG_LEVEL=info"` as a string, so two runs of the same three-step task looked different. Arguments of `echo` and `printf` are now one `<text>` token, and `NAME=value` is `<kv>`.
 4. **Pasted command output.** A report written as a heading plus the whole output of `git log` became an AI hole ("written fresh"). New file text that contains an earlier step's whole output (trimmed, at least 12 characters, different across runs) now binds that output as a derived value, so only the text around it is compared. No model call at run time.
 
+5. **Windows line endings in the verifier.** The sandbox clone took the machine's `core.autocrlf` (true on Git for Windows) instead of the repository's, so files there could have different line endings from the developer's working tree, and a recorded multi-line edit no longer matched ("inconclusive"). The clone now copies `core.autocrlf`, `core.eol` and `core.safecrlf` from the repository before checkout. Found by the eval's end-to-end test on the Windows CI runner.
+6. **Edits on CRLF files.** Claude Code applies an Edit whose text uses `\n` to a file saved with `\r\n`; `fs.edit` needed the exact text. When the exact text is missing and the file uses `\r\n`, `fs.edit` now tries the edit with `\r\n` and keeps the file's line endings.
+
 ## Consequences
 
 - More of the common chore shapes compile with zero AI holes. Offline, every compiled task in the suite replays right on its held-out variant (8 of 8).

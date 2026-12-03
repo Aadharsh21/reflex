@@ -441,10 +441,20 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
   };
   const applyEdits = (path: string, text: string, edits: EditSpec[]): string => {
     let out = text;
-    for (const e of edits) {
-      const count = e.old === '' ? 0 : out.split(e.old).length - 1;
-      if (count === 0 || (count > 1 && !e.replaceAll)) throw new EditMismatchError(path, e.old);
-      out = e.replaceAll ? out.split(e.old).join(e.new) : out.replace(e.old, () => e.new);
+    for (const spec of edits) {
+      let e = spec;
+      let count = e.old === '' ? 0 : out.split(e.old).length - 1;
+      // Claude Code matches Edit text across line endings, so an edit recorded with \n can be
+      // meant for a file saved with \r\n (common on Windows). Try that only when the exact
+      // text is not there, and keep the file's own line endings.
+      if (count === 0 && e.old.includes('\n') && !e.old.includes('\r') && out.includes('\r\n')) {
+        const crlf = (t: string) => t.replace(/\r?\n/g, '\r\n');
+        e = { ...e, old: crlf(e.old), new: crlf(e.new) };
+        count = out.split(e.old).length - 1;
+      }
+      if (count === 0 || (count > 1 && !e.replaceAll)) throw new EditMismatchError(path, spec.old);
+      const { old, new: replacement } = e;
+      out = e.replaceAll ? out.split(old).join(replacement) : out.replace(old, () => replacement);
     }
     return out;
   };

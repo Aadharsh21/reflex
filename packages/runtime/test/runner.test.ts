@@ -360,6 +360,26 @@ describe('runtime: sh, fs, git, env, params', () => {
     expect(r.ops.filter((o) => o.kind === 'fs').length).toBeGreaterThan(5);
   });
 
+  it('applies an edit recorded with \\n line endings to a file saved with \\r\\n', async () => {
+    // Claude Code matches Edit text across line endings; on Windows files are often CRLF.
+    writeFileSync(join(repo.dir, 'CHANGELOG.md'), '# Changelog\r\n\r\n## 1.0.0\r\n');
+    const s = defineReflex({
+      name: 'crlf',
+      description: 'x',
+      run: async ({ fs }) => {
+        await fs.edit('CHANGELOG.md', {
+          old: '# Changelog\n\n',
+          new: '# Changelog\n\n## 1.1.0\n\n',
+        });
+      },
+    });
+    const r = await runScript(s, { cwd: repo.dir });
+    expect(r.status, r.error).toBe('ok');
+    expect(readFileSync(join(repo.dir, 'CHANGELOG.md'), 'utf8')).toBe(
+      '# Changelog\r\n\r\n## 1.1.0\r\n\r\n## 1.0.0\r\n',
+    );
+  });
+
   it('stats, lists and moves files, and refuses to overwrite', async () => {
     const s = defineReflex({
       name: 'moves',

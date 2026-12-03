@@ -132,7 +132,17 @@ const git: Rule = (args) => {
     case 'version':
     case 'help':
     case 'check-ignore':
+    case 'cherry':
+    case 'var':
+    case 'count-objects':
+    case 'check-ref-format':
+    case 'merge-tree':
       return 'read';
+    case 'symbolic-ref':
+      // One name reads the ref; a second argument (or --delete) changes it.
+      return has(rest, '-d', '--delete') || rest.filter((a) => !a.startsWith('-')).length > 1
+        ? 'local-write'
+        : 'read';
     case 'branch':
       return has(rest, '-d', '-D', '-m', '-M', '--delete', '--move', '-c', '-C') ||
         rest.some((a) => !a.startsWith('-'))
@@ -428,6 +438,41 @@ const tsc: Rule = (args) =>
   has(args, '--noEmit', '--version', '-v', '--help', '--showConfig') ? 'read' : 'local-write';
 const formatter: Rule = (args) =>
   has(args, '--write', '-w', '--fix', '--apply', '--apply-unsafe') ? 'local-write' : 'read';
+/** `ruff format` rewrites files unless asked only to check; `ruff check` only with `--fix`. */
+const ruff: Rule = (args) =>
+  sub(args) === 'format'
+    ? has(args, '--check', '--diff')
+      ? 'read'
+      : 'local-write'
+    : formatter(args);
+/** Build tools with a known lifecycle: publishing goals are external, the rest stay local. */
+const PUBLISH_GOAL = /(?:^|[:-])(?:deploy|publish|release|upload)/i;
+const buildTool =
+  (name: string): Rule =>
+  (args) => {
+    const goals = args.filter((a) => !a.startsWith('-'));
+    const pub = goals.find((g) => PUBLISH_GOAL.test(g));
+    if (pub) return ['external', `${name} ${pub} publishes`];
+    return goals.length === 0 && !has(args, '--version', '-v', '--help', '-h')
+      ? ['unknown', `${name} with no goal runs the default`]
+      : 'local-write';
+  };
+const dotnet: Rule = (args) => {
+  const s = sub(args) ?? '';
+  const rest = args.slice(args.indexOf(s) + 1);
+  if (s === 'nuget' && ['push', 'delete'].includes(sub(rest) ?? ''))
+    return ['external', `dotnet nuget ${sub(rest)} talks to the feed`];
+  if (['run', 'exec', 'tool', ''].includes(s)) return ['unknown', 'runs arbitrary code'];
+  if (['--version', '--info', '--list-sdks', '--list-runtimes', 'list'].includes(s)) return 'read';
+  return 'local-write';
+};
+const bundle: Rule = (args) => {
+  const s = sub(args) ?? '';
+  if (s === 'exec') return classifyArgv(args.slice(args.indexOf(s) + 1));
+  if (['list', 'show', 'outdated', 'info', 'check', 'version'].includes(s)) return 'read';
+  return 'local-write';
+};
+const linter: Rule = (args) => (has(args, '--install-types') ? 'local-write' : 'read');
 const tar: Rule = (args) => {
   const first = args[0] ?? '';
   return /x|c|r|u/.test(first.replace(/^-/, '')) || has(args, '--extract', '--create', '-x', '-c')
@@ -557,7 +602,20 @@ const TABLE: Record<string, Rule> = {
   eslint: formatter,
   prettier: formatter,
   biome: formatter,
-  ruff: formatter,
+  ruff,
+  mvn: buildTool('mvn'),
+  mvnw: buildTool('mvnw'),
+  gradle: buildTool('gradle'),
+  gradlew: buildTool('gradlew'),
+  dotnet,
+  bundle,
+  rspec: testRunner,
+  phpunit: testRunner,
+  mypy: linter,
+  pyright: linter,
+  pylint: linter,
+  flake8: linter,
+  'golangci-lint': formatter,
   black: (a) => (has(a, '--check', '--diff') ? 'read' : 'local-write'),
   gofmt: (a) => (has(a, '-w') ? 'local-write' : 'read'),
   rustfmt: (a) => (has(a, '--check') ? 'read' : 'local-write'),

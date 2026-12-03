@@ -13,7 +13,7 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const RFX = fileURLToPath(new URL('../packages/plugin/dist/rfx.mjs', import.meta.url));
@@ -222,7 +222,12 @@ const healed = rows.filter((r) => r.healed).length;
 console.log(
   `\n${healed}/${rows.length} healed (${Math.round((100 * healed) / rows.length)}%). Target: 70%.`,
 );
-console.log(
-  JSON.stringify({ date: new Date().toISOString(), platform: process.platform, rows }, null, 2),
-);
+const report = { date: new Date().toISOString(), platform: process.platform, rows };
+console.log(JSON.stringify(report, null, 2));
+// A live run (the real claude) is kept for `pnpm eval:report`; stand-in runs are not results.
+if (!process.env.REFLEX_CLAUDE_BIN && !only) {
+  const out = fileURLToPath(new URL('../eval/results/heal.json', import.meta.url));
+  mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(out, `${JSON.stringify(report, null, 2)}\n`);
+}
 process.exit(healed / rows.length >= 0.7 ? 0 : 1);

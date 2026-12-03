@@ -5,6 +5,7 @@
     "packages/*/test/**/*.ts",
     "packages/plugin/library/**/*.ts",
     "vitest.config.ts",
-    "test/**/*.ts"
+    "test/**/*.ts",
+    "eval/**/*.ts"
   ]
 }

@@ -8,3 +8,4 @@ export * from './journal.ts';
 export * from './paths.ts';
 export * from './powershell.ts';
 export * from './redact.ts';
+export * from './usage.ts';

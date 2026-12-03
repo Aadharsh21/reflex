@@ -51,7 +51,7 @@ export interface HeldOutResult extends Metered {
   params: Record<string, string>;
   /** The script the router picked, or null when it ran nothing. */
   routed: string | null;
-  /** The router offered the script and needed a one-word yes. */
+  /** A one-word yes was needed: the router offered the script, or a step waited to be allowed. */
   confirmed: boolean;
   exitCode: number | null;
   durationMs: number;

@@ -266,7 +266,8 @@ const renameSymbol: Task = {
       .map(([f]) => f);
     return [
       { bash: `grep -rlw ${p.old} src` },
-      { bash: `sed -i 's/\\b${p.old}\\b/${p.new}/g' ${files.join(' ')}` },
+      // perl -pi works the same in GNU, BSD (macOS) and Git for Windows; `sed -i` does not.
+      { bash: `perl -pi -e 's/\\b${p.old}\\b/${p.new}/g' ${files.join(' ')}` },
     ];
   },
 };
@@ -369,7 +370,9 @@ const docsVersion: Task = {
     const cur = /acme-cli@([\d.]+)/.exec(read(dir, 'README.md'))![1]!;
     return [
       { bash: 'grep -rn "acme-cli@" README.md docs' },
-      { bash: `sed -i 's/acme-cli@${esc(cur)}/acme-cli@${p.version}/g' README.md docs/install.md` },
+      {
+        bash: `sed -i.bak 's/acme-cli@${esc(cur)}/acme-cli@${p.version}/g' README.md docs/install.md && rm README.md.bak docs/install.md.bak`,
+      },
     ];
   },
 };

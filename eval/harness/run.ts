@@ -275,12 +275,12 @@ export async function runEval(o: EvalOptions): Promise<EvalOutcome> {
           ? both
             ? 'Reflex saw the repeat and compiled both runs'
             : 'the two runs differed; compiled the last one alone'
-          : (
+          : `${both ? '' : `no repeat suggested for this repo (${list.length} suggestions in all); `}${(
               text
                 .trim()
                 .split('\n')
                 .find((l) => l.trim()) ?? `rfx exited with ${r.code}`
-            ).slice(0, 200),
+            ).slice(0, 200)}`,
         calls: metered.calls,
         tokens: metered.tokens,
         costUsd: metered.costUsd,
@@ -330,6 +330,13 @@ export async function runEval(o: EvalOptions): Promise<EvalOutcome> {
         const args = splitArgs(offered).slice(1);
         r = rfx(dir, args, 'heldout');
         routed = args[1] ?? null;
+        confirmed = true;
+      }
+      // A step Reflex cannot vouch for (external or unknown) waits for a yes; give it one, as a
+      // developer would (`rfx yes` in Claude Code), without repeating the finished steps.
+      const waiting = /\(run (run_[A-Za-z0-9]+)\)/.exec(`${r.out}\n${r.err}`)?.[1];
+      if (routed && r.code === 3 && waiting && /Needs confirmation/.test(`${r.out}\n${r.err}`)) {
+        r = rfx(dir, ['resume', waiting, '--yes'], 'heldout');
         confirmed = true;
       }
       const reason = safeCheck(task, dir, p);

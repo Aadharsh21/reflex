@@ -268,7 +268,10 @@ describe('the harness end to end (offline stand-in for claude)', () => {
       const [release, fix] = r.tasks;
       expect(release!.recordings).toHaveLength(2);
       expect(release!.recordings.every((x) => x.ok)).toBe(true);
-      expect(release!.compile).toMatchObject({ path: 'accept', verified: '2/2' });
+      expect(release!.compile, JSON.stringify(release!.compile)).toMatchObject({
+        path: 'accept',
+        verified: '2/2',
+      });
       expect(release!.heldOut).toMatchObject({
         ok: true,
         calls: 0,

@@ -1,6 +1,6 @@
 # Reflex: Status
 
-Last updated: 2026-12-02
+Last updated: 2026-12-03
 
 ## Understanding (10 lines)
 
@@ -25,7 +25,7 @@ M0 to M8 are built and tested, plus a built-in library of 16 scripts (ADR 0022).
 
 ### M0 Foundation
 - [x] F0.1 pnpm monorepo, TypeScript strict (erasable syntax only), Biome, Vitest + fast-check, coverage. `pnpm i && pnpm build && pnpm test` passes on Linux.
-- [x] F0.2 CI matrix (ubuntu, macos, windows; Node 24): lint, typecheck, bundle freshness, manifest validation, tests with coverage, hook latency budget. Not yet run on GitHub (see open questions).
+- [x] F0.2 CI matrix (ubuntu, macos, windows; Node 24): lint, typecheck, bundle freshness, manifest validation, tests with coverage, hook latency budget. Runs on GitHub on every push; green on all three OSes at `ba8d75c` (2026-12-03, the end of M8 and the built-in library). The red runs before it on 2026-12-02 were real Windows bugs, each fixed in a later commit (repo paths spelled differently on Windows, folders on another drive, `sync` picking up Git for Windows' system `pull.rebase`), plus one lint failure.
 - [x] F0.3 `rfx --version`, `rfx --help`, global `--json`.
 
 ### M1 Capture
@@ -112,12 +112,12 @@ Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtim
 ## Assumptions made
 
 - `rfx resume` with no argument resumes capture; with a run id it resumes that run (FEATURES.md uses the name for both).
-- Commits use `Aadharsh21@users.noreply.github.com`. If GitHub does not link that address to the account, rewrite with the command in the open questions.
+- Commits use `Aadharsh21@users.noreply.github.com` (decided 2026-12-03). GitHub links it to the Aadharsh21 account (the commits API shows him as the author), so no history rewrite is needed.
 - The token baseline adapter (F1.6, P1) is deferred to M10, where savings are first measured.
 
 ## Risks
 
-- Real Windows sessions confirmed hooks, `rfx` on PATH, PowerShell capture and a verified saved script (ADR 0011). Next real check: do one task twice in Claude Code and confirm the end-of-turn suggestion and `rfx accept` on Windows. CI passes on all three OSes for M5.
+- Real Windows sessions confirmed hooks, `rfx` on PATH, PowerShell capture and a verified saved script (ADR 0011). Next real check: do one task twice in Claude Code and confirm the end-of-turn suggestion and `rfx accept` on Windows. CI passes on all three OSes at the latest commit (see F0.2).
 - M6 live check passed on Windows (Claude Code 2.1.332, 2026-11-28): `rfx bump the minor version` was blocked by the hook, ran `bump-version-npm` in 0.6 to 0.7 s and showed the result with no model turn. Claude Code labels it "UserPromptSubmit operation blocked by hook"; that prefix is Claude Code's and cannot be changed. `/reflex:run <task>` was blocked by the expansion hook too, and `/cost` stayed at 0 input and 0 output tokens ($0.0000) across four routed prompts. Both M6 live checks for zero tokens passed. Still to measure: how many tokens a nudged prompt saves (M10 eval).
 - Built-ins have not been run live yet; `rfx commit` and `rfx pr` need a live check of their AI call, and `ci-failure` of real `gh` output on Windows.
 - Built-in routing prefers asking to guessing on phrasing it has not seen (20% run on the held-out set, 68% with the one-word offer); more examples from real use will raise it.
@@ -126,4 +126,4 @@ Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtim
 
 ## Open questions for Aadharsh
 
-1. Commit email: is `Aadharsh21@users.noreply.github.com` right, or do you want your `ID+Aadharsh21@users.noreply.github.com` address? To switch later: `git rebase --root --exec 'git commit --amend --no-edit --reset-author'` after setting `git config user.email`.
+None right now. (Commit email settled on 2026-12-03, see Assumptions.)

@@ -196,7 +196,7 @@ function serveStatic(
   pathname: string,
   token: string,
   method: string,
-): void {
+) {
   let rel: string;
   try {
     rel = decodeURIComponent(pathname);
@@ -234,13 +234,7 @@ function serveStatic(
   send(res, 200, method === 'HEAD' ? Buffer.alloc(0) : content, type, { 'Cache-Control': cache });
 }
 
-async function api(
-  ctx: Ctx,
-  req: IncomingMessage,
-  res: ServerResponse,
-  url: URL,
-  method: string,
-): Promise<void> {
+async function api(ctx: Ctx, req: IncomingMessage, res: ServerResponse, url: URL, method: string) {
   const p = url.pathname;
   const paths = homePaths(ctx.env);
   if (method === 'GET' || method === 'HEAD') {

@@ -290,7 +290,7 @@ export interface Overview {
   scripts: number;
   pendingSuggestions: number;
   /** Last 30 days, oldest first, local midnight boundaries. */
-  days: { day: string; runs: number; saved: Money }[];
+  days: { day: string; runs: number; saved: Money; spent: Money }[];
   top: { name: string; saved: Money; runs: number }[];
   pricesAsOf: string;
 }
@@ -306,6 +306,7 @@ export function overview(ctx: Ctx, now = Date.now()): Overview {
       day: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`,
       runs: 0,
       saved: { tokens: 0, usd: 0 },
+      spent: { tokens: 0, usd: 0 },
     };
   });
   let saved = { tokens: 0, usd: 0 };
@@ -333,6 +334,10 @@ export function overview(ctx: Ctx, now = Date.now()): Overview {
       bucket.saved = {
         tokens: bucket.saved.tokens + s.saved.tokens,
         usd: bucket.saved.usd + s.saved.usd,
+      };
+      bucket.spent = {
+        tokens: bucket.spent.tokens + s.spent.tokens,
+        usd: bucket.spent.usd + s.spent.usd,
       };
     }
   }

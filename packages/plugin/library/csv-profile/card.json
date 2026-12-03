@@ -1,0 +1,63 @@
+{
+  "v": 1,
+  "name": "csv-profile",
+  "scope": "builtin",
+  "description": "Profile a CSV or TSV file of any size: column types, empty values, distinct counts, ranges, top values, duplicates and bad rows",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "file",
+      "type": "string",
+      "required": true,
+      "description": "The CSV or TSV file"
+    },
+    {
+      "name": "delimiter",
+      "type": "string",
+      "required": false,
+      "description": "Field separator (detected when left out)"
+    },
+    {
+      "name": "header",
+      "type": "boolean",
+      "required": false,
+      "description": "Whether the first row is a header (detected when left out)"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "profile data/sales.csv",
+      "params": {
+        "file": "data/sales.csv"
+      }
+    },
+    {
+      "prompt": "what columns are in users.csv",
+      "params": {
+        "file": "users.csv"
+      }
+    },
+    {
+      "prompt": "summarize the csv export.csv",
+      "params": {
+        "file": "export.csv"
+      }
+    },
+    {
+      "prompt": "check data quality of orders.tsv",
+      "params": {
+        "file": "orders.tsv"
+      }
+    }
+  ],
+  "aliases": [
+    "profile-csv",
+    "describe-csv",
+    "csv-summary",
+    "inspect-csv"
+  ],
+  "sourceHash": "1ddc82b48cbd28eaeeda6b3d98c35da108abeb187cc6b1951fcca7e93450e3e6"
+}

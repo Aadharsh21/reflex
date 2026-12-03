@@ -1,0 +1,61 @@
+{
+  "v": 1,
+  "name": "clean-branches",
+  "scope": "builtin",
+  "description": "Delete local branches whose work is already in the default branch (merged or squash-merged), keeping the rest",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "squashed",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "description": "Also delete branches that were squash-merged or rebased in"
+    },
+    {
+      "name": "keep",
+      "type": "array",
+      "required": false,
+      "default": [],
+      "description": "Branch names to keep"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "clean up my branches",
+      "params": {}
+    },
+    {
+      "prompt": "delete merged branches",
+      "params": {}
+    },
+    {
+      "prompt": "remove old local branches",
+      "params": {}
+    },
+    {
+      "prompt": "prune branches that were merged",
+      "params": {}
+    },
+    {
+      "prompt": "delete branches whose remote is gone",
+      "params": {}
+    },
+    {
+      "prompt": "delete my local branches that were merged",
+      "params": {}
+    }
+  ],
+  "aliases": [
+    "prune-branches",
+    "delete-merged-branches",
+    "branch-cleanup"
+  ],
+  "sourceHash": "c12c9b47a450865f80dc0d733bd28e208039db61a5e079f64c406f519dc09d72",
+  "requires": [
+    "git"
+  ]
+}

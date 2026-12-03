@@ -1,0 +1,84 @@
+{
+  "v": 1,
+  "name": "format",
+  "scope": "builtin",
+  "description": "Format the code and apply safe lint fixes with the project's own tools, then list what still needs a hand",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "lint",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "description": "Also apply lint autofixes, not just formatting"
+    },
+    {
+      "name": "report",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "description": "Run the linter again afterwards and list what is left"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "format the code",
+      "params": {}
+    },
+    {
+      "prompt": "fix the lint errors",
+      "params": {}
+    },
+    {
+      "prompt": "run prettier",
+      "params": {}
+    },
+    {
+      "prompt": "autofix lint issues",
+      "params": {}
+    },
+    {
+      "prompt": "clean up the formatting",
+      "params": {}
+    },
+    {
+      "prompt": "run the formatter",
+      "params": {}
+    },
+    {
+      "prompt": "format all the files",
+      "params": {}
+    },
+    {
+      "prompt": "autofix the linting",
+      "params": {}
+    },
+    {
+      "prompt": "fix the formatting issues",
+      "params": {}
+    },
+    {
+      "prompt": "auto fix the lint problems",
+      "params": {}
+    },
+    {
+      "prompt": "just format, no lint fixes",
+      "params": {
+        "lint": false
+      }
+    }
+  ],
+  "aliases": [
+    "fmt",
+    "autofix",
+    "lint-fix",
+    "fix-lint"
+  ],
+  "sourceHash": "b3aa7e34e6f1c029191c3aff9e5e977bf9e6a815773ed2d22faba3bfb4ebfcfe",
+  "requires": [
+    "file:package.json|file:pyproject.toml|file:setup.py|file:requirements.txt|file:Cargo.toml|file:go.mod|file:pom.xml|file:build.gradle|file:build.gradle.kts|file:Gemfile|file:composer.json|file:deno.json|file:*.sln|file:*.csproj"
+  ]
+}

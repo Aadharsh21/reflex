@@ -1,0 +1,116 @@
+{
+  "v": 1,
+  "name": "check",
+  "scope": "builtin",
+  "description": "Run the project checks (format, lint, type check, tests) with its own tools and show only what failed",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "only",
+      "type": "enum",
+      "required": false,
+      "default": "all",
+      "description": "Run one kind of check instead of all of them",
+      "values": [
+        "all",
+        "format",
+        "lint",
+        "types",
+        "tests",
+        "build"
+      ]
+    },
+    {
+      "name": "build",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Also run the build"
+    },
+    {
+      "name": "stopEarly",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Stop at the first check that fails"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "run the tests",
+      "params": {
+        "only": "tests"
+      }
+    },
+    {
+      "prompt": "make sure the tests pass",
+      "params": {
+        "only": "tests"
+      }
+    },
+    {
+      "prompt": "are the tests passing",
+      "params": {
+        "only": "tests"
+      }
+    },
+    {
+      "prompt": "run the tests and tell me what failed",
+      "params": {
+        "only": "tests"
+      }
+    },
+    {
+      "prompt": "run the test suite",
+      "params": {}
+    },
+    {
+      "prompt": "run lint",
+      "params": {
+        "only": "lint"
+      }
+    },
+    {
+      "prompt": "run the linter",
+      "params": {
+        "only": "lint"
+      }
+    },
+    {
+      "prompt": "typecheck the project",
+      "params": {
+        "only": "types"
+      }
+    },
+    {
+      "prompt": "does the build pass",
+      "params": {
+        "only": "build"
+      }
+    },
+    {
+      "prompt": "run all the checks",
+      "params": {}
+    },
+    {
+      "prompt": "check everything before I push",
+      "params": {}
+    },
+    {
+      "prompt": "run lint and the tests",
+      "params": {}
+    }
+  ],
+  "aliases": [
+    "checks",
+    "precheck",
+    "verify-project"
+  ],
+  "sourceHash": "1478c6e3dcff3a5ebcea754e242de333dca16ce99ee92765f3f26eac1a2dbbe3",
+  "requires": [
+    "file:package.json|file:pyproject.toml|file:setup.py|file:requirements.txt|file:Cargo.toml|file:go.mod|file:pom.xml|file:build.gradle|file:build.gradle.kts|file:Gemfile|file:composer.json|file:deno.json|file:*.sln|file:*.csproj|file:Makefile|file:justfile"
+  ]
+}

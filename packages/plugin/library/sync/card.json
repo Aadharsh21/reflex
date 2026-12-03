@@ -1,0 +1,73 @@
+{
+  "v": 1,
+  "name": "sync",
+  "scope": "builtin",
+  "description": "Bring this branch up to date with the default branch (fetch, then rebase or merge), and list any conflicts",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "strategy",
+      "type": "enum",
+      "required": false,
+      "default": "auto",
+      "description": "auto: your pull.rebase setting, else rebase a branch nobody else has, merge a pushed one",
+      "values": [
+        "auto",
+        "rebase",
+        "merge"
+      ]
+    },
+    {
+      "name": "base",
+      "type": "string",
+      "required": false,
+      "description": "Branch to sync with (default: the default branch)"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "sync with main",
+      "params": {}
+    },
+    {
+      "prompt": "update my branch with main",
+      "params": {}
+    },
+    {
+      "prompt": "rebase on main",
+      "params": {}
+    },
+    {
+      "prompt": "pull the latest main into my branch",
+      "params": {}
+    },
+    {
+      "prompt": "get the latest changes",
+      "params": {}
+    },
+    {
+      "prompt": "merge main into my branch",
+      "params": {
+        "strategy": "merge"
+      }
+    },
+    {
+      "prompt": "rebase onto the latest master",
+      "params": {
+        "strategy": "rebase"
+      }
+    }
+  ],
+  "aliases": [
+    "sync-main",
+    "update-branch",
+    "rebase-main"
+  ],
+  "sourceHash": "6bf4c9b437ef21d2190e43ae23b3fb8706f0b06eb92e81c8096b5bdcd9dee0f3",
+  "requires": [
+    "git"
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "v": 1,
+  "name": "env-check",
+  "scope": "builtin",
+  "description": "Compare the environment variables the code reads with .env.example and your .env (names only, values are never read out)",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "fix",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Add variables the code reads to .env.example (empty values); .env is never changed"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "check my env vars",
+      "params": {}
+    },
+    {
+      "prompt": "which environment variables are missing",
+      "params": {}
+    },
+    {
+      "prompt": "is my .env complete",
+      "params": {}
+    },
+    {
+      "prompt": "what env variables does this project need",
+      "params": {}
+    },
+    {
+      "prompt": "compare .env with .env.example",
+      "params": {}
+    },
+    {
+      "prompt": "add the missing variables to .env.example",
+      "params": {
+        "fix": true
+      }
+    }
+  ],
+  "aliases": [
+    "check-env",
+    "env-vars",
+    "dotenv-check"
+  ],
+  "sourceHash": "2751e01263331692467f07015ec35408c82a9e0dbfe65f99d7342f823fe36426",
+  "requires": [
+    "git"
+  ]
+}

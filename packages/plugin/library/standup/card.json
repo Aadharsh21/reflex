@@ -1,0 +1,87 @@
+{
+  "v": 1,
+  "name": "standup",
+  "scope": "builtin",
+  "description": "Summarize what I worked on: my commits since the last workday (or a week or month), grouped by day and kind, plus work in progress",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "period",
+      "type": "enum",
+      "required": false,
+      "default": "auto",
+      "description": "auto: since the start of the previous workday",
+      "values": [
+        "auto",
+        "today",
+        "yesterday",
+        "week",
+        "month"
+      ]
+    },
+    {
+      "name": "author",
+      "type": "string",
+      "required": false,
+      "description": "Whose commits (default: your git user.email)"
+    },
+    {
+      "name": "repos",
+      "type": "string",
+      "required": false,
+      "description": "A folder of repositories to include too (searched two levels deep)"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "what did I do yesterday",
+      "params": {}
+    },
+    {
+      "prompt": "write my standup update",
+      "params": {}
+    },
+    {
+      "prompt": "summarize my work this week",
+      "params": {}
+    },
+    {
+      "prompt": "what did I work on",
+      "params": {}
+    },
+    {
+      "prompt": "weekly report of my commits",
+      "params": {
+        "period": "week"
+      }
+    },
+    {
+      "prompt": "what did I work on last week",
+      "params": {
+        "period": "week"
+      }
+    },
+    {
+      "prompt": "what did I get done this month",
+      "params": {
+        "period": "month"
+      }
+    },
+    {
+      "prompt": "what did I do today",
+      "params": {
+        "period": "today"
+      }
+    }
+  ],
+  "aliases": [
+    "what-did-i-do",
+    "work-summary",
+    "weekly-report",
+    "daily-update"
+  ],
+  "sourceHash": "30f12800e4893ddd45180cadd2ec3dd3b20896e82f3db9f4e2c088c353a1883c"
+}

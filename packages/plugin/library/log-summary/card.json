@@ -1,0 +1,78 @@
+{
+  "v": 1,
+  "name": "log-summary",
+  "scope": "builtin",
+  "description": "Summarize a log file of any size: group lines into message templates (Drain), with counts, levels and time range, errors first",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "file",
+      "type": "string",
+      "required": true,
+      "description": "The log file (plain or .gz)"
+    },
+    {
+      "name": "level",
+      "type": "enum",
+      "required": false,
+      "default": "all",
+      "description": "Only show templates seen at this level or worse",
+      "values": [
+        "all",
+        "error",
+        "warn"
+      ]
+    },
+    {
+      "name": "top",
+      "type": "number",
+      "required": false,
+      "default": 15,
+      "description": "How many templates to show"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "summarize logs/app.log",
+      "params": {
+        "file": "logs/app.log"
+      }
+    },
+    {
+      "prompt": "what errors are in server.log",
+      "params": {
+        "file": "server.log",
+        "level": "error"
+      }
+    },
+    {
+      "prompt": "analyze the log file app.log",
+      "params": {
+        "file": "app.log"
+      }
+    },
+    {
+      "prompt": "group the errors in this log production.log",
+      "params": {
+        "file": "production.log",
+        "level": "error"
+      }
+    },
+    {
+      "prompt": "list the errors in app.log",
+      "params": {
+        "file": "app.log",
+        "level": "error"
+      }
+    }
+  ],
+  "aliases": [
+    "summarize-log",
+    "analyze-log",
+    "log-errors"
+  ],
+  "sourceHash": "0cdccba53235a383a256793d520ad440f6e43b84d7c2e8105cffefef6091c1d2"
+}

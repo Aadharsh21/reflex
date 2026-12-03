@@ -1,0 +1,117 @@
+{
+  "v": 1,
+  "name": "commit",
+  "scope": "builtin",
+  "description": "Commit my changes with a message in the repository’s own style, written from a compact summary of the diff",
+  "effects": [
+    "read",
+    "local-write",
+    "external"
+  ],
+  "params": [
+    {
+      "name": "message",
+      "type": "string",
+      "required": false,
+      "description": "Use this message instead of writing one"
+    },
+    {
+      "name": "stage",
+      "type": "enum",
+      "required": false,
+      "default": "auto",
+      "description": "auto: what is staged, or every change when nothing is",
+      "values": [
+        "auto",
+        "staged",
+        "all"
+      ]
+    },
+    {
+      "name": "type",
+      "type": "enum",
+      "required": false,
+      "description": "Conventional commit type to use",
+      "values": [
+        "feat",
+        "fix",
+        "refactor",
+        "perf",
+        "docs",
+        "test",
+        "build",
+        "ci",
+        "chore",
+        "style",
+        "revert"
+      ]
+    },
+    {
+      "name": "scope",
+      "type": "string",
+      "required": false,
+      "description": "Conventional commit scope to use"
+    },
+    {
+      "name": "push",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Push after committing"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "commit my changes",
+      "params": {}
+    },
+    {
+      "prompt": "commit this",
+      "params": {}
+    },
+    {
+      "prompt": "commit everything",
+      "params": {}
+    },
+    {
+      "prompt": "write a commit message and commit",
+      "params": {}
+    },
+    {
+      "prompt": "commit the staged changes",
+      "params": {}
+    },
+    {
+      "prompt": "make a commit",
+      "params": {}
+    },
+    {
+      "prompt": "commit my current work",
+      "params": {}
+    },
+    {
+      "prompt": "commit what I have so far",
+      "params": {}
+    },
+    {
+      "prompt": "commit and push",
+      "params": {
+        "push": true
+      }
+    },
+    {
+      "prompt": "commit with message \"fix typo\"",
+      "params": {
+        "message": "fix typo"
+      }
+    }
+  ],
+  "aliases": [
+    "commit-changes",
+    "git-commit"
+  ],
+  "sourceHash": "2d018811b403ea2f5011586af49c3532ac79a00e6e23d279a20d69fa9a982a05",
+  "requires": [
+    "git"
+  ]
+}

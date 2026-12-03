@@ -1,0 +1,65 @@
+{
+  "v": 1,
+  "name": "changelog",
+  "scope": "builtin",
+  "description": "Add the commits since the last release (or the last changelog edit) to CHANGELOG.md, grouped the way the file already groups them",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "since",
+      "type": "string",
+      "required": false,
+      "description": "Start after this tag or commit (default: the later of the last release tag and the last changelog edit)"
+    },
+    {
+      "name": "all",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Also list docs, tests, refactors, CI and chores"
+    },
+    {
+      "name": "file",
+      "type": "string",
+      "required": false,
+      "default": "CHANGELOG.md",
+      "description": "The changelog file"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "update the changelog",
+      "params": {}
+    },
+    {
+      "prompt": "add the recent changes to the changelog",
+      "params": {}
+    },
+    {
+      "prompt": "write changelog entries for the new commits",
+      "params": {}
+    },
+    {
+      "prompt": "put the latest commits in the changelog",
+      "params": {}
+    },
+    {
+      "prompt": "update the changelog including chores and docs",
+      "params": {
+        "all": true
+      }
+    }
+  ],
+  "aliases": [
+    "update-changelog",
+    "changelog-update",
+    "release-notes-draft"
+  ],
+  "sourceHash": "34e2314978266dd8842536d6e4d44469e5b9f3f4424adf971857c51f75cc7642",
+  "requires": [
+    "git"
+  ]
+}

@@ -1,0 +1,90 @@
+{
+  "v": 1,
+  "name": "rename-symbol",
+  "scope": "builtin",
+  "description": "Rename a name across the repository in every case style (fooBar, FooBar, foo_bar, FOO_BAR, foo-bar), including plurals and file names",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "from",
+      "type": "string",
+      "required": true,
+      "description": "The current name, in any case style"
+    },
+    {
+      "name": "to",
+      "type": "string",
+      "required": true,
+      "description": "The new name, in any case style"
+    },
+    {
+      "name": "paths",
+      "type": "string",
+      "required": false,
+      "description": "Only files matching this glob, like src/**"
+    },
+    {
+      "name": "plurals",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "description": "Also rename plurals (users → accounts)"
+    },
+    {
+      "name": "files",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "description": "Also rename files and folders whose names contain it"
+    },
+    {
+      "name": "force",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Go ahead with uncommitted changes or when the new name is already used"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "rename user to account everywhere",
+      "params": {
+        "from": "user",
+        "to": "account"
+      }
+    },
+    {
+      "prompt": "rename userProfile to accountProfile across the codebase",
+      "params": {
+        "from": "userProfile",
+        "to": "accountProfile"
+      }
+    },
+    {
+      "prompt": "rename the Widget component to Gadget",
+      "params": {
+        "from": "Widget",
+        "to": "Gadget"
+      }
+    },
+    {
+      "prompt": "replace every use of fooBar with bazQux",
+      "params": {
+        "from": "fooBar",
+        "to": "bazQux"
+      }
+    }
+  ],
+  "aliases": [
+    "rename",
+    "rename-everywhere",
+    "refactor-rename"
+  ],
+  "sourceHash": "0bcdd34db895bde42bb169232b86017bff55f88fc55a8bd28a8a5efe300bf30f",
+  "requires": [
+    "git"
+  ]
+}

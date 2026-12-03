@@ -1,0 +1,69 @@
+{
+  "v": 1,
+  "name": "ci-failure",
+  "scope": "builtin",
+  "description": "Find the latest failed GitHub Actions run for this branch and pull out just the errors from its logs",
+  "effects": [
+    "read",
+    "local-write"
+  ],
+  "params": [
+    {
+      "name": "run",
+      "type": "string",
+      "required": false,
+      "description": "A run id or URL (default: the latest failed run on this branch)"
+    },
+    {
+      "name": "branch",
+      "type": "string",
+      "required": false,
+      "description": "Branch to look at (default: the current one)"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "why did CI fail",
+      "params": {}
+    },
+    {
+      "prompt": "what failed in CI",
+      "params": {}
+    },
+    {
+      "prompt": "show me the CI errors",
+      "params": {}
+    },
+    {
+      "prompt": "check the failing GitHub Actions run",
+      "params": {}
+    },
+    {
+      "prompt": "why is the build red",
+      "params": {}
+    },
+    {
+      "prompt": "get the logs of the failed workflow",
+      "params": {}
+    },
+    {
+      "prompt": "get the errors from the last CI run",
+      "params": {}
+    },
+    {
+      "prompt": "what failed in github actions",
+      "params": {}
+    }
+  ],
+  "aliases": [
+    "why-did-ci-fail",
+    "ci-logs",
+    "failed-ci",
+    "ci-errors"
+  ],
+  "sourceHash": "331a55e886a190676d730aac72f699ad92bb47f1b90f44e41bc10e5baaeb7312",
+  "requires": [
+    "git",
+    "bin:gh"
+  ]
+}

@@ -1,0 +1,75 @@
+{
+  "v": 1,
+  "name": "dedupe-files",
+  "scope": "builtin",
+  "description": "Find files with identical contents in a folder (size, then partial hash, then full hash), and optionally move the extra copies aside",
+  "effects": [
+    "read",
+    "local-write",
+    "unknown"
+  ],
+  "params": [
+    {
+      "name": "dir",
+      "type": "string",
+      "required": false,
+      "default": ".",
+      "description": "Folder to search (all subfolders too)"
+    },
+    {
+      "name": "move",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Move each extra copy into .duplicates/ inside the folder (nothing is deleted)"
+    },
+    {
+      "name": "minSize",
+      "type": "number",
+      "required": false,
+      "default": 1,
+      "description": "Ignore files smaller than this many bytes"
+    },
+    {
+      "name": "hidden",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Include hidden files and folders"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "find duplicate files",
+      "params": {}
+    },
+    {
+      "prompt": "find duplicate photos in ~/Pictures",
+      "params": {
+        "dir": "~/Pictures"
+      }
+    },
+    {
+      "prompt": "find duplicates in downloads",
+      "params": {
+        "dir": "downloads"
+      }
+    },
+    {
+      "prompt": "move duplicate files out of the way",
+      "params": {
+        "move": true
+      }
+    },
+    {
+      "prompt": "look for duplicates",
+      "params": {}
+    }
+  ],
+  "aliases": [
+    "find-duplicates",
+    "duplicate-files",
+    "dedupe"
+  ],
+  "sourceHash": "0a4da5a0a69f0f46402ecd7b9359ed3181709cbf4d3f679b4dcdcb68d45c7691"
+}

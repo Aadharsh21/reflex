@@ -1,0 +1,81 @@
+{
+  "v": 1,
+  "name": "organize",
+  "scope": "builtin",
+  "description": "Tidy a folder by moving its loose files into subfolders by type (Images, Documents, ...) or by month, with an undo",
+  "effects": [
+    "read",
+    "local-write",
+    "unknown"
+  ],
+  "params": [
+    {
+      "name": "dir",
+      "type": "string",
+      "required": false,
+      "default": ".",
+      "description": "The folder to tidy (only files directly in it are moved)"
+    },
+    {
+      "name": "by",
+      "type": "enum",
+      "required": false,
+      "default": "type",
+      "description": "Subfolders by file type, or by year-month of the file date",
+      "values": [
+        "type",
+        "month"
+      ]
+    },
+    {
+      "name": "undo",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Put back the files the last organize moved"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "organize my downloads folder",
+      "params": {
+        "dir": "~/Downloads"
+      }
+    },
+    {
+      "prompt": "sort the files in this folder by type",
+      "params": {
+        "by": "type"
+      }
+    },
+    {
+      "prompt": "organize these photos by month",
+      "params": {
+        "by": "month"
+      }
+    },
+    {
+      "prompt": "tidy up ~/Desktop",
+      "params": {
+        "dir": "~/Desktop"
+      }
+    },
+    {
+      "prompt": "tidy up the folder",
+      "params": {}
+    },
+    {
+      "prompt": "undo the last organize",
+      "params": {
+        "undo": true
+      }
+    }
+  ],
+  "aliases": [
+    "organize-folder",
+    "tidy-folder",
+    "sort-files",
+    "clean-downloads"
+  ],
+  "sourceHash": "8eb0517ceda89d22ecc8f1bbef374b562f3b9eba3af72ade33207448952434fa"
+}

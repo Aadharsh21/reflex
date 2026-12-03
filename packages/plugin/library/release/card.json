@@ -1,0 +1,132 @@
+{
+  "v": 1,
+  "name": "release",
+  "scope": "builtin",
+  "description": "Cut a release: pick the next version from the commits (semver), bump the version files, update the changelog, commit and tag, then push and publish the GitHub release (asks first)",
+  "effects": [
+    "read",
+    "local-write",
+    "external"
+  ],
+  "params": [
+    {
+      "name": "bump",
+      "type": "enum",
+      "required": false,
+      "default": "auto",
+      "description": "auto: from the commits (breaking: major, feat: minor, else patch)",
+      "values": [
+        "auto",
+        "major",
+        "minor",
+        "patch"
+      ]
+    },
+    {
+      "name": "pre",
+      "type": "string",
+      "required": false,
+      "description": "Prerelease label, like beta or rc"
+    },
+    {
+      "name": "push",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "description": "Push the commit and tag (asks first)"
+    },
+    {
+      "name": "github",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "description": "Also publish a GitHub release with the notes, when gh is installed"
+    },
+    {
+      "name": "changelog",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "description": "Update (or start) CHANGELOG.md"
+    },
+    {
+      "name": "anyBranch",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Allow releasing from a branch other than the default one"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "cut a release",
+      "params": {}
+    },
+    {
+      "prompt": "release a new version",
+      "params": {}
+    },
+    {
+      "prompt": "make a new release",
+      "params": {}
+    },
+    {
+      "prompt": "bump the version and tag it",
+      "params": {}
+    },
+    {
+      "prompt": "prepare the release",
+      "params": {}
+    },
+    {
+      "prompt": "release a minor version",
+      "params": {
+        "bump": "minor"
+      }
+    },
+    {
+      "prompt": "release a patch version",
+      "params": {
+        "bump": "patch"
+      }
+    },
+    {
+      "prompt": "do a minor release",
+      "params": {
+        "bump": "minor"
+      }
+    },
+    {
+      "prompt": "tag a new release",
+      "params": {}
+    },
+    {
+      "prompt": "make a major release",
+      "params": {
+        "bump": "major"
+      }
+    },
+    {
+      "prompt": "cut a beta release",
+      "params": {
+        "pre": "beta"
+      }
+    },
+    {
+      "prompt": "tag a release but do not push",
+      "params": {
+        "push": false
+      }
+    }
+  ],
+  "aliases": [
+    "cut-release",
+    "new-release",
+    "version-bump",
+    "bump-version"
+  ],
+  "sourceHash": "98860aeae3c55b56d6b8d2ccde70051e4ed6bdd766abde8fe5879b4f524e78c5",
+  "requires": [
+    "git"
+  ]
+}

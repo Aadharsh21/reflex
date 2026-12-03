@@ -1,0 +1,87 @@
+{
+  "v": 1,
+  "name": "pr",
+  "scope": "builtin",
+  "description": "Write the pull request title and description for this branch from its commits and diff, then push and open it (asks first)",
+  "effects": [
+    "read",
+    "local-write",
+    "external"
+  ],
+  "params": [
+    {
+      "name": "base",
+      "type": "string",
+      "required": false,
+      "description": "Branch to merge into (default: the repository default branch)"
+    },
+    {
+      "name": "title",
+      "type": "string",
+      "required": false,
+      "description": "Use this title"
+    },
+    {
+      "name": "draft",
+      "type": "boolean",
+      "required": false,
+      "default": false,
+      "description": "Open as a draft"
+    },
+    {
+      "name": "open",
+      "type": "boolean",
+      "required": false,
+      "default": true,
+      "description": "Push the branch and open the pull request with gh (asks first)"
+    }
+  ],
+  "examples": [
+    {
+      "prompt": "open a pull request",
+      "params": {}
+    },
+    {
+      "prompt": "create a PR for this branch",
+      "params": {}
+    },
+    {
+      "prompt": "write the PR description",
+      "params": {}
+    },
+    {
+      "prompt": "make a pull request",
+      "params": {}
+    },
+    {
+      "prompt": "open a PR for this branch",
+      "params": {}
+    },
+    {
+      "prompt": "write the pull request description",
+      "params": {}
+    },
+    {
+      "prompt": "open a draft PR",
+      "params": {
+        "draft": true
+      }
+    },
+    {
+      "prompt": "write a PR description but do not open it",
+      "params": {
+        "open": false
+      }
+    }
+  ],
+  "aliases": [
+    "pull-request",
+    "open-pr",
+    "create-pr",
+    "pr-description"
+  ],
+  "sourceHash": "bfec65c09e502716133d0c4dbdff7d8ebcd13f29e60124b40a14491e6c6198f8",
+  "requires": [
+    "git"
+  ]
+}

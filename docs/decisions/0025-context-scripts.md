@@ -32,3 +32,15 @@ A large share of a fresh Claude Code session goes to finding things out again: w
 - `catch-up` and `affected-tests` read git and files only; `catch-up` fetches. Neither calls a model.
 - Routing: 70 labeled requests for the built-ins, 80% run and 9 offered for a yes, 0 wrong; held-out 31, 8 run and 12 offered, 0 wrong. One held-out question ("what context does this hook run in") is offered `context` for a yes rather than nothing.
 - Later ideas, not built: `api-routes` (route table from Express/FastAPI/Next/Go handlers), `db-schema` (tables from migrations and ORM models), `find-symbol`, `hotspots` (churn times complexity), `todo-report`, `deps-audit`.
+
+## Field test (2026-12-03)
+
+Ran the four scripts on express (CommonJS), flask (Python, uv), cobra (Go), ripgrep (Rust workspace) and vite (pnpm monorepo, 3,000 files). Found and fixed, each with a test:
+
+- `repo-map` listed nothing for express: CommonJS exports (`exports.x =`, `module.exports`, `res.send = function`) are now definitions. Examples, demos, playgrounds, fixtures and benchmarks count like tests (vite's playground had filled the top of its map).
+- `affected-tests` missed most express tests: `require('..')` (the repository root) now resolves to `index.js`. Helpers, `conftest.py` and test apps are no longer counted as tests; pytest `testpaths` is honored; a runner that excludes a file by its own config is reported as skipped, not failed.
+- `catch-up` took 19 s on vite: manifests are now read through one `git cat-file --batch` (0.5 s). Squash-merged pull requests are no longer listed twice, plain-message repos list their commits, and one dependency bump across 16 manifests is one line.
+- `context`: version probes run in parallel (vite 3.2 s to 0.75 s); root-level code is named in the layout (cobra keeps its code at the root); headings like "Overview" are not used as the project name; Go projects are named from go.mod; languages under 1% are left out of the summary; long package lists are grouped (`playground/* (79)`).
+- Session hook on flask after a new commit: 76 ms wall time including Node start; the background refresh rewrote the snapshot for the new commit within 4 s.
+
+Not run: the repositories' own test suites through `affected-tests` (running third-party code was not allowed in this environment). Running is covered by fixture tests with `node --test`.

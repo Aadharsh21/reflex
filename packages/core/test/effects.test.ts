@@ -173,6 +173,8 @@ const TABLE: [string, EffectClass][] = [
   // languages
   ['node --version', 'read'],
   ['node scripts/build.mjs', 'unknown'],
+  ['node --test test/a.test.mjs', 'local-write'],
+  ['node script.mjs --test', 'unknown'],
   ['python3 -m pytest -q', 'local-write'],
   ['python -m pip install requests', 'local-write'],
   ['python -m pip list', 'read'],

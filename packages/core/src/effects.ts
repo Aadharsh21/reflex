@@ -527,7 +527,12 @@ const python: Rule = (args) => {
   return ['unknown', 'runs arbitrary code'];
 };
 const node: Rule = (args) =>
-  has(args, '--version', '-v', '--help', '-h') ? 'read' : ['unknown', 'runs arbitrary code'];
+  has(args, '--version', '-v', '--help', '-h')
+    ? 'read'
+    : // Node's built-in test runner, classed like every other test runner (vitest, pytest).
+      args[0] === '--test'
+      ? 'local-write'
+      : ['unknown', 'runs arbitrary code'];
 const testRunner: Rule = (args) =>
   has(args, '--version', '--help', '--list', '--listTests') ? 'read' : 'local-write';
 const gem: Rule = (args) => {

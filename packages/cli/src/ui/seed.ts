@@ -58,7 +58,10 @@ const NORMAL: SeedScript[] = [
 const WORST: SeedScript[] = [
   {
     // The longest name a script can have (64 characters).
-    name: 'regenerate-all-the-localized-marketing-screenshots-for-every-supported-device'.slice(0, 64),
+    name: 'regenerate-all-the-localized-marketing-screenshots-for-every-supported-device'.slice(
+      0,
+      64,
+    ),
     description: `Rebuild screenshots for ${'every locale and device size, '.repeat(6)}then upload`,
     tokens: 9_400_000,
     runs: 1250,

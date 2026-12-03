@@ -25,7 +25,7 @@ M10 (eval harness). The harness is built and tested offline; the live run on Win
 
 ### M0 Foundation
 - [x] F0.1 pnpm monorepo, TypeScript strict (erasable syntax only), Biome, Vitest + fast-check, coverage. `pnpm i && pnpm build && pnpm test` passes on Linux.
-- [x] F0.2 CI matrix (ubuntu, macos, windows; Node 24): lint, typecheck, bundle freshness, manifest validation, tests with coverage, hook latency budget. Runs on GitHub on every push; green on all three OSes at `ba8d75c` (2026-12-03, the end of M8 and the built-in library). The red runs before it on 2026-12-02 were real Windows bugs, each fixed in a later commit (repo paths spelled differently on Windows, folders on another drive, `sync` picking up Git for Windows' system `pull.rebase`), plus one lint failure.
+- [x] F0.2 CI matrix (ubuntu, macos, windows; Node 24): lint, typecheck, bundle freshness, manifest validation, tests with coverage, hook latency budget. Runs on GitHub on every push; green on all three OSes at `5f6f4d7` (2026-12-03, the M10 harness). The red runs before it on 2026-12-02 were real Windows bugs, each fixed in a later commit (repo paths spelled differently on Windows, folders on another drive, `sync` picking up Git for Windows' system `pull.rebase`), plus one lint failure.
 - [x] F0.3 `rfx --version`, `rfx --help`, global `--json`.
 
 ### M1 Capture
@@ -107,7 +107,7 @@ Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtim
 - [x] F10.1 12 tasks with fixture repos built in code, prompts, two recording variants, a held-out variant and automatic checks; a test proves every check fails before the work and passes after it. One judgment task on purpose.
 - [x] F10.2 harness: recordings through `claude -p --output-format json` with the plugin, compile with `rfx suggest`/`accept` (or `save`), held-out through `rfx <prompt>`, every Reflex model call metered, resumable at a usage limit, plan and estimate printed first; `pnpm eval`, `pnpm eval --yes`, `pnpm eval:report`. 20 tests, including an end-to-end run with a stand-in for claude that resumes after a simulated limit.
 - [x] F10.3 report: two medians (tasks Reflex did; all tasks with misses as 0%), totals, pay-back runs, "where Reflex does not help"; chart as SVG.
-- [x] Four compiler gaps found by the harness, fixed with tests (ADR 0024). Offline: 8 of 11 everyday tasks compile, and all 8 replay right; the judgment task is refused.
+- [x] Four compiler gaps and two Windows line-ending bugs found by the harness, fixed with tests (ADR 0024). Offline: 8 of 11 everyday tasks compile, and all 8 replay right (one after a yes for a `perl -pi` step); the judgment task is refused. The end-to-end harness test passes on Windows, macOS and Linux CI.
 - [ ] Live run on Windows and benchmarks.md from it.
 
 ## M10 plan (as written before building)

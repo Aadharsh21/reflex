@@ -8,7 +8,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { newId, sha256 } from '@reflex/core/hash';
 import { homePaths, safeFileName } from '@reflex/core/home';
 import { findRepoRoot } from '@reflex/core/paths';
@@ -18,6 +18,7 @@ import {
   decide,
   type Extraction,
   extractParams,
+  isQuestion,
   Router,
   type ScriptCard,
 } from '@reflex/router';
@@ -65,11 +66,14 @@ const PASSTHROUGH = new Set([
 ]);
 
 interface Pending {
+  /** A held run waiting for `rfx yes`, or a suggested script to run on `rfx yes`. */
+  kind?: 'held' | 'suggest';
   runId: string;
   script: string;
   preview: string;
   cwd: string;
   at: number;
+  params?: Record<string, unknown>;
 }
 
 const PENDING_MS = 15 * 60_000;
@@ -171,6 +175,22 @@ async function fillMissing(
   }
 }
 
+/** Only the values the prompt gave (defaults stay implicit in the suggested command). */
+function suggestedParams(card: ScriptCard, e: Extraction): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(e.params).filter(
+      ([k]) => e.sources[k] !== 'default' && card.params.some((p) => p.name === k),
+    ),
+  );
+}
+
+/** "Did you mean `rfx check --only tests`?" with the rest as alternatives. */
+export function suggestionText(r: Extract<Resolved, { kind: 'suggest' }>, how: string): string {
+  const lines = [`Did you mean ${usage(r.card, r.params)}? ${r.card.description}`, how];
+  if (r.others.length) lines.push(`Or:\n${candidateList(r.others)}`);
+  return lines.join('\n');
+}
+
 function paramArgs(params: Record<string, unknown>): string[] {
   return Object.entries(params).flatMap(([k, v]) => [
     `--${k}`,
@@ -193,7 +213,7 @@ export function summarizeRun(script: string, runId: string, events: RunEvent[]):
       lines.push(
         `  ${e.status === 'ok' ? '✓' : '✗'} ${e.name}${e.replayed ? ' (done earlier)' : ''}`,
       );
-    if (e.t === 'log') lines.push(`  ${e.message}`);
+    if (e.t === 'log') lines.push(...e.message.split('\n').map((l) => `  ${l}`));
   }
   if (!end) {
     return {
@@ -224,7 +244,9 @@ export function summarizeRun(script: string, runId: string, events: RunEvent[]):
   const tail =
     end.status === 'failed'
       ? [`  ${end.error ?? ''}`.trimEnd(), `Resume after fixing: rfx resume ${runId}`]
-      : [];
+      : end.status === 'aborted' && end.error
+        ? [`  ${end.error.replace(/^Aborted:\s*/i, '')}`]
+        : [];
   return { status: end.status, text: [head, ...lines, ...tail].filter(Boolean).join('\n') };
 }
 
@@ -304,7 +326,13 @@ function splitArgs(text: string): string[] {
 
 export type Resolved =
   | { kind: 'text'; text: string }
-  | { kind: 'run'; card: ScriptCard; params: Record<string, unknown> };
+  | { kind: 'run'; card: ScriptCard; params: Record<string, unknown> }
+  /** Not sure enough to run, but one script stands out: offer it for a one-word yes. */
+  | { kind: 'suggest'; card: ScriptCard; params: Record<string, unknown>; others: Candidate[] };
+
+/** One candidate clearly ahead of the rest: worth offering for a yes rather than a list. */
+const SUGGEST_FIT = 0.5;
+const SUGGEST_LEAD = 0.25;
 
 /** Decide what a routed prompt means. Never throws for a user mistake; explains instead. */
 export async function resolvePrompt(
@@ -332,8 +360,25 @@ export async function resolvePrompt(
     return say(
       `No script matches "${query}". \`rfx list\` shows your scripts. (Claude was not asked; send it without \`rfx\` to ask Claude.)`,
     );
-  if (d.kind === 'ask')
+  if (d.kind === 'ask') {
+    const [first, second] = d.candidates;
+    if (
+      first &&
+      !isQuestion(query) &&
+      first.fit >= SUGGEST_FIT &&
+      (!second || first.fit - second.fit >= SUGGEST_LEAD)
+    ) {
+      const e = extractParams(query, first.card);
+      if (e.missing.length === 0)
+        return {
+          kind: 'suggest',
+          card: first.card,
+          params: suggestedParams(first.card, e),
+          others: d.candidates.slice(1),
+        };
+    }
     return say(`Not sure which script you mean. Closest:\n${candidateList(d.candidates)}`);
+  }
 
   const card = d.card;
   const e = extractParams(d.rest, card);
@@ -361,6 +406,18 @@ export async function routePrompt(
     const p = readPending(ctx, session);
     if (!p) return 'Nothing is waiting for a yes. `rfx runs` lists recent runs.';
     clearPending(ctx, session);
+    if (p.kind === 'suggest') {
+      if (!yes) return `Not running ${p.script}.`;
+      const id = newId('run_');
+      return runInBackground(
+        ctx,
+        p.script,
+        ['run', p.script, ...paramArgs(p.params ?? {}), '--run-id', id],
+        id,
+        session,
+        waitMs,
+      );
+    }
     if (!yes)
       return `Stopped before: ${p.preview}\n${p.script} did the steps before it; \`rfx resume ${p.runId} --yes\` finishes it later.`;
     const next = newId('run_');
@@ -375,6 +432,21 @@ export async function routePrompt(
   }
   const r = await resolvePrompt(ctx, text, opts);
   if (r.kind === 'text') return r.text;
+  if (r.kind === 'suggest') {
+    const file = pendingFile(ctx, session);
+    mkdirSync(dirname(file), { recursive: true });
+    const p: Pending = {
+      kind: 'suggest',
+      runId: '',
+      script: r.card.name,
+      preview: `run ${r.card.name}`,
+      cwd: ctx.cwd,
+      at: Date.now(),
+      params: r.params,
+    };
+    writeFileSync(file, JSON.stringify(p));
+    return suggestionText(r, 'Reply `rfx yes` to run it.');
+  }
   const runId = newId('run_');
   return runInBackground(
     ctx,

@@ -4,7 +4,7 @@ import { chainCommand } from './chain.ts';
 import { builtinsCommand, ejectCommand, indexBuiltins } from './commands/builtins.ts';
 import { doctor } from './commands/doctor.ts';
 import { importCommand } from './commands/import.ts';
-import { promptCommand, resolvePrompt } from './commands/prompt.ts';
+import { promptCommand, resolvePrompt, suggestionText } from './commands/prompt.ts';
 import { saveCommand } from './commands/save.ts';
 import {
   editCommand,
@@ -351,6 +351,10 @@ async function routeFromTerminal(words: string[], json: boolean): Promise<number
     if (r.kind === 'text') {
       // Nothing ran: no match, a question, or a missing parameter.
       ctx.out(r.text);
+      return 1;
+    }
+    if (r.kind === 'suggest') {
+      ctx.out(suggestionText(r, 'Run that command to go ahead.'));
       return 1;
     }
     const args = Object.entries(r.params).flatMap(([k, v]) => [

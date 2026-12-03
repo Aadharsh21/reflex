@@ -138,7 +138,12 @@ function printer(ctx: Ctx, verbose: boolean): (e: RunEvent) => void {
         }
         break;
       case 'log':
-        ctx.err(`  ${e.message}`);
+        ctx.err(
+          e.message
+            .split('\n')
+            .map((l) => `  ${l}`)
+            .join('\n'),
+        );
         break;
       default:
         break;

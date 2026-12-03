@@ -41,6 +41,8 @@ function env(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     REFLEX_NO_BACKGROUND: '1',
     // Tests never call the real claude -p.
     REFLEX_NO_LLM: '1',
+    // These suites test the mechanics with the user's own scripts; built-ins have their own.
+    REFLEX_NO_BUILTINS: '1',
     ...extra,
   };
 }
@@ -1344,5 +1346,78 @@ export default defineReflex({ name: '${name}', description: '${name}', run() {} 
       'will not suggest deploy after build',
     );
     expect(rfx(['run', 'build']).err).not.toContain('You usually run');
+  });
+});
+
+describe('built-in scripts', () => {
+  const on = { REFLEX_NO_BUILTINS: '' };
+  const prompt = (text: string, session = 'sess-builtin') => {
+    const r = spawnSync(process.execPath, [HOOK, 'user-prompt-submit'], {
+      input: JSON.stringify({ session_id: session, cwd: repo.dir, prompt: text }),
+      env: env(on),
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    return r.stdout ? (JSON.parse(r.stdout) as HookOut) : null;
+  };
+
+  it('lists them, and says which apply here', () => {
+    const r = rfx(['builtins'], on);
+    expect(r.code).toBe(0);
+    for (const name of ['check', 'commit', 'release', 'log-summary', 'organize'])
+      expect(r.out).toContain(name);
+    expect(r.out).toMatch(/ci-failure\s+(?:ready|needs the gh command)/);
+    expect(rfx(['list'], on).out).toMatch(/Built in \(16\): changelog, check, ci-failure/);
+  });
+
+  it('runs one from a Claude Code prompt with no model call, and holds before a push', () => {
+    writeFileSync(join(repo.dir, 'notes.txt'), 'hello\n');
+    const out = prompt('rfx commit --message "add notes" --push')!;
+    expect(out.decision).toBe('block');
+    expect(out.reason).toContain('commit paused before an external effect');
+    expect(git(repo.dir, 'log', '-1', '--format=%s')).toBe('add notes');
+    const before = git(repo.remote, 'rev-parse', 'main');
+    expect(prompt('rfx yes')!.reason).toMatch(/✓ commit done/);
+    expect(git(repo.remote, 'rev-parse', 'main')).not.toBe(before);
+  });
+
+  it('offers a clear but uncertain match for a one-word yes', () => {
+    const out = prompt('rfx refresh the changelog please')!;
+    expect(out.reason).toMatch(/Did you mean rfx changelog\?/);
+    expect(out.reason).toContain('Reply `rfx yes` to run it.');
+    expect(prompt('rfx yes')!.reason).toMatch(/✓ changelog done/);
+    expect(readFileSync(join(repo.dir, 'CHANGELOG.md'), 'utf8')).toContain('- Add x');
+  });
+
+  it('gives way to your own script of the same name, and can be ejected, changed back and turned off', () => {
+    writeScript(
+      'check',
+      `import { defineReflex } from '@aadharsh21/reflex/runtime';
+export default defineReflex({ name: 'check', description: 'my own checks', run: ({ log }) => log('mine') });
+`,
+    );
+    expect(rfx(['run', 'check'], on).err).toContain('mine');
+    expect(rfx(['rm', 'check', '--yes'], on).code).toBe(0);
+    expect(rfx(['eject', 'standup'], on).out).toMatch(/Copied standup to .*standup[\\/]script\.ts/);
+    expect(rfx(['list'], on).out).toMatch(/standup\s+global/);
+    expect(rfx(['rm', 'standup', '--yes'], on).code).toBe(0);
+    expect(rfx(['rm', 'standup', '--yes'], on).err).toMatch(/built in and cannot be deleted/);
+    expect(rfx(['builtins', 'off', 'standup'], on).out).toBe('Built-in standup is off.\n');
+    expect(rfx(['list'], on).out).not.toMatch(/standup/);
+    expect(rfx(['builtins', 'on'], on).out).toBe('Built-in scripts are on.\n');
+  });
+
+  it('is not offered where it cannot work, and says why when run anyway', () => {
+    const outside = tempDir();
+    try {
+      const r = rfx(['run', 'commit'], on, outside.dir);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain('commit needs a git repository, which is not here.');
+      expect(rfx(['commit', 'my', 'changes'], on, outside.dir).out).not.toContain(
+        'Did you mean rfx commit',
+      );
+    } finally {
+      outside.cleanup();
+    }
   });
 });

@@ -174,7 +174,9 @@ describe('sync', () => {
     r.commit('feat: theirs', { 'src/theirs.ts': 't\n' });
     r.git('push', '-q');
     r.git('switch', '-q', 'feat');
-    const res = await run(sync, r.dir);
+    // Git for Windows writes pull.rebase=false into its system config, and sync follows that
+    // setting; leave it out to test the choice sync makes on its own.
+    const res = await run(sync, r.dir, {}, { env: { GIT_CONFIG_NOSYSTEM: '1' } });
     expect(res.status).toBe('ok');
     expect(res.logs).toMatch(/Rebased feat onto origin\/main: 1 new commit underneath your 1/);
     expect(r.git('log', '--format=%s', '-3')).toBe('feat: mine\nfeat: theirs\nchore: init');

@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { ShResult } from './shell.ts';
 
 /** Runtime API version. Bump the major when a change can break existing scripts. */
-export const RUNTIME_API_VERSION = '1.0.0';
+export const RUNTIME_API_VERSION = '1.1.0';
 
 /** How a run treats side effects. */
 export type RunMode =
@@ -58,7 +58,23 @@ export interface EditSpec {
   replaceAll?: boolean;
 }
 
-/** Workspace file access. Paths are relative to the run's working directory. */
+/** What `fs.stat` reports about a path. */
+export interface FileInfo {
+  size: number;
+  mtimeMs: number;
+  isDirectory: boolean;
+}
+
+/** One entry of `fs.list`. */
+export interface DirEntry {
+  name: string;
+  isDirectory: boolean;
+}
+
+/**
+ * Workspace file access. Paths are relative to the run's working directory. Writes outside it
+ * count as `unknown` effects, so they ask first like anything external.
+ */
 export interface ReflexFs {
   read(path: string): Promise<string>;
   readJson<T = unknown>(path: string): Promise<T>;
@@ -73,6 +89,15 @@ export interface ReflexFs {
   edit(path: string, ...edits: EditSpec[]): Promise<void>;
   remove(path: string): Promise<void>;
   mkdir(path: string): Promise<void>;
+  /** Size, modification time and kind, or `null` if nothing is there. (Since 1.1.0.) */
+  stat(path: string): Promise<FileInfo | null>;
+  /** Entries of a directory, sorted by name. (Since 1.1.0.) */
+  list(path: string): Promise<DirEntry[]>;
+  /**
+   * Move or rename a file or folder, creating the target's parent folders. Refuses to replace
+   * an existing target unless `overwrite` is set. Works across drives. (Since 1.1.0.)
+   */
+  move(from: string, to: string, opts?: { overwrite?: boolean }): Promise<void>;
 }
 
 export interface HttpResponse {
@@ -185,6 +210,18 @@ export interface ReflexDefinition<S extends z.ZodType = z.ZodType> {
   output?: z.ZodType;
   /** For chains: the scripts it runs, in order (shown by `rfx list`, used by the router). */
   chain?: string[];
+  /**
+   * Prompts that should run this script, for the router (recorded runs add their own). A string
+   * is a prompt with no parameters; an object also says which parameters it implies. (Since 1.1.0.)
+   */
+  examples?: (string | { prompt: string; params?: Record<string, unknown> })[];
+  /**
+   * What must be present for the script to make sense, checked before it is offered or run:
+   * `git` (inside a repository), `file:<path>` (relative to the repository root, or the working
+   * folder outside one), `bin:<name>` (a program on PATH), or several joined with `|` meaning
+   * any one of them. (Since 1.1.0.)
+   */
+  requires?: string[];
   run(ctx: RunContext<z.output<S>>): unknown | Promise<unknown>;
 }
 

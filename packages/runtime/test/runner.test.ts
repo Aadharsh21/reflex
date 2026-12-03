@@ -360,6 +360,66 @@ describe('runtime: sh, fs, git, env, params', () => {
     expect(r.ops.filter((o) => o.kind === 'fs').length).toBeGreaterThan(5);
   });
 
+  it('stats, lists and moves files, and refuses to overwrite', async () => {
+    const s = defineReflex({
+      name: 'moves',
+      description: 'x',
+      run: async ({ fs }) => {
+        await fs.write('in/a.txt', 'aaa');
+        await fs.write('in/b.txt', 'b');
+        await fs.mkdir('in/sub');
+        const listed = await fs.list('in');
+        const info = await fs.stat('in/a.txt');
+        const missing = await fs.stat('in/none.txt');
+        await fs.move('in/a.txt', 'out/deep/a.txt');
+        let refused = '';
+        try {
+          await fs.move('in/b.txt', 'out/deep/a.txt');
+        } catch (e) {
+          refused = (e as Error).message;
+        }
+        await fs.move('in/b.txt', 'out/deep/a.txt', { overwrite: true });
+        return { listed, size: info?.size, dir: info?.isDirectory, missing, refused };
+      },
+    });
+    const r = await runScript(s, { cwd: repo.dir });
+    expect(r.status).toBe('ok');
+    expect(r.returned).toMatchObject({
+      listed: [
+        { name: 'a.txt', isDirectory: false },
+        { name: 'b.txt', isDirectory: false },
+        { name: 'sub', isDirectory: true },
+      ],
+      size: 3,
+      dir: false,
+      missing: null,
+    });
+    expect((r.returned as { refused: string }).refused).toMatch(/already exists/);
+    expect(readFileSync(join(repo.dir, 'out/deep/a.txt'), 'utf8')).toBe('b');
+    expect(existsSync(join(repo.dir, 'in/a.txt'))).toBe(false);
+
+    // A dry run reads but moves nothing; a move out of the workspace is not a local write.
+    const dry = await runScript(
+      defineReflex({
+        name: 'dry-move',
+        description: 'x',
+        run: async ({ fs }) => fs.move('out/deep/a.txt', 'gone.txt'),
+      }),
+      { cwd: repo.dir, mode: 'dry-run' },
+    );
+    expect(dry.status).toBe('ok');
+    expect(existsSync(join(repo.dir, 'out/deep/a.txt'))).toBe(true);
+    const escape = await runScript(
+      defineReflex({
+        name: 'move-out',
+        description: 'x',
+        run: async ({ fs }) => fs.move('out/deep/a.txt', '../elsewhere.txt'),
+      }),
+      { cwd: repo.dir },
+    );
+    expect(escape.errorName).toBe('UndeclaredEffectError');
+  });
+
   it('treats writes outside the workspace as unknown effects', async () => {
     const s = defineReflex({
       name: 'escape',

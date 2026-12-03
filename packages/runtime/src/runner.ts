@@ -1,11 +1,12 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { appendFileSync, mkdirSync } from 'node:fs';
-import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { canonicalCommand } from '@reflex/core/bash';
 import {
   classifyShell,
   type EffectClass,
+  maxEffect,
   needsConfirmation,
   usesNetwork,
 } from '@reflex/core/effects';
@@ -456,12 +457,67 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
         'read',
         `exists ${p}`,
         () =>
-          readFile(abs(p)).then(
+          stat(abs(p)).then(
             () => true,
-            (e: NodeJS.ErrnoException) => e.code === 'EISDIR',
+            () => false,
           ),
         false,
       ),
+    stat: (p) =>
+      fsOp(
+        'read',
+        `stat ${p}`,
+        () =>
+          stat(abs(p)).then(
+            (st) => ({ size: st.size, mtimeMs: st.mtimeMs, isDirectory: st.isDirectory() }),
+            () => null,
+          ),
+        null,
+      ),
+    list: (p) =>
+      fsOp(
+        'read',
+        `list ${p}`,
+        async () =>
+          (await readdir(abs(p), { withFileTypes: true }))
+            .map((d) => ({ name: d.name, isDirectory: d.isDirectory() }))
+            .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)),
+        [],
+      ),
+    move: (from, to, opts = {}) => {
+      const effect = maxEffect(writeEffect(from), writeEffect(to));
+      return fsOp(
+        effect,
+        `move ${from} -> ${to}`,
+        async () => {
+          const src = abs(from);
+          const dest = abs(to);
+          await stat(src); // a missing source fails here, with the usual ENOENT
+          if (
+            !opts.overwrite &&
+            (await stat(dest).then(
+              () => true,
+              () => false,
+            ))
+          )
+            throw new ReflexError(`Not moving ${from}: ${to} already exists`);
+          await mkdir(dirname(dest), { recursive: true });
+          try {
+            await rename(src, dest);
+          } catch (e) {
+            if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e;
+            // Another drive or file system: copy, then remove the original.
+            await cp(src, dest, {
+              recursive: true,
+              force: !!opts.overwrite,
+              errorOnExist: !opts.overwrite,
+            });
+            await rm(src, { recursive: true, force: true });
+          }
+        },
+        undefined,
+      );
+    },
     glob: (pattern) =>
       fsOp(
         'read',

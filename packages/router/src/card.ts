@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import {
+  builtinEnabled,
+  builtinRoot,
+  builtinSettings,
+  unmetRequirements,
+} from '@reflex/core/builtins';
 import { homePaths } from '@reflex/core/home';
 import { findRepoRoot } from '@reflex/core/paths';
 
@@ -21,13 +27,16 @@ export interface ParamCard {
 export interface ScriptCard {
   v: 1;
   name: string;
-  scope: 'project' | 'global';
+  /** Built-in scripts ship with Reflex and lose to any script of the user's with a close match. */
+  scope: 'project' | 'global' | 'builtin';
   description: string;
   effects: string[];
   params: ParamCard[];
   /** Prompts of the recorded runs the script was verified against, with their parameters. */
   examples: { prompt: string; params: Record<string, unknown> }[];
   aliases: string[];
+  /** What must be present for the script to make sense (see `defineReflex`'s `requires`). */
+  requires?: string[];
   /** sha256 of script.ts when the card was written; a mismatch means the card is stale. */
   sourceHash: string;
   /** Size and modification time of script.ts then: if both match, the hash is not re-read. */
@@ -95,11 +104,28 @@ function scan(root: string, scope: ScriptCard['scope'], out: CardRead, seen: Set
   }
 }
 
-/** Every script visible from `cwd`: project scripts first, then global ones with other names. */
+/**
+ * Every script visible from `cwd`: project scripts first, then global ones, then built-in ones,
+ * each hidden by an earlier one with the same name. Scripts whose `requires` are not met here
+ * (a git script outside a repository) are left out.
+ */
 export function readCards(cwd: string, env: NodeJS.ProcessEnv = process.env): CardRead {
   const out: CardRead = { cards: [], stale: [] };
   const seen = new Set<string>();
   scan(join(findRepoRoot(cwd), '.reflex', 'scripts'), 'project', out, seen);
   scan(homePaths(env).globalScripts, 'global', out, seen);
+  const builtins = builtinRoot(env);
+  if (builtins) {
+    const settings = builtinSettings(env);
+    const before = out.cards.length;
+    scan(builtins, 'builtin', out, seen);
+    // Built-in cards are written at build time; a stale one is a packaging bug, not user work.
+    out.stale = out.stale.filter((d) => !d.startsWith(builtins));
+    out.cards = [
+      ...out.cards.slice(0, before),
+      ...out.cards.slice(before).filter((c) => builtinEnabled(c.name, settings)),
+    ];
+  }
+  out.cards = out.cards.filter((c) => unmetRequirements(c.requires, cwd, env).length === 0);
   return out;
 }

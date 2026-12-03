@@ -177,7 +177,15 @@ export class Router {
     const rest = text.trim().replace(/^\S+\s*/, '');
     for (const d of this.docs) {
       const names = [d.card.name, ...d.card.aliases.map((a) => a.toLowerCase())];
-      if (names.includes(first)) return { card: d.card, rest };
+      if (!names.includes(first)) continue;
+      // Built-in names are ordinary words ("check", "format"): they count as the script's name
+      // only when the rest is parameters ("release minor"), not a sentence about something else.
+      if (
+        d.card.scope === 'builtin' &&
+        !intentOf(rest).every((w) => d.words.has(w) || d.values.has(w))
+      )
+        continue;
+      return { card: d.card, rest };
     }
     return null;
   }
@@ -189,6 +197,8 @@ export class Router {
       fit: this.fit(query, d),
       bm25: this.bm25(query, d),
     }));
+    // On equal fit, the user's own scripts come first.
+    const own = (c: Candidate) => (c.card.scope === 'builtin' ? 1 : 0);
     const byFit = [...scored].sort((a, b) => b.fit - a.fit);
     const byBm25 = [...scored].sort((a, b) => b.bm25 - a.bm25);
     const rrf = new Map<Candidate, number>();
@@ -198,17 +208,22 @@ export class Router {
       });
     return scored
       .filter((c) => c.fit > 0 || c.bm25 > 0)
-      .sort((a, b) => rrf.get(b)! - rrf.get(a)! || b.fit - a.fit);
+      .sort((a, b) => rrf.get(b)! - rrf.get(a)! || b.fit - a.fit || own(a) - own(b));
   }
 
   route(text: string, t: MatchThresholds = DEFAULT_MATCH): RouteDecision {
     const exact = this.exact(text);
     if (exact) return { kind: 'run', card: exact.card, fit: 1, exact: true, rest: exact.rest };
     const ranked = this.rank(text);
-    const [top, second] = ranked;
+    const [top] = ranked;
     if (!top) return { kind: 'none' };
-    const bestOther = Math.max(0, ...ranked.slice(1).map((c) => c.fit));
-    if (top.fit >= t.run && top.fit - bestOther >= t.margin && (!second || top.fit >= second.fit))
+    // The user's own script beats a built-in one that fits about as well: it encodes how they
+    // work. (A built-in still has to beat every user script by the margin to run.)
+    const rivals = ranked
+      .slice(1)
+      .filter((c) => !(top.card.scope !== 'builtin' && c.card.scope === 'builtin'));
+    const bestOther = Math.max(0, ...rivals.map((c) => c.fit));
+    if (top.fit >= t.run && top.fit - bestOther >= t.margin && top.fit >= bestOther)
       return { kind: 'run', card: top.card, fit: top.fit, exact: false, rest: text };
     const candidates = ranked.filter((c) => c.fit >= t.candidate).slice(0, 3);
     return candidates.length ? { kind: 'ask', candidates } : { kind: 'none' };

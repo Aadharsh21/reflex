@@ -8,7 +8,14 @@ import { findRepoRoot, toPosix } from '@reflex/core/paths';
 import { claudeCli } from '@reflex/llm';
 import type { Ctx } from '../env.ts';
 import { c } from '../format.ts';
-import { findScript, isValidName, listScripts, type Scope, type ScriptEntry } from '../library.ts';
+import {
+  findScript,
+  isUserEntry,
+  isValidName,
+  listScripts,
+  type Scope,
+  type ScriptEntry,
+} from '../library.ts';
 import { findOverlap, scriptEpisodeIds, verifyAndPromote } from '../promote.ts';
 
 export interface SaveOptions {
@@ -99,6 +106,12 @@ export async function mergeInto(
   fresh: Episode[],
   useLlm: boolean,
 ): Promise<number> {
+  if (!isUserEntry(target)) {
+    ctx.err(
+      `${target.name} is a built-in script. Save this as a new script (--new), or \`rfx eject ${target.name}\` first to merge into your own copy.`,
+    );
+    return 1;
+  }
   const store = ctx.store();
   const own = scriptEpisodeIds(target)
     .map((id) => store.episode(id))

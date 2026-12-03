@@ -1,6 +1,7 @@
 import { Command, Option } from 'commander';
 import { refreshCards } from './cards.ts';
 import { chainCommand } from './chain.ts';
+import { builtinsCommand, ejectCommand, indexBuiltins } from './commands/builtins.ts';
 import { doctor } from './commands/doctor.ts';
 import { importCommand } from './commands/import.ts';
 import { promptCommand, resolvePrompt } from './commands/prompt.ts';
@@ -208,8 +209,10 @@ export function buildProgram(
     .command('index')
     .description('refresh what the router knows about each script (run automatically)')
     .option('--quiet', 'print nothing')
+    .addOption(new Option('--builtins', 'write the cards of the built-in library').hideHelp())
     .action(
-      wrap(async (ctx, o: { quiet?: boolean }) => {
+      wrap(async (ctx, o: { quiet?: boolean; builtins?: boolean }) => {
+        if (o.builtins) return indexBuiltins(ctx);
         const cards = await refreshCards(ctx.cwd, ctx.env);
         if (!o.quiet)
           ctx.out(ctx.json ? JSON.stringify(cards, null, 2) : `Indexed ${cards.length} scripts.`);
@@ -305,6 +308,15 @@ export function buildProgram(
     .command('dismiss <suggestion>')
     .description('never suggest this repeat again')
     .action(wrap((ctx, id: string) => dismissCommand(ctx, id)));
+  program
+    .command('builtins [action] [name]')
+    .description('list the scripts that ship with Reflex; `on`/`off` [name] switches them')
+    .action(wrap((ctx, action?: string, name?: string) => builtinsCommand(ctx, action, name)));
+  program
+    .command('eject <name>')
+    .description('copy a built-in script into your library so you can change it')
+    .option('--project', 'into this repo (.reflex/scripts) instead of your global library')
+    .action(wrap((ctx, name: string, o: { project?: boolean }) => ejectCommand(ctx, name, o)));
   program
     .command('list')
     .alias('ls')

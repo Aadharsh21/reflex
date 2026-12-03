@@ -157,7 +157,13 @@ export interface GitHelpers {
 
 export interface EnvHelpers {
   get(name: string): string | undefined;
+  /** The run's working directory (the repository root inside a repository). */
   readonly cwd: string;
+  /**
+   * The folder the user ran the script from: `cwd` or a folder below it. Resolve paths the user
+   * typed against this. (Since 1.1.0.)
+   */
+  readonly invokedFrom: string;
   readonly os: NodeJS.Platform;
   /** Current time; pinned to the recorded time during verification. */
   now(): Date;

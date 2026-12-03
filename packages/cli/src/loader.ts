@@ -12,15 +12,21 @@ let registered = false;
  * shipped with the plugin, so scripts run with no install step. Node strips TypeScript types
  * itself (ADR 0002).
  */
-export function registerRuntimeAlias(runtimeFile = distFile('runtime.mjs')): void {
+export function registerRuntimeAlias(
+  runtimeFile = distFile('runtime.mjs'),
+  kitFile = distFile('kit.mjs'),
+): void {
   if (registered) return;
   registered = true;
   const url = pathToFileURL(runtimeFile).href;
+  const kit = pathToFileURL(kitFile).href;
   registerHooks({
     resolve(specifier, context, nextResolve) {
       if (specifier === '@aadharsh21/reflex/runtime' || specifier === '@aadharsh21/reflex') {
         return { url, format: 'module', shortCircuit: true };
       }
+      if (specifier === '@aadharsh21/reflex/kit')
+        return { url: kit, format: 'module', shortCircuit: true };
       return nextResolve(specifier, context);
     },
   });

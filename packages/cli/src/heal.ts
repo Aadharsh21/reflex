@@ -18,7 +18,7 @@ import type { RunResult } from '@reflex/runtime/runner';
 import { paramCards, writeCard } from './cards.ts';
 import type { Ctx } from './env.ts';
 import { c, clip } from './format.ts';
-import type { ScriptEntry } from './library.ts';
+import { isUserEntry, type ScriptEntry } from './library.ts';
 import { loadScript } from './loader.ts';
 import { type Case, verifyAndPromote } from './promote.ts';
 
@@ -191,6 +191,15 @@ export async function healFailedRun(ctx: Ctx, h: HealInput): Promise<number | nu
     return null;
   }
   if (ctx.env.REFLEX_NO_LLM === '1' || ctx.env.REFLEX_NO_HEAL === '1') return null;
+  if (!isUserEntry(h.entry)) {
+    ctx.err(
+      c.yellow(
+        `${h.def.name} is a built-in script, so Reflex does not repair it on its own. \`rfx eject ${h.def.name}\` makes it yours to change.`,
+      ),
+    );
+    return null;
+  }
+  const entry = h.entry;
 
   const name = h.def.name;
   const before = readFileSync(h.entry.file, 'utf8');
@@ -246,7 +255,7 @@ export async function healFailedRun(ctx: Ctx, h: HealInput): Promise<number | nu
   if (cases.length > 0) {
     const r = await verifyAndPromote(ctx, {
       name,
-      scope: h.entry.scope,
+      scope: entry.scope,
       source: proposal.source,
       cases,
       replace: h.entry,

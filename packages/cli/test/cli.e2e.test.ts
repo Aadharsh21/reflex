@@ -93,7 +93,7 @@ describe('rfx library and runs', () => {
     expect(rfx(['edit', 'hello']).out.trim()).toMatch(/script\.ts$/);
     expect(rfx(['rm', 'hello']).code).toBe(1); // needs --yes without a TTY
     expect(rfx(['rm', 'hello', '--yes']).code).toBe(0);
-    expect(rfx(['list']).out).toContain('No scripts yet');
+    expect(rfx(['list']).out).toContain('No scripts of your own yet');
     expect(rfx(['run', 'hello']).code).toBe(1);
   });
 

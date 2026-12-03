@@ -1,4 +1,5 @@
-// Bundles the three files the plugin ships: the capture hook, the rfx CLI and the runtime SDK.
+// Bundles the files the plugin ships: the capture hook, the rfx CLI, the runtime SDK and the kit
+// of helpers for scripts. Then writes the router cards of the built-in script library.
 // The plugin is installed by copying its folder, with no `npm install`, so every bundle must be
 // self-contained. The output is committed and CI checks it is up to date (see ADR 0001).
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -22,6 +23,7 @@ const zodFromRuntime = {
 const entries = [
   { in: 'packages/capture/src/hook.ts', out: 'hook.mjs', plugins: [] },
   { in: 'packages/runtime/src/index.ts', out: 'runtime.mjs', plugins: [] },
+  { in: 'packages/kit/src/index.ts', out: 'kit.mjs', plugins: [] },
   { in: 'packages/cli/src/main.ts', out: 'rfx.mjs', plugins: [zodFromRuntime] },
 ];
 
@@ -54,3 +56,15 @@ for (const e of entries) {
     console.log(`  ${e.out.padEnd(12)} ${(bytes / 1024).toFixed(1)} KB`);
   }
 }
+
+// Router cards for the built-in library (loading each script also proves it still imports).
+const { execFileSync } = await import('node:child_process');
+execFileSync(process.execPath, [join(out, 'rfx.mjs'), 'index', '--builtins', '--quiet'], {
+  cwd: root,
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    REFLEX_NO_BUILTINS: '',
+    REFLEX_LIBRARY_DIR: join(root, 'packages/plugin/library'),
+  },
+});

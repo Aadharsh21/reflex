@@ -166,6 +166,8 @@ export interface RunOptions {
   allowExternal?: boolean;
   /** Recordings to replay in verify mode. */
   cassette?: Cassette;
+  /** The folder the user started the run from, when it differs from `cwd` (a subfolder). */
+  invokedFrom?: string;
   /** Runs another script for `ctx.call` (the CLI provides it; absent, `call` fails). */
   call?: (name: string, params: Record<string, unknown>) => Promise<unknown>;
   /** Events of an earlier run; its completed steps are skipped and their outputs reused. */
@@ -793,6 +795,7 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
   const env = {
     get: (name: string) => opts.env?.[name] ?? process.env[name],
     cwd,
+    invokedFrom: opts.invokedFrom ? resolve(cwd, opts.invokedFrom) : cwd,
     os: process.platform,
     now,
     today: () => localDate(now()),

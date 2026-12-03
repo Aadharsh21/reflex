@@ -8,7 +8,7 @@ import { writeCard } from '../cards.ts';
 import type { Ctx } from '../env.ts';
 import { c } from '../format.ts';
 import { readCases, replaceWithVersion, shapeOf } from '../heal.ts';
-import { findScript } from '../library.ts';
+import { ejectScript, findScript, isUserEntry, type Scope, type ScriptEntry } from '../library.ts';
 import { loadScript } from '../loader.ts';
 import { verifyAndPromote } from '../promote.ts';
 
@@ -23,8 +23,8 @@ export async function tweakCommand(
   request: string,
   opts: { yes?: boolean; llm?: LlmBackend },
 ): Promise<number> {
-  const entry = findScript(name, ctx.cwd, ctx.env);
-  if (!entry) {
+  const found = findScript(name, ctx.cwd, ctx.env);
+  if (!found) {
     ctx.err(`No script named "${name}". \`rfx list\` shows your scripts.`);
     return 1;
   }
@@ -35,6 +35,18 @@ export async function tweakCommand(
   if (ctx.env.REFLEX_NO_LLM === '1') {
     ctx.err('Tweaks need Claude (REFLEX_NO_LLM is set).');
     return 1;
+  }
+  // A built-in script is copied into the global library first; the copy is what changes.
+  let entry: ScriptEntry & { scope: Scope };
+  if (isUserEntry(found)) entry = found;
+  else {
+    entry = ejectScript(found, 'global', ctx.cwd, ctx.env) as ScriptEntry & { scope: Scope };
+    if (!ctx.json)
+      ctx.err(
+        c.dim(
+          `${name} is built in; changing your own copy (rfx rm ${name} goes back to the built-in one).`,
+        ),
+      );
   }
   const before = readFileSync(entry.file, 'utf8');
   const def: DefinedReflex = await loadScript(entry.file);

@@ -74,20 +74,36 @@ function examples(dir: string): ScriptCard['examples'] {
   return out;
 }
 
+/** Example prompts the script declares itself (`examples` in `defineReflex`). */
+function declaredExamples(def: DefinedReflex): ScriptCard['examples'] {
+  return (def.examples ?? [])
+    .map((e) =>
+      typeof e === 'string'
+        ? { prompt: e, params: {} }
+        : { prompt: e.prompt, params: e.params ?? {} },
+    )
+    .filter((e) => e.prompt.trim() !== '');
+}
+
 export function buildCard(entry: ScriptEntry, def: DefinedReflex): ScriptCard {
-  return {
+  const card: ScriptCard = {
     v: 1,
     name: entry.name,
     scope: entry.scope,
     description: def.description,
     effects: def.effects ?? ['read', 'local-write'],
     params: paramCards(def.params),
-    examples: examples(entry.dir),
+    examples: [...declaredExamples(def), ...examples(entry.dir)],
     aliases: (def.aliases ?? []).map((a) => a.toLowerCase()),
     sourceHash: sourceHash(readFileSync(entry.file)),
-    sourceSize: statSync(entry.file).size,
-    sourceMtimeMs: statSync(entry.file).mtimeMs,
   };
+  if (def.requires?.length) card.requires = [...def.requires];
+  // Built-in cards are committed: keep them free of machine-specific sizes and times.
+  if (entry.scope !== 'builtin') {
+    card.sourceSize = statSync(entry.file).size;
+    card.sourceMtimeMs = statSync(entry.file).mtimeMs;
+  }
+  return card;
 }
 
 /** Write `card.json` for one script. A script that fails to load keeps no card. */

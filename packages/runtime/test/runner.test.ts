@@ -409,7 +409,7 @@ describe('runtime: sh, fs, git, env, params', () => {
     );
     expect(dry.status).toBe('ok');
     expect(existsSync(join(repo.dir, 'out/deep/a.txt'))).toBe(true);
-    const escape = await runScript(
+    const outside = await runScript(
       defineReflex({
         name: 'move-out',
         description: 'x',
@@ -417,7 +417,7 @@ describe('runtime: sh, fs, git, env, params', () => {
       }),
       { cwd: repo.dir },
     );
-    expect(escape.errorName).toBe('UndeclaredEffectError');
+    expect(outside.errorName).toBe('UndeclaredEffectError');
   });
 
   it('treats writes outside the workspace as unknown effects', async () => {

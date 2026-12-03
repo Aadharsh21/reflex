@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
+import { describeRequirement, unmetRequirements } from '@reflex/core/builtins';
 import { newId, sha256 } from '@reflex/core/hash';
 import { homePaths } from '@reflex/core/home';
 import { findRepoRoot } from '@reflex/core/paths';
@@ -173,6 +174,13 @@ async function execute(
   const runId = flags.runId ?? newId('run_');
   const journal = join(homePaths(ctx.env).runs, `${runId}.jsonl`);
   const cwd = cwdOverride ?? findRepoRoot(ctx.cwd);
+  const unmet = unmetRequirements(def.requires, ctx.cwd, ctx.env);
+  if (unmet.length) {
+    ctx.err(
+      `${def.name} needs ${unmet.map(describeRequirement).join(' and ')}, which ${unmet.length === 1 ? 'is' : 'are'} not here.`,
+    );
+    return 2;
+  }
   const store = ctx.store();
   const startedAt = Date.now();
   store.recordRun({
@@ -191,6 +199,7 @@ async function execute(
   const sourceHash = sha256(readFileSync(entry.file));
   const result = await runScript(def, {
     cwd,
+    invokedFrom: cwdOverride ? cwd : ctx.cwd,
     mode,
     params,
     runId,
@@ -375,23 +384,30 @@ export function newCommand(
 }
 
 export function listCommand(ctx: Ctx): number {
-  const scripts = listScripts(ctx.cwd, ctx.env);
+  const all = listScripts(ctx.cwd, ctx.env);
   if (ctx.json) {
-    ctx.out(JSON.stringify(scripts, null, 2));
+    ctx.out(JSON.stringify(all, null, 2));
     return 0;
   }
-  if (scripts.length === 0) {
+  const scripts = all.filter((s) => s.scope !== 'builtin');
+  const builtins = all.filter((s) => s.scope === 'builtin');
+  if (scripts.length === 0)
     ctx.out(
-      'No scripts yet. `rfx new <name>` writes one by hand; compiling from your sessions arrives with /reflex:save.',
+      'No scripts of your own yet. Do a task twice in Claude Code and Reflex offers it as one, or `/reflex:save` the task you just did.',
     );
-    return 0;
-  }
-  ctx.out(
-    table([
-      [c.dim('NAME'), c.dim('SCOPE'), c.dim('DESCRIPTION')],
-      ...scripts.map((s) => [c.bold(s.name), s.scope, clip(s.description, 70)]),
-    ]),
-  );
+  else
+    ctx.out(
+      table([
+        [c.dim('NAME'), c.dim('SCOPE'), c.dim('DESCRIPTION')],
+        ...scripts.map((s) => [c.bold(s.name), s.scope, clip(s.description, 70)]),
+      ]),
+    );
+  if (builtins.length)
+    ctx.out(
+      c.dim(
+        `Built in (${builtins.length}): ${builtins.map((b) => b.name).join(', ')}. \`rfx builtins\` for details.`,
+      ),
+    );
   return 0;
 }
 
@@ -414,6 +430,12 @@ export async function rmCommand(ctx: Ctx, name: string, opts: { yes?: boolean })
   const entry = findScript(name, ctx.cwd, ctx.env);
   if (!entry) {
     ctx.err(`No script named "${name}".`);
+    return 1;
+  }
+  if (entry.scope === 'builtin') {
+    ctx.err(
+      `${name} is built in and cannot be deleted. \`rfx builtins off ${name}\` turns it off.`,
+    );
     return 1;
   }
   if (!opts.yes) {

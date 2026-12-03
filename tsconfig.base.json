@@ -16,6 +16,10 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "resolveJsonModule": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@aadharsh21/reflex/runtime": ["./packages/runtime/src/index.ts"],
+      "@aadharsh21/reflex/kit": ["./packages/kit/src/index.ts"]
+    }
   }
 }

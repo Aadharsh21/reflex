@@ -1,13 +1,17 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { builtinEnabled, builtinRoot, builtinSettings } from '@reflex/core/builtins';
 import { homePaths } from '@reflex/core/home';
 import { findRepoRoot } from '@reflex/core/paths';
 
+/** Where scripts are written. */
 export type Scope = 'project' | 'global';
+/** Where a script was found: also the read-only built-in library shipped with Reflex. */
+export type EntryScope = Scope | 'builtin';
 
 export interface ScriptEntry {
   name: string;
-  scope: Scope;
+  scope: EntryScope;
   dir: string;
   file: string;
   description: string;
@@ -32,7 +36,7 @@ export function readDescription(source: string): string {
   return m ? m[2]!.replace(/\\(.)/g, '$1') : '';
 }
 
-function scan(root: string, scope: Scope): ScriptEntry[] {
+function scan(root: string, scope: EntryScope): ScriptEntry[] {
   if (!existsSync(root)) return [];
   const out: ScriptEntry[] = [];
   for (const name of readdirSync(root)) {
@@ -46,13 +50,39 @@ function scan(root: string, scope: Scope): ScriptEntry[] {
   return out;
 }
 
-/** All scripts; a project script hides a global one with the same name. */
-export function listScripts(cwd: string, env: NodeJS.ProcessEnv): ScriptEntry[] {
+/**
+ * All scripts; a project script hides a global one with the same name, and both hide a
+ * built-in one. Built-in scripts that were turned off are left out unless `all` is set.
+ */
+export function listScripts(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  opts: { all?: boolean } = {},
+): ScriptEntry[] {
   const roots = libraryRoots(cwd, env);
   const project = scan(roots.project, 'project');
   const names = new Set(project.map((s) => s.name));
   const global = scan(roots.global, 'global').filter((s) => !names.has(s.name));
-  return [...project, ...global].sort((a, b) => a.name.localeCompare(b.name));
+  for (const g of global) names.add(g.name);
+  const root = builtinRoot(env);
+  const settings = builtinSettings(env);
+  const builtin = root
+    ? scan(root, 'builtin').filter(
+        (s) => !names.has(s.name) && (opts.all || builtinEnabled(s.name, settings)),
+      )
+    : [];
+  return [...project, ...global, ...builtin].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Built-in scripts shipped with Reflex, whether on or off. */
+export function listBuiltins(env: NodeJS.ProcessEnv): ScriptEntry[] {
+  const root = builtinRoot(env);
+  return root ? scan(root, 'builtin').sort((a, b) => a.name.localeCompare(b.name)) : [];
+}
+
+/** Narrow an entry to one the user owns (built-in scripts are read-only). */
+export function isUserEntry(e: ScriptEntry): e is ScriptEntry & { scope: Scope } {
+  return e.scope !== 'builtin';
 }
 
 export function findScript(name: string, cwd: string, env: NodeJS.ProcessEnv): ScriptEntry | null {
@@ -101,6 +131,29 @@ export function createScript(
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, scriptTemplate(name, description));
   return { name, scope, dir, file, description };
+}
+
+/**
+ * Copy a built-in script into the user's library so it can be changed (tweaks, repairs, edits).
+ * The copy hides the built-in one from then on.
+ */
+export function ejectScript(
+  entry: ScriptEntry,
+  scope: Scope,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): ScriptEntry {
+  if (entry.scope !== 'builtin')
+    throw new Error(`${entry.name} is already your own (${entry.scope}) script`);
+  const root = libraryRoots(cwd, env)[scope];
+  const dir = join(root, entry.name);
+  if (existsSync(dir))
+    throw new Error(`A ${scope} script named "${entry.name}" already exists at ${dir}`);
+  ensurePackageJson(join(root, '..'));
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, 'script.ts');
+  writeFileSync(file, readFileSync(entry.file));
+  return { name: entry.name, scope, dir, file, description: entry.description };
 }
 
 export function removeScript(entry: ScriptEntry): void {

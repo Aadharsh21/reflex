@@ -1,6 +1,18 @@
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      // Built-in scripts import the published names; tests resolve them to the sources.
+      '@aadharsh21/reflex/runtime': fileURLToPath(
+        new URL('./packages/runtime/src/index.ts', import.meta.url),
+      ),
+      '@aadharsh21/reflex/kit': fileURLToPath(
+        new URL('./packages/kit/src/index.ts', import.meta.url),
+      ),
+    },
+  },
   test: {
     include: ['packages/*/test/**/*.test.ts'],
     globalSetup: ['./test/global-setup.ts'],

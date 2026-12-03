@@ -16,6 +16,7 @@ import { homePaths, isInternal } from '@reflex/core/home';
 import { findRepoRoot } from '@reflex/core/paths';
 import { decide, extractParams, Router, readCards } from '@reflex/router';
 import { capture } from './capture.ts';
+import { refreshedWithin, refreshScripts, sessionContext } from './context.ts';
 import {
   hasStopTrigger,
   heldLine,
@@ -178,6 +179,35 @@ function nudge(prompt: string, p: Record<string, unknown>): void {
   );
 }
 
+/**
+ * Synchronous SessionStart hook: give Claude the saved project snapshot as context, and refresh
+ * it in the background when the repository has moved on.
+ */
+function startContext(raw: string): void {
+  const p = payloadOf(raw);
+  if (!p) return;
+  const c = sessionContext(p);
+  if (!c) return;
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: c.text },
+    }),
+  );
+  if (!c.stale || process.env.REFLEX_NO_BACKGROUND === '1' || !existsSync(RFX())) return;
+  if (refreshedWithin(c.root, 5 * 60_000)) return;
+  try {
+    writeFileSync(join(c.root, '.reflex/out/context.refresh'), '');
+  } catch {}
+  for (const name of refreshScripts(c.root))
+    spawn(process.execPath, [RFX(), 'run', name, '--no-heal'], {
+      cwd: c.root,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+      env: { ...process.env, NO_COLOR: '1', REFLEX_NO_TIPS: '1' },
+    }).unref();
+}
+
 const PREFIX = /^\s*rfx(?:\s+|$)/i;
 
 function main(): void {
@@ -189,6 +219,10 @@ function main(): void {
       return;
     }
     const raw = readStdin();
+    if (event === 'session-context') {
+      startContext(raw);
+      return;
+    }
     if (event === 'user-prompt-expansion') {
       // `/reflex:run <task>`: the skill is never expanded, the script runs instead.
       const p = payloadOf(raw);

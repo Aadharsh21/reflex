@@ -2,6 +2,8 @@
 
 ## 0.1.0 (unreleased)
 
+- Four more built-in scripts that answer the questions a new session spends tokens on: `rfx context` (tools, versions, exact test, lint and build commands, layout and languages), `rfx repo-map` (the files the rest of the code uses most, with their functions and types, in about 2,000 tokens), `rfx catch-up` (what landed on main since you last looked: pull requests, features, fixes, breaking changes, tags and dependency changes) and `rfx affected-tests` (runs only the tests your changes can reach).
+- After you run `rfx context` once in a repo, Claude gets a short project snapshot at the start of each session there, and it refreshes itself when the repo changes. `REFLEX_CONTEXT=off` turns it off.
 - `pnpm eval`: measures Claude Code doing 12 everyday chores from scratch against Reflex replaying them, and writes `docs/benchmarks.md` with the results, a chart, and where Reflex does not help. It prints how many Claude Code runs it will make before running, and stops and resumes cleanly at a usage limit.
 - More repeated tasks compile without AI: values next to regex escapes (`sed 's/\bold\b/new/'`), values inside heredocs (`cat >> file <<'EOF'`, multi-line commit messages), files that paste a command's output (a report of `git log`), and runs whose `echo` lines differ only in what they print are all handled now.
 - Windows: scripts that edit files saved with Windows line endings now replay, and verification no longer depends on the machine's git line-ending setting.

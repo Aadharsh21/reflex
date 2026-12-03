@@ -101,6 +101,13 @@ M10 (eval harness). The harness is built and tested offline; the live run on Win
 - [x] Each built-in tested on fixture repositories (37 tests), plus end-to-end through the bundles (hook blocks and holds before a push, `rfx yes`, shadowing, eject, off, requirements).
 - [x] Hook latency with 100 user scripts and the built-ins: in-process p95 about 32 ms (budget 150).
 
+### Extra: context scripts (Aadharsh's request, ADR 0025)
+- [x] `context`, `repo-map`, `catch-up`, `affected-tests` built in (20 built-ins now); none calls a model.
+- [x] Synchronous SessionStart hook hands Claude the saved snapshot (only after `rfx run context` has run once in the repo), reads HEAD without spawning git (about 3 ms), and refreshes the snapshot in the background when the repo moved on.
+- [x] Kit 1.1.0: languages, symbol extraction for 8 language families, PageRank repo maps, import graphs (relative, tsconfig paths, workspaces, Python, Go), dependency diffs for 5 manifest kinds. New code coverage 90 to 100%.
+- [x] Router: 70 labeled built-in requests, 80% run, 9 offered, 0 wrong; held-out 31, 0 wrong.
+- [ ] Try the session snapshot live in Claude Code on Windows; measure tokens saved at session start with the eval harness.
+
 Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, core 91.6%, llm 91.7%, capture 76.7% (its entry file runs through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
 
 ### M10 Eval harness (in progress, ADR 0023)

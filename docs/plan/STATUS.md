@@ -1,6 +1,6 @@
 # Reflex: Status
 
-Last updated: 2026-11-28
+Last updated: 2026-12-02
 
 ## Understanding (10 lines)
 
@@ -15,11 +15,11 @@ Last updated: 2026-11-28
 9. Windows is first-class; installs are a folder copy with no native compilation.
 10. Private repo, UNLICENSED, every commit and file authored by Aadharsh Arunn.
 
-Milestone order: M0 to M12 as in PLAN.md section 6. Nothing blocks the work.
+Milestone order: M0 to M12 as in PLAN.md section 6, except that M10 (eval harness) now comes before M9 (dashboard), so the dashboard shows measured savings (ADR 0022). Nothing blocks the work.
 
 ## Current milestone
 
-M0 to M8 are built and tested. Next: M9 (dashboard).
+M0 to M8 are built and tested, plus a built-in library of 16 scripts (ADR 0022). Next: M10 (eval harness), then M9 (dashboard).
 
 ## Done
 
@@ -92,12 +92,22 @@ M0 to M8 are built and tested. Next: M9 (dashboard).
 - [x] F8.2 Triggers (ADR 0021): `rfx on git:<hook>|file:<glob>|schedule:<cron>|claude:stop run <script>`, `rfx off`, `rfx triggers`, `rfx watch`. Each type fires a script in a test; an unattended `git push` is held (remote unchanged), listed by `rfx triggers`, and mentioned once at the next Stop.
 - [x] F8.3 Next-step suggestions (ADR 0021): "You usually run B next" after a run when B followed A at least 3 of A's last 20 runs and at least half; `rfx dismiss-next`. Seeded-history test and an end-to-end test.
 
-Coverage (lines): compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, core 91.6%, llm 91.7%, capture 76.7% (its entry file runs through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
+### Extra: built-in script library (Aadharsh's request, ADR 0022)
+- [x] 16 built-ins ship in the plugin: `check`, `format`, `commit`, `pr`, `sync`, `clean-branches`, `standup`, `changelog`, `release`, `ci-failure`, `rename-symbol`, `env-check`, `log-summary`, `csv-profile`, `dedupe-files`, `organize`. 14 never call a model; `commit` and `pr` make one haiku call on a compressed diff, and skip it when the answer is deterministic.
+- [x] Read-only built-in scope after project and global; `rfx builtins [on|off] [name]`, `rfx eject <name>`; tweaks eject first, healing never edits a built-in.
+- [x] Pure helper kit (`@aadharsh21/reflex/kit`, 118 tests including property tests): project detection across 10 ecosystems, Conventional Commits and changelog dialects, semver, in-place version edits, diff summaries, failure extraction for 15 tools, case-preserving renames, Drain, streaming CSV sketches.
+- [x] Runtime API 1.1.0: `fs.stat`, `fs.list`, `fs.move`, `env.invokedFrom`, `examples` and `requires` on scripts.
+- [x] Router: built-ins in their own index with a strict phrase match (run at 0.8, no definition questions, user scripts win). 58 labeled requests: 79% run, 8 more offered for a one-word `rfx yes`, 0 wrong. Held-out 25: 5 run, 12 offered, 0 wrong. Earlier user-library results unchanged.
+- [x] Each built-in tested on fixture repositories (37 tests), plus end-to-end through the bundles (hook blocks and holds before a push, `rfx yes`, shadowing, eject, off, requirements).
+- [x] Hook latency with 100 user scripts and the built-ins: in-process p95 about 32 ms (budget 150).
 
-## Next (M9 plan)
+Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, core 91.6%, llm 91.7%, capture 76.7% (its entry file runs through the bundle in a child process, which v8 coverage does not see). The CLI is covered by end-to-end tests against the built bundle.
 
-1. Re-read the M9 sections of PLAN.md, ARCHITECTURE.md and FEATURES.md and write the plan here.
-2. Install and use Emil Kowalski's design skills before building UI (AGENT.md section 6), and propose the palette with a swatch.
+## Next (M10 plan, before M9)
+
+1. Re-read the M10 sections of PLAN.md, ARCHITECTURE.md and FEATURES.md and write the plan here.
+2. Measure token use of a fresh Claude Code run against the script run for the same task (transcript usage and OTel), starting with the built-ins (commit, check, ci-failure, log-summary, csv-profile), and write `docs/benchmarks.md` from the harness only.
+3. Then M9: install and use Emil Kowalski's design skills before building UI (AGENT.md section 6), and propose the palette with a swatch.
 
 ## Assumptions made
 
@@ -109,6 +119,8 @@ Coverage (lines): compiler 95.0%, verifier 94.8%, runtime 88.9%, store 83.3%, co
 
 - Real Windows sessions confirmed hooks, `rfx` on PATH, PowerShell capture and a verified saved script (ADR 0011). Next real check: do one task twice in Claude Code and confirm the end-of-turn suggestion and `rfx accept` on Windows. CI passes on all three OSes for M5.
 - M6 live check passed on Windows (Claude Code 2.1.332, 2026-11-28): `rfx bump the minor version` was blocked by the hook, ran `bump-version-npm` in 0.6 to 0.7 s and showed the result with no model turn. Claude Code labels it "UserPromptSubmit operation blocked by hook"; that prefix is Claude Code's and cannot be changed. `/reflex:run <task>` was blocked by the expansion hook too, and `/cost` stayed at 0 input and 0 output tokens ($0.0000) across four routed prompts. Both M6 live checks for zero tokens passed. Still to measure: how many tokens a nudged prompt saves (M10 eval).
+- Built-ins have not been run live yet; `rfx commit` and `rfx pr` need a live check of their AI call, and `ci-failure` of real `gh` output on Windows.
+- Built-in routing prefers asking to guessing on phrasing it has not seen (20% run on the held-out set, 68% with the one-word offer); more examples from real use will raise it.
 - Scripts in a user's repo do not type-check in their editor yet: the runtime ships no `.d.ts`. They run fine; editor types are planned with M7's runtime hardening.
 - A task that started from uncommitted changes verifies as "inconclusive" (ADR 0009); the draft is kept for review.
 

@@ -2,7 +2,7 @@
 
 Reflex turns work Claude Code has already done into verified scripts that replay for near-zero tokens. Claude is only asked about small, budgeted judgment calls.
 
-Status: early development (M0 to M4 of 12). See `docs/plan/STATUS.md`.
+Status: early development (M0 to M8 of 12, plus a built-in library). See `docs/plan/STATUS.md`.
 
 ## Try it from a clone
 
@@ -38,6 +38,8 @@ Inside Claude Code the plugin puts `rfx` on the Bash tool's PATH. Outside it, ad
 | `rfx rollback <name>` | put back a script's previous version (after a repair or merge) |
 | `rfx import` or `/reflex:import` | read past Claude Code sessions on this machine (last 30 days) and suggest scripts for tasks you repeated (`--here`, `--days N`, `--dry-run`) |
 | `rfx accept <id>` / `rfx dismiss <id>` | save a suggested repeat as a verified script, or never offer it again |
+| `rfx commit`, `rfx check`, `rfx release minor` ... | 16 built-in scripts work from day one: `check`, `format`, `commit`, `pr`, `sync`, `clean-branches`, `standup`, `changelog`, `release`, `ci-failure`, `rename-symbol`, `env-check`, `log-summary`, `csv-profile`, `dedupe-files`, `organize`. Plain words work too (`rfx why did CI fail`) |
+| `rfx builtins [on\|off] [name]` / `rfx eject <name>` | list or switch the built-in scripts; copy one into your library to change it (your own script of the same name always wins) |
 | `rfx new <name>` | scaffold `.reflex/scripts/<name>/script.ts` (`-g` for the global library) |
 | `rfx run <name> --key value` | run a script (`--dry-run`, `--yes` to allow external effects) |
 | `rfx list`, `rfx edit`, `rfx rm`, `rfx runs` | manage scripts and runs |

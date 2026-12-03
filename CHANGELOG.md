@@ -2,6 +2,12 @@
 
 ## 0.1.0 (unreleased)
 
+- 16 built-in scripts work from the first day, no recording needed: `rfx check` runs your project's own format, lint, type and test commands and shows only what failed; `rfx format` formats and applies safe lint fixes; `rfx commit` writes the message in your repository's style from a compact summary of the diff (no AI at all for formatting-only changes or dependency bumps); `rfx pr` writes the pull request and opens it after you say yes; `rfx sync`, `rfx clean-branches` (also squash-merged branches, with restore commands), `rfx standup`, `rfx changelog`, `rfx release` (next version from your commits, version files, changelog, tag, then push and GitHub release after a yes), `rfx ci-failure` (just the errors from the failed GitHub Actions run), `rfx rename-symbol` (every case style, plurals and file names), `rfx env-check` (names only, never values), `rfx log-summary` and `rfx csv-profile` (files of any size), `rfx dedupe-files` and `rfx organize` (with undo). Reports for Claude to read later go to `.reflex/out/`.
+- `rfx builtins` lists them and switches them on or off; `rfx eject <name>` copies one into your library so you can change it. A script of your own with the same name always wins.
+- When `rfx <task>` is not sure but one script clearly fits, it asks "Did you mean ...?" and `rfx yes` runs it.
+- Scripts can declare what they need (a git repository, a file, a program); they are not offered where it is missing, and `rfx run` says what is missing.
+- Moving many files outside the working folder asks once per step instead of once per file.
+- `ruff format` is now known to change files, and Maven, Gradle and dotnet commands no longer ask for confirmation unless they publish.
 - Claude Code plugin that records sessions locally with secrets redacted (`.reflexignore` and `rfx pause` to opt out).
 - `rfx sessions`, `rfx show`, `rfx forget`, `rfx doctor`.
 - Sessions split into episodes of normalized actions, each with an effect class; exploration steps marked.

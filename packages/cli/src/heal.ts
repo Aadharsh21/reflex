@@ -63,6 +63,7 @@ export function readCases(ctx: Ctx, entry: ScriptEntry): Case[] {
         params?: Record<string, unknown>;
         cassette: Case['cassette'];
         reference: string;
+        compare?: unknown;
       };
       const episode: Episode | null = store.episode(t.episode);
       if (!episode || typeof t.reference !== 'string') continue;
@@ -71,6 +72,7 @@ export function readCases(ctx: Ctx, entry: ScriptEntry): Case[] {
         params: t.params ?? {},
         cassette: t.cassette,
         literalSource: t.reference,
+        ...(t.compare === 'outcome' ? { compare: 'outcome' as const } : {}),
       });
     } catch {}
   }

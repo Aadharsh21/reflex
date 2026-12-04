@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import { type CompileResult, compileEpisode, proposeNames } from '@reflex/compiler/compile';
 import type { ScriptPlan } from '@reflex/compiler/plan';
 import { synthesize } from '@reflex/compiler/synth';
-import { compileCluster } from '@reflex/compiler/unify';
+import { compileCluster, refreshCaseParams } from '@reflex/compiler/unify';
 import type { Episode } from '@reflex/core/ir';
 import { findRepoRoot, toPosix } from '@reflex/core/paths';
 import { claudeCli } from '@reflex/llm';
@@ -16,7 +16,7 @@ import {
   type Scope,
   type ScriptEntry,
 } from '../library.ts';
-import { findOverlap, scriptEpisodeIds, verifyAndPromote } from '../promote.ts';
+import { findOverlap, pickVerified, scriptEpisodeIds, verifyAndPromote } from '../promote.ts';
 
 export interface SaveOptions {
   name?: string;
@@ -126,11 +126,13 @@ export async function mergeInto(
     );
     return 2;
   }
-  let source = merged.source;
+  const chosen = await pickVerified(ctx, target.scope, merged);
+  let source = chosen.source;
   if (useLlm) {
     try {
-      await proposeNames(merged.plan, claudeCli, { keepName: true });
-      source = synthesize(merged.plan);
+      await proposeNames(chosen.plan, claudeCli, { keepName: true });
+      source = synthesize(chosen.plan);
+      refreshCaseParams(chosen);
     } catch {
       // keep generated names
     }
@@ -138,14 +140,14 @@ export async function mergeInto(
   if (!ctx.json)
     ctx.err(
       c.dim(
-        `Merging ${merged.episodes.length} runs into ${target.name}; verifying each in a sandbox...`,
+        `Merging ${chosen.episodes.length} runs into ${target.name}; verifying each in a sandbox...`,
       ),
     );
   const promoted = await verifyAndPromote(ctx, {
     name: target.name,
     scope: target.scope,
     source,
-    cases: merged.episodes,
+    cases: chosen.episodes,
     replace: target,
   });
   if (promoted.status !== 'verified') {
@@ -157,7 +159,7 @@ export async function mergeInto(
     }
     return 1;
   }
-  const params = merged.episodes[0]!.params;
+  const params = chosen.episodes[0]!.params;
   if (ctx.json) {
     ctx.out(
       JSON.stringify(
@@ -179,7 +181,7 @@ export async function mergeInto(
       target.name,
       target.scope,
       promoted.verdict.summary,
-      merged.plan,
+      chosen.plan,
       params,
       promoted.file,
     );

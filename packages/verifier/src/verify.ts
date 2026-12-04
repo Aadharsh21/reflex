@@ -6,6 +6,7 @@ import {
   type CreatedRefs,
   createSandbox,
   diffDigests,
+  gitDigest,
   type Sandbox,
   treeDigest,
 } from './sandbox.ts';
@@ -30,9 +31,14 @@ export interface VerifyInput {
    * `same` (default): the script must do exactly what the recording did.
    * `extends` (for `rfx tweak`): it must still do all of it, in order, and may add steps and
    * files; additions are listed in `added`.
+   * `outcome`: for a run that took other steps to the same result (real runs of one request
+   * often do): the files, the commits and tags, and the external effects must match; the local
+   * steps on the way may differ.
    */
-  compare?: 'same' | 'extends';
+  compare?: Compare;
 }
+
+export type Compare = 'same' | 'extends' | 'outcome';
 
 export interface Verdict {
   status: 'verified' | 'rejected' | 'inconclusive';
@@ -161,6 +167,7 @@ export async function verify(input: VerifyInput): Promise<Verdict> {
       cwd: a.dir,
       mode: 'verify',
       cassette: input.cassette,
+      confine: [input.root],
     });
     const finish = (
       status: Verdict['status'],
@@ -199,6 +206,7 @@ export async function verify(input: VerifyInput): Promise<Verdict> {
       mode: 'verify',
       cassette: input.cassette,
       params: input.params,
+      confine: [input.root],
     });
     const external = externalRan(ref) + externalRan(cand);
     const mismatches: string[] = [];
@@ -215,6 +223,14 @@ export async function verify(input: VerifyInput): Promise<Verdict> {
           .filter((f) => f.endsWith(' unexpected'))
           .map((f) => `file ${f.replace(/ unexpected$/, '')}`),
       ];
+    } else if (input.compare === 'outcome') {
+      const outside = (ops: OpEvent[]) => effectTrace(ops.filter((o) => o.effect === 'external'));
+      mismatches.push(...compareTraces(outside(ref.ops), outside(cand.ops)));
+      mismatches.push(...files.map((d) => `file ${d}`));
+      const ga = gitDigest(a.dir, input.head);
+      const gb = gitDigest(b.dir, input.head);
+      for (const g of ga) if (!gb.includes(g)) mismatches.push(`git: missing ${g}`);
+      for (const g of gb) if (!ga.includes(g)) mismatches.push(`git: unexpected ${g}`);
     } else {
       mismatches.push(...compareTraces(effectTrace(ref.ops), effectTrace(cand.ops)));
       mismatches.push(...files.map((d) => `file ${d}`));
@@ -234,13 +250,15 @@ export async function verify(input: VerifyInput): Promise<Verdict> {
 export interface ClusterVerifyInput {
   candidate: DefinedReflex;
   root?: string;
-  compare?: 'same' | 'extends';
+  compare?: Compare;
   episodes: {
     reference: DefinedReflex;
     params: Record<string, unknown>;
     cassette: Cassette;
     root: string;
     head: string | null;
+    /** Overrides `compare` for this run (`outcome` for a run that took other steps). */
+    compare?: Compare;
   }[];
 }
 
@@ -260,7 +278,7 @@ export async function verifyAll(input: ClusterVerifyInput): Promise<Verdict> {
         cassette: e.cassette,
         root: e.root,
         head: e.head,
-        ...(input.compare ? { compare: input.compare } : {}),
+        ...((e.compare ?? input.compare) ? { compare: e.compare ?? input.compare } : {}),
       }),
     );
   }

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { similar } from '@reflex/compiler/cluster';
 import type { EpisodeCassette } from '@reflex/compiler/compile';
 import { fingerprint } from '@reflex/compiler/fingerprint';
+import type { ClusterCandidate } from '@reflex/compiler/unify';
 import { homePaths, safeFileName } from '@reflex/core/home';
 import type { Episode } from '@reflex/core/ir';
 import { decide, extractParams, Router, readCards } from '@reflex/router';
@@ -27,6 +28,8 @@ export interface Case {
   params: Record<string, unknown>;
   cassette: EpisodeCassette;
   literalSource: string;
+  /** `outcome`: this run took other steps to the same result; only the result must match. */
+  compare?: 'outcome';
 }
 
 /** Episode ids a script was built and verified from (its regression suite). */
@@ -112,6 +115,30 @@ export type PromoteResult =
   /** Verified, but `dryRun` asked not to save it. */
   | { status: 'checked'; draft: string; verdict: Verdict };
 
+/**
+ * Runs that took different steps compile to one candidate per run. Return the first candidate
+ * that reproduces every recorded run in the sandbox; if none does, return the first, so the
+ * caller's own verification reports why. A single candidate is returned without a check.
+ */
+export async function pickVerified(
+  ctx: Ctx,
+  scope: Scope,
+  result: ClusterCandidate & { alternatives?: ClusterCandidate[] },
+): Promise<ClusterCandidate> {
+  if (!result.alternatives?.length) return result;
+  for (const cand of [result, ...result.alternatives]) {
+    const check = await verifyAndPromote(ctx, {
+      name: cand.plan.name,
+      scope,
+      source: cand.source,
+      cases: cand.episodes,
+      dryRun: true,
+    });
+    if (check.status === 'checked') return cand;
+  }
+  return result;
+}
+
 /** Verify a compiled script against every case; only a verified script reaches the library. */
 export async function verifyAndPromote(ctx: Ctx, input: PromoteInput): Promise<PromoteResult> {
   const drafts = join(homePaths(ctx.env).root, 'drafts');
@@ -132,6 +159,7 @@ export async function verifyAndPromote(ctx: Ctx, input: PromoteInput): Promise<P
       cassette: c.cassette as unknown as Cassette,
       root: c.episode.repo.root,
       head: c.episode.repo.head,
+      ...(c.compare ? { compare: c.compare } : {}),
     });
   }
   const verdict = await verifyAll({
@@ -145,6 +173,7 @@ export async function verifyAndPromote(ctx: Ctx, input: PromoteInput): Promise<P
     params: c.params,
     cassette: c.cassette,
     reference: c.literalSource,
+    ...(c.compare ? { compare: c.compare } : {}),
     verdict: { status: verdict.status, summary: verdict.summary, at: new Date().toISOString() },
   }));
   if (verdict.status !== 'verified' || input.dryRun) {

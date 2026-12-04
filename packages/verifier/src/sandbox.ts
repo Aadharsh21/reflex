@@ -155,6 +155,19 @@ export function treeDigest(dir: string): Map<string, string> {
   return out;
 }
 
+/**
+ * What git holds after a run, independent of commit hashes and dates: each commit made since
+ * `since` as its tree and subject, and every branch and tag as the tree it points to.
+ */
+export function gitDigest(dir: string, since: string | null): string[] {
+  if (tryGit(dir, ['rev-parse', '--is-inside-work-tree']) !== 'true') return [];
+  const commits = since
+    ? (tryGit(dir, ['log', '--format=commit %T %s', `${since}..HEAD`]) ?? '')
+    : '';
+  const refs = tryGit(dir, ['for-each-ref', '--format=%(refname) %(*tree)%(tree)']) ?? '';
+  return [...commits.split('\n'), ...refs.split('\n')].filter(Boolean);
+}
+
 /** Files that differ between two digests. */
 export function diffDigests(a: Map<string, string>, b: Map<string, string>): string[] {
   const out: string[] = [];

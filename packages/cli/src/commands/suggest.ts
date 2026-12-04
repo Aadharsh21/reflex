@@ -9,7 +9,7 @@ import {
 import { findRepeats } from '@reflex/compiler/cluster';
 import { proposeNames } from '@reflex/compiler/compile';
 import { synthesize } from '@reflex/compiler/synth';
-import { compileCluster } from '@reflex/compiler/unify';
+import { compileCluster, refreshCaseParams } from '@reflex/compiler/unify';
 import { shortHash } from '@reflex/core/hash';
 import { homePaths } from '@reflex/core/home';
 import type { Episode } from '@reflex/core/ir';
@@ -19,7 +19,7 @@ import type { SuggestionRow } from '@reflex/store';
 import type { Ctx } from '../env.ts';
 import { c, clip, table } from '../format.ts';
 import { findScript, isValidName, type Scope } from '../library.ts';
-import { coveredBy, findOverlap, verifyAndPromote } from '../promote.ts';
+import { coveredBy, findOverlap, pickVerified, verifyAndPromote } from '../promote.ts';
 import { mergeInto, printSaved } from './save.ts';
 
 /**
@@ -146,30 +146,30 @@ export async function acceptCommand(
     ctx.out(`Not saved: ${compiled.reason}`);
     return 2;
   }
-  let source = compiled.source;
+  const scope: Scope = opts.global || s.root === '*' ? 'global' : 'project';
+  const chosen = await pickVerified(ctx, scope, compiled);
+  let source = chosen.source;
   if (useLlm) {
     try {
-      await proposeNames(compiled.plan, claudeCli, { keepName: opts.name !== undefined });
-      source = synthesize(compiled.plan);
+      await proposeNames(chosen.plan, claudeCli, { keepName: opts.name !== undefined });
+      source = synthesize(chosen.plan);
+      refreshCaseParams(chosen);
     } catch {
       // keep generated names
     }
   }
-  const name = compiled.plan.name;
+  const name = chosen.plan.name;
   if (findScript(name, ctx.cwd, ctx.env)) {
     ctx.err(
       `A script named "${name}" already exists. Pass --name to save this one under another name.`,
     );
     return 1;
   }
-  const scope: Scope = opts.global || s.root === '*' ? 'global' : 'project';
   if (!ctx.json)
     ctx.err(
-      c.dim(
-        `Compiled ${compiled.episodes.length} runs into ${name}; verifying each in a sandbox...`,
-      ),
+      c.dim(`Compiled ${chosen.episodes.length} runs into ${name}; verifying each in a sandbox...`),
     );
-  const promoted = await verifyAndPromote(ctx, { name, scope, source, cases: compiled.episodes });
+  const promoted = await verifyAndPromote(ctx, { name, scope, source, cases: chosen.episodes });
   if (promoted.status !== 'verified') {
     if (ctx.json)
       ctx.out(JSON.stringify({ status: promoted.status, verdict: promoted.verdict }, null, 2));
@@ -183,7 +183,7 @@ export async function acceptCommand(
   store.setSuggestionStatus(s.id, 'accepted', name);
   // Rewrite suggestions.json now, so the Stop hook never offers what was just saved.
   refreshSuggestions(ctx);
-  const params = compiled.episodes[0]!.params;
+  const params = chosen.episodes[0]!.params;
   if (ctx.json)
     ctx.out(
       JSON.stringify(
@@ -206,7 +206,7 @@ export async function acceptCommand(
       name,
       scope,
       promoted.verdict.summary,
-      compiled.plan,
+      chosen.plan,
       params,
       promoted.file,
     );

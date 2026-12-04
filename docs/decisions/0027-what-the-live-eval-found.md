@@ -36,9 +36,12 @@ The 24 recorded runs are now test fixtures (`packages/compiler/test/fixtures/liv
    - An Edit's echoed result is never a source of values (this gave `path3 is not defined`).
    - The inner value wins over a longer one that contains it (`1.2.1`, not `## 1.2.1`).
    - A read-only list of probes chained with `;` does not stop the run when one probe finds nothing (`.nothrow()`), as in the shell itself.
+   - The sandbox drops tags on commits made after the run started. A clone has every later run's tags; a script reading `git tag` saw the next release.
+8. **The harness no longer saves a single run when Reflex offers no repeat.** That script is checked only against itself and replays the run's values, which is how wrong scripts got saved in the live eval. The task now counts as not compiled.
 
 ## Consequences
 
-- Replaying the 24 real runs offline, every mechanical task that can replay on Linux compiles, verifies against both runs, and gets its held-out run right: 9 of 9, all with zero AI holes, in about 25 seconds. `release-version` and `add-api-route` contain PowerShell steps, so they replay only where PowerShell exists; the Windows CI runner covers them. At the compiler level, all 11 mechanical tasks compile, and every generated script declares every name it uses (checked with the TypeScript compiler).
+- Replaying the 24 real runs end to end, 10 of the 11 mechanical tasks compile with zero AI holes, verify against both runs, and get their held-out run right. That holds on the Windows, macOS and Linux CI runners, all of which have PowerShell (the replay takes about 25 seconds). Before these fixes, the live eval got 1 of 6 right.
+- Known gap, `release-version`: one run committed with a PowerShell here-string and `if ($?) { ... }`, which the PowerShell parser does not read. That step cannot be templated, and it counts as an unknown effect, so the verifier does not run it. The run built in bash checks a tag that the first release never had. The fix is here-strings and `$?` in the parser. The replay test lists the task as a known gap and still reports it.
 - `fix-failing-test` is refused as judgment. It fixes a different bug each run, and a script that replays one fix would be wrong for the next bug. That is the honest answer.
 - The live numbers in `docs/benchmarks.md` stay as measured until Aadharsh re-runs `pnpm eval --yes`. Nothing here is a live measurement.

@@ -1,6 +1,7 @@
 // The eval loop (F10.2). For each task, in its own fixture repo and one shared REFLEX_HOME:
 //  1. two recordings: Claude Code does the task from scratch (`claude -p`, plugin loaded);
-//  2. compile: `rfx suggest` + `rfx accept` when Reflex sees the repeat, else `rfx save`;
+//  2. compile: `rfx suggest` + `rfx accept` when Reflex sees the repeat (nothing otherwise: a
+//     script saved from one run only replays that run, ADR 0027);
 //  3. held-out: the third variant typed as `rfx <prompt>`, as a developer would, then checked;
 //  4. optionally (--fresh-baseline) Claude doing the held-out variant from scratch, in a copy.
 // State is saved after every step, so a usage limit only pauses the eval.
@@ -264,7 +265,11 @@ export async function runEval(o: EvalOptions): Promise<EvalOutcome> {
       const both = list.find(
         (s) => s.status === 'new' && s.episodeIds.length >= 2 && !!s.root && samePath(s.root, dir),
       );
-      const r = both ? rfx(dir, ['accept', both.id], 'compile') : rfx(dir, ['save'], 'compile');
+      // No fallback to `rfx save` of the last run: that script is checked only against itself,
+      // so it replays that run's values (the first live eval saved such scripts; ADR 0027).
+      const r = both
+        ? rfx(dir, ['accept', both.id], 'compile')
+        : { out: 'Reflex did not offer these runs as one task.', err: '', code: 0 };
       const text = `${r.out}\n${r.err}`;
       const m = /Saved (\S+) \((?:project|global)\): verified (\d+\/\d+)/.exec(text);
       const metered = readMeter(meterFile, start);

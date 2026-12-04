@@ -1,6 +1,6 @@
 # Reflex: Status
 
-Last updated: 2026-12-03
+Last updated: 2026-12-04
 
 ## Understanding (10 lines)
 
@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6, except that M10 (eval harnes
 
 ## Current milestone
 
-M9 (dashboard) is built (ADR 0026); it waits for a look on Windows with real sessions. M10's live run still waits for Aadharsh (`pnpm eval --yes` on Windows; it cannot run from the cloud session). Next: M11 landing page, which needs the host and domain from Aadharsh before any deploy.
+M10: the first live run (2026-12-03, Windows) got 1 of 6 compiled tasks right on held-out. Its 24 recorded runs are now fixtures, replayed offline end to end; the fixes from them (ADR 0027) bring that replay to 9 of 9 replayable mechanical tasks right. Waiting on Aadharsh to re-run `pnpm eval --yes` on Windows. M9 (dashboard, ADR 0026) waits for a look on Windows with real sessions. Next: M11 landing page, which needs the host and domain from Aadharsh before any deploy.
 
 ## Done
 
@@ -122,7 +122,9 @@ Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtim
 - [x] F10.2 harness: recordings through `claude -p --output-format json` with the plugin, compile with `rfx suggest`/`accept` (or `save`), held-out through `rfx <prompt>`, every Reflex model call metered, resumable at a usage limit, plan and estimate printed first; `pnpm eval`, `pnpm eval --yes`, `pnpm eval:report`. 20 tests, including an end-to-end run with a stand-in for claude that resumes after a simulated limit.
 - [x] F10.3 report: two medians (tasks Reflex did; all tasks with misses as 0%), totals, pay-back runs, "where Reflex does not help"; chart as SVG.
 - [x] Four compiler gaps and two Windows line-ending bugs found by the harness, fixed with tests (ADR 0024). Offline: 8 of 11 everyday tasks compile, and all 8 replay right (one after a yes for a `perl -pi` step); the judgment task is refused. The end-to-end harness test passes on Windows, macOS and Linux CI.
-- [ ] Live run on Windows and benchmarks.md from it.
+- [x] First live run (Windows, Claude Code 2.1.334, 2026-12-03): 1 of 6 compiled tasks right on held-out, 6 not compiled; capture p95 3.27 ms, routing p95 83 ms. Real runs take different steps each time, which the stand-in never did.
+- [x] Its 24 runs are fixtures (`packages/compiler/test/fixtures/live-eval`) and an end-to-end replay test (`eval/test/live-replay.test.ts`). Fixes from them, with tests (ADR 0027), include a safety fix: recorded `cd "<repo>" &&` prefixes made the verifier's reference replay run in the real repo; now stripped, and the verifier refuses any command naming the real repo. Replay result: 9 of 9 replayable mechanical tasks compile with zero AI holes, verify against both runs and get the held-out run right (release-version and add-api-route need PowerShell, so the Windows CI covers them). fix-failing-test is refused as judgment.
+- [ ] Re-run the live eval on Windows and write benchmarks.md from it.
 
 ## M10 plan (as written before building)
 

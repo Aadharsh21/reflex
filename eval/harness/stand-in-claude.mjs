@@ -101,6 +101,27 @@ function agent(prompt) {
           tool_input: input,
           error: `Exit code ${r.status}\n${r.stdout}${r.stderr}`,
         });
+    } else if ('pwsh' in a) {
+      const exe = process.platform === 'win32' ? 'powershell.exe' : 'pwsh';
+      const r = spawnSync(exe, ['-NoProfile', '-NonInteractive', '-Command', a.pwsh], {
+        cwd,
+        encoding: 'utf8',
+      });
+      const input = { command: a.pwsh, description: `Step ${n}` };
+      if (r.status === 0)
+        hook('post-tool-use', {
+          tool_name: 'PowerShell',
+          tool_use_id: id,
+          tool_input: input,
+          tool_response: { stdout: r.stdout, stderr: r.stderr, interrupted: false },
+        });
+      else
+        hook('post-tool-use-failure', {
+          tool_name: 'PowerShell',
+          tool_use_id: id,
+          tool_input: input,
+          error: `Exit code ${r.status}\n${r.stdout}${r.stderr}`,
+        });
     } else if ('read' in a) {
       const path = resolve(cwd, a.read);
       const content = readFileSync(path, 'utf8');
@@ -125,13 +146,23 @@ function agent(prompt) {
       const path = resolve(cwd, a.edit);
       const original = readFileSync(path, 'utf8');
       const at = original.indexOf(a.old);
-      if (at < 0 || original.indexOf(a.old, at + 1) >= 0)
+      if (at < 0 || (!a.all && original.indexOf(a.old, at + 1) >= 0))
         throw new Error(`stand-in: "${a.old}" is not unique in ${a.edit}`);
-      writeFileSync(path, original.slice(0, at) + a.new + original.slice(at + a.old.length));
+      writeFileSync(
+        path,
+        a.all
+          ? original.split(a.old).join(a.new)
+          : original.slice(0, at) + a.new + original.slice(at + a.old.length),
+      );
       hook('post-tool-use', {
         tool_name: 'Edit',
         tool_use_id: id,
-        tool_input: { file_path: path, old_string: a.old, new_string: a.new, replace_all: false },
+        tool_input: {
+          file_path: path,
+          old_string: a.old,
+          new_string: a.new,
+          replace_all: a.all === true,
+        },
         tool_response: {
           filePath: path,
           oldString: a.old,

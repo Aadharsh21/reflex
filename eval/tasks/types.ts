@@ -7,9 +7,11 @@ export type Params = Record<string, string>;
 /** One step the offline stand-in for Claude takes. Live runs never use these. */
 export type Action =
   | { bash: string }
+  /** A PowerShell tool call (Claude Code on Windows); needs `pwsh` or Windows PowerShell. */
+  | { pwsh: string }
   | { read: string }
   | { write: string; content: string }
-  | { edit: string; old: string; new: string };
+  | { edit: string; old: string; new: string; all?: boolean };
 
 export interface Commit {
   message: string;

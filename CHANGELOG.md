@@ -2,6 +2,15 @@
 
 ## 0.1.0 (unreleased)
 
+- Repeated tasks compile far more often when Claude takes different steps each time:
+  - Runs of the same request with different values count as one task.
+  - Reflex builds a script from each run and keeps the one that reproduces the others.
+  - It finds the next migration number from a folder listing.
+  - It writes "- hash subject (author)" lists straight from `git log`, with no AI.
+  - It finds the place to append in a file or table even when that place moved between runs.
+- Verification never runs a recorded command in your real repository. Commands Claude prefixed with `cd "<your repo>" &&` used to do that during verification.
+- Scripts no longer fail verification after Reflex renames their parameters.
+
 - `rfx ui`: a local dashboard of what Reflex saved you, measured from your own Claude Code sessions (what Claude spent on a task, from its transcript, against what the script spent), with your scripts, every run step by step, what AI steps cost, suggestions and settings. It opens only from the link it prints, and only on this machine.
 - Four more built-in scripts that answer the questions a new session spends tokens on: `rfx context` (tools, versions, exact test, lint and build commands, layout and languages), `rfx repo-map` (the files the rest of the code uses most, with their functions and types, in about 2,000 tokens), `rfx catch-up` (what landed on main since you last looked: pull requests, features, fixes, breaking changes, tags and dependency changes) and `rfx affected-tests` (runs only the tests your changes can reach).
 - After you run `rfx context` once in a repo, Claude gets a short project snapshot at the start of each session there, and it refreshes itself when the repo changes. `REFLEX_CONTEXT=off` turns it off.

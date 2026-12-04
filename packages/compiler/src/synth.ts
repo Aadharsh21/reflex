@@ -45,7 +45,7 @@ function regexLiteral(source: string): string {
 interface Ctx {
   byId: Map<string, Binding>;
   sourceVar: Map<number, string>;
-  helpers: Set<'pick' | 'bump'>;
+  helpers: Set<'pick' | 'bump' | 'next' | 'lines'>;
   uses: Set<string>;
 }
 
@@ -117,6 +117,12 @@ function extraction(how: Extraction, source: string, what: string, ctx: Ctx): st
         .join('?.');
       return `pick(JSON.parse(${source})?${path.startsWith('[') ? '.' : ''}${path}, ${quote(what)})`;
     }
+    case 'next':
+      ctx.helpers.add('next');
+      return `pick(next(${regexLiteral(how.source)}, ${source}, ${how.width}), ${quote(what)})`;
+    case 'lines':
+      ctx.helpers.add('lines');
+      return `pick(lines(${regexLiteral(how.source)}, ${source}, ${quote(how.prefix)}, ${how.until !== undefined ? quote(how.until) : 'undefined'}${how.format !== undefined ? `, ${quote(how.format)}` : ''}), ${quote(what)})`;
   }
 }
 
@@ -250,7 +256,7 @@ export function synthesize(plan: ScriptPlan): string {
         ctx.uses.add(tag);
         ctx.uses.add('step');
         if (s.comment) body.push(`    // ${s.comment.replace(/\n/g, ' ')}`);
-        const call = `${s.external ? 'step.external' : 'step'}(${stepName(s.name, ctx)}, () => ${shTemplate(s.template, ctx, tag)})`;
+        const call = `${s.external ? 'step.external' : 'step'}(${stepName(s.name, ctx)}, () => ${shTemplate(s.template, ctx, tag)}${s.tolerant ? '.nothrow()' : ''})`;
         const v = s.outputVar ?? (s.logOutput ? `out${s.seq}` : undefined);
         body.push(v ? `    const ${v} = await ${call};` : `    await ${call};`);
         if (v) {
@@ -318,6 +324,45 @@ export function synthesize(plan: ScriptPlan): string {
         "  if (typeof found !== 'string' && typeof found !== 'number') throw new Error(`Could not find ${what}`);",
         "  if (found === '') throw new Error(`Could not find ${what}`);",
         '  return String(found);',
+        '}',
+      ].join('\n'),
+    );
+  }
+  if (ctx.helpers.has('next')) {
+    helpers.push(
+      [
+        '',
+        '/** One past the highest number the pattern finds, zero-padded; undefined when none. */',
+        'function next(pattern: RegExp, text: string, width: number): string | undefined {',
+        "  const found = [...text.matchAll(new RegExp(pattern.source, 'gm'))].map((m) => Number(m[1]));",
+        "  return found.length ? String(Math.max(...found) + 1).padStart(width, '0') : undefined;",
+        '}',
+      ].join('\n'),
+    );
+  }
+  if (ctx.helpers.has('lines')) {
+    helpers.push(
+      [
+        '',
+        '/**',
+        ' * One item per matching line (up to a line equal to `until`), after `prefix`: group 1, or',
+        ' * `format` with `$1`, `$2`... replaced by the groups.',
+        ' */',
+        'function lines(',
+        '  pattern: RegExp,',
+        '  text: string,',
+        '  prefix: string,',
+        '  until?: string,',
+        '  format?: string,',
+        '): string | undefined {',
+        '  const items: string[] = [];',
+        '  for (const line of text.split(/\\r?\\n/)) {',
+        '    if (until !== undefined && line.trim() === until) break;',
+        '    const m = pattern.exec(line);',
+        '    if (!m?.[1]) continue;',
+        "    items.push(prefix + (format === undefined ? m[1] : format.replace(/\\$(\\d)/g, (_, i) => m[Number(i)] ?? '')));",
+        '  }',
+        "  return items.length ? items.join('\\n') : undefined;",
         '}',
       ].join('\n'),
     );

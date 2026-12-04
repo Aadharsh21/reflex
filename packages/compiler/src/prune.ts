@@ -1,4 +1,5 @@
 import type { Action } from '@reflex/core/ir';
+import { learnNext, numberedName } from './next.ts';
 
 /**
  * Data-flow pruning. An action is useful when it changes state, or when something it produced
@@ -78,6 +79,8 @@ export function prune(actions: Action[], ctx: PruneContext): Action[] {
   const useful = new Array<boolean>(out.length).fill(false);
   const sinks: string[] = [final];
   const sinkPaths = new Set<string>();
+  /** Numbers of numbered files written later (`0003` of `migrations/0003_add_title.sql`). */
+  const numbers = new Set<string>();
   for (let i = out.length - 1; i >= 0; i--) {
     const a = out[i]!;
     if (a.pruned !== null) continue;
@@ -96,8 +99,14 @@ export function prune(actions: Action[], ctx: PruneContext): Action[] {
         }
       }
     }
+    // A listing the next number of a later numbered file comes from (`ls migrations/`).
+    if (!keep) keep = [...numbers].some((n) => learnNext(a.result.output, n) !== null);
     useful[i] = keep;
     if (keep) {
+      if (a.kind === 'write' && typeof a.args.path === 'string') {
+        const n = numberedName(a.args.path);
+        if (n) numbers.add(n);
+      }
       sinks.push(argText(a));
       const p = pathOf(a);
       if (p) sinkPaths.add(p);

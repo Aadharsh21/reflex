@@ -5,6 +5,7 @@ import { EFFECT_ORDER, type EffectClass } from '@reflex/core/effects';
 import type { Action, EditHunk, Episode } from '@reflex/core/ir';
 import { textOf } from '@reflex/core/journal';
 import { canonicalPowerShell, parsePowerShell, quotePs } from '@reflex/core/powershell';
+import { learnLines, learnNext, listLines, nextNumber, numberedName } from './next.ts';
 import type {
   Binding,
   Extraction,
@@ -64,11 +65,12 @@ export function promptCandidates(prompts: string[]): string[] {
   return [...out];
 }
 
-function boundaryOk(text: string, start: number, value: string): boolean {
+function boundaryOk(text: string, start: number, value: string, loose = false): boolean {
   // A letter right after a backslash is an escape (`\bname\b`, `\nname`), not part of the word.
   const escaped = start >= 2 && text[start - 2] === '\\' && /[A-Za-z]/.test(text[start - 1]!);
-  const before = escaped ? '' : (text[start - 1] ?? '');
-  const after = text[start + value.length] ?? '';
+  const cut = (ch: string) => (loose && /[_-]/.test(ch) ? '' : ch);
+  const before = escaped ? '' : cut(text[start - 1] ?? '');
+  const after = cut(text[start + value.length] ?? '');
   const first = value[0] ?? '';
   const last = value[value.length - 1] ?? '';
   const startBad = /[0-9]/.test(first)
@@ -97,7 +99,7 @@ export function substitute(
       if (i === -1) break;
       from = i + 1;
       const end = i + b.value.length;
-      if (!boundaryOk(text, i, b.value)) continue;
+      if (!boundaryOk(text, i, b.value, b.loose)) continue;
       if (taken.some((t) => i < t.end && end > t.start)) continue;
       taken.push({ start: i, end, ref: b.id });
     }
@@ -123,6 +125,10 @@ export function applyExtraction(how: Extraction, output: string): string | null 
       const m = new RegExp(how.source, 'm').exec(output);
       return m?.[1] ?? null;
     }
+    case 'next':
+      return nextNumber(how, output);
+    case 'lines':
+      return listLines(how, output);
     case 'json': {
       try {
         let v: unknown = JSON.parse(output);
@@ -154,33 +160,60 @@ function findJsonPath(
   return null;
 }
 
+/** The last line of a text, and the last row of its first markdown table. */
+const STRUCTURAL = ['([^\\n]+)\\n*(?![\\s\\S])', '^(\\|[^\\n]*)\\n(?!\\|)'];
+
 /** Learn how to pull `value` out of `output`, checked against the recording. */
 export function learnExtraction(output: string, value: string): Extraction | null {
-  if (output.trim() === value) return { type: 'trim' };
+  return learnExtractions(output, value)[0] ?? null;
+}
+
+/**
+ * Every rule found that pulls `value` out of `output`, best first. Runs of one task can differ
+ * in which rule holds (the first `route: '...'` or the last), so callers that see several runs
+ * try each.
+ */
+export function learnExtractions(output: string, value: string): Extraction[] {
+  if (output.trim() === value) return [{ type: 'trim' }];
   try {
     const path = findJsonPath(JSON.parse(output), value);
-    if (path && path.length > 0) return { type: 'json', path };
+    if (path && path.length > 0) return [{ type: 'json', path }];
   } catch {
     // not JSON
   }
-  const idx = output.indexOf(value);
-  if (idx === -1) return null;
-  const lineStart = output.lastIndexOf('\n', idx) + 1;
-  const left = output.slice(lineStart, idx);
+  if (!output.includes(value)) return [];
+  const out: Extraction[] = [];
+  const keep = (source: string) => {
+    if (out.some((e) => e.type === 'regex' && e.source === source)) return;
+    if (new RegExp(source, 'm').exec(output)?.[1] === value) out.push({ type: 'regex', source });
+  };
+  // Whole lines found by position, not by what surrounds them: the place to append after
+  // changes every run (the last line of a file, the last row of a table).
+  for (const source of STRUCTURAL) keep(source);
+  // A whole line found by the line after it (the last entry before a closing `];`).
+  const own = output.split(/\r?\n/);
+  const at = own.indexOf(value);
+  const after = own[at + 1]?.trim();
+  if (at >= 0 && after && own.filter((l) => l.trim() === after).length === 1)
+    keep(`^([^\\n]*)\\r?\\n[ \\t]*${escapeRe(after)}[ \\t]*$`);
   const shape = /^v?\d+(?:\.\d+)*$/.test(value)
     ? value.startsWith('v')
       ? 'v\\d+(?:\\.\\d+)*'
       : '\\d+(?:\\.\\d+)*'
     : '[^\\s"\',;]+';
-  // Prefer a short anchor that still finds exactly this value in the recorded output.
-  for (const n of [12, 6, 24, left.length, 3, 0]) {
-    if (n > left.length) continue;
-    const ctx = left.slice(left.length - n);
-    const source = `${n === left.length && n > 0 ? '^' : ''}${escapeRe(ctx)}(${shape})`;
-    const m = new RegExp(source, 'm').exec(output);
-    if (m && m[1] === value) return { type: 'regex', source };
+  // Each place the value appears, by what is to its left: the first match of a short anchor,
+  // else the last match (the newest entry of a list).
+  for (let idx = output.indexOf(value); idx !== -1; idx = output.indexOf(value, idx + 1)) {
+    const lineStart = output.lastIndexOf('\n', idx) + 1;
+    const left = output.slice(lineStart, idx);
+    for (const n of [12, 6, 24, left.length, 3, 0]) {
+      if (n > left.length) continue;
+      const ctx = escapeRe(left.slice(left.length - n));
+      keep(`${n === left.length && n > 0 ? '^' : ''}${ctx}(${shape})`);
+      if (n > 0) keep(`${ctx}(${shape})(?![\\s\\S]*${ctx})`);
+    }
   }
-  return null;
+  return out;
 }
 
 export function bumpVersion(v: string, part: 'patch' | 'minor' | 'major'): string {
@@ -326,6 +359,13 @@ export interface PlanOptions {
    * found them by comparing several episodes; ADR 0012).
    */
   bindings?: Binding[];
+  /** Typed values known to be the same in every run of the task: kept literal, never params. */
+  fixed?: string[];
+  /**
+   * Typed values known to differ between runs ("email" in one run, "title" in the other): they
+   * are parameters even when they are plain words.
+   */
+  vary?: string[];
 }
 
 export type PlanResult =
@@ -385,19 +425,39 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
     // 1. Parameters: literals the user typed that show up in what Claude did.
     const allInputs = kept.flatMap((a) => inputsOf(a).map((text) => ({ a, text })));
     const args = new Set(kept.flatMap((a) => (a.kind === 'shell' ? [...shellArgs(a)] : [])));
-    for (const value of promptCandidates(ep.prompts).sort((x, y) => y.length - x.length)) {
+    const vary = opts.vary ?? [];
+    const candidates = [
+      ...new Set([
+        ...promptCandidates(ep.prompts).filter((c) => !opts.fixed?.includes(c)),
+        ...vary,
+      ]),
+    ];
+    // A value typed inside a longer one ("2026-11-01" in "reports/2026-11-01.md", "1.2.1" in
+    // "## 1.2.1") is the parameter; the longer text becomes a template around it. Taking the
+    // longer one froze the inner value (the live eval wrote "since 2026-11-15" for every date).
+    const inner = (c: string) =>
+      candidates.some(
+        (d) =>
+          d !== c &&
+          d.length >= 3 &&
+          (isSpecific(d) || vary.includes(d)) &&
+          c.includes(d) &&
+          boundaryOk(c, c.indexOf(d), d),
+      );
+    for (const value of candidates.filter((c) => !inner(c)).sort((x, y) => y.length - x.length)) {
       if (WELL_KNOWN_FILES.has(value)) continue;
-      const plainWord = !isSpecific(value);
+      const plainWord = !isSpecific(value) && !vary.includes(value);
       const hit = allInputs.find(({ text }) => {
         if (plainWord) return args.has(value) && text.includes(value);
         const i = text.indexOf(value);
-        return i >= 0 && boundaryOk(text, i, value);
+        return i >= 0 && boundaryOk(text, i, value, vary.includes(value));
       });
       if (!hit || bindings.some((b) => b.value.includes(value))) continue;
       const smallVocab = /^(?:patch|minor|major|prerelease|true|false|yes|no|on|off)$/.test(value);
       add({
         value,
         kind: 'param',
+        ...(vary.includes(value) ? { loose: true } : {}),
         name: nameFromValue(value, hit.a, prompts, used),
         param: smallVocab
           ? /^(?:patch|minor|major|prerelease)$/.test(value)
@@ -444,9 +504,14 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
           if (!isSpecific(tok) || bindings.some((b) => b.value === tok || b.value.includes(tok)))
             continue;
           if (existsSync(join(ep.repo.root, tok))) continue; // a path in the repo is a constant
+          // Text the user typed ("# Commits since ...") is the task's own wording, not data to
+          // find in a file, even when an earlier file happens to hold it too.
+          if (typedIn(ep.prompts, tok)) continue;
           for (let j = idx - 1; j >= 0; j--) {
             const src = kept[j]!;
-            if (src.failed) continue;
+            // An edit's or write's result echoes what was written (Claude Code's Edit returns
+            // oldString and newString): a value found there came from the agent, not the repo.
+            if (src.failed || src.kind === 'edit' || src.kind === 'write') continue;
             const out = outputOf(src);
             const how = out.includes(tok) ? learnExtraction(out, tok) : null;
             if (how && applyExtraction(how, out) === tok) {
@@ -480,9 +545,49 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
         }
       }
     });
+
+    // 5. The next number in a numbered name a step created (`migrations/0003_add_title.sql`
+    // after a listing that ends at 0002): one past the highest number the listing shows.
+    kept.forEach((a, idx) => {
+      if (a.kind !== 'write' || typeof a.args.path !== 'string') return;
+      const num = numberedName(a.args.path);
+      if (!num || bindings.some((b) => b.value === num)) return;
+      for (let j = idx - 1; j >= 0; j--) {
+        const src = kept[j]!;
+        if (src.failed || src.kind === 'edit' || src.kind === 'write') continue;
+        const how = learnNext(outputOf(src), num);
+        if (how) {
+          add({ value: num, kind: 'derived', name: 'nextNumber', derived: { from: src.seq, how } });
+          break;
+        }
+      }
+    });
+
+    // 6. Lists written from an earlier output: `- <subject>` for each line `git log` printed.
+    kept.forEach((a, idx) => {
+      for (const text of writtenText(a)) {
+        for (const block of listBlocks(text)) {
+          if (bindings.some((b) => b.value === block)) continue;
+          for (let j = idx - 1; j >= 0; j--) {
+            const src = kept[j]!;
+            if (src.failed || src.kind === 'edit' || src.kind === 'write') continue;
+            const how = learnLines(outputOf(src), block);
+            if (how) {
+              add({
+                value: block,
+                kind: 'derived',
+                name: 'items',
+                derived: { from: src.seq, how },
+              });
+              break;
+            }
+          }
+        }
+      }
+    });
   }
 
-  // 5. Steps.
+  // 6. Steps.
   const steps: StepPlan[] = [];
   const stepNames = new Set<string>();
   const uniqueName = (n: string) => {
@@ -536,6 +641,14 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
         external: a.effect === 'external' || a.effect === 'unknown',
       };
       if (description && description !== step.name) step.comment = description;
+      const effects = (a.args.commands as { effect?: string }[] | undefined) ?? [];
+      if (
+        shell === 'bash' &&
+        /;/.test(command.replace(/'[^']*'|"[^"]*"/g, '')) &&
+        effects.length > 1 &&
+        effects.every((c) => c.effect === 'read' || c.effect === 'pure')
+      )
+        step.tolerant = true;
       step.outputVar = outVar(a);
       steps.push(step);
       continue;
@@ -544,7 +657,7 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
       const path = String(a.args.path ?? '');
       const content = textOf(a.args.content);
       let tpl = literal ? lit(content) : substitute(content, bindings);
-      if (!literal && !preset && PROSE_FILE.test(path)) {
+      if (!literal && !preset && PROSE_FILE.test(path) && !explained(content, bindings)) {
         const hole = judgmentFor(content, a, kept, ep, used, add);
         if (hole) tpl = [{ ref: hole.id }];
       }
@@ -566,7 +679,8 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
           !preset &&
           PROSE_FILE.test(path) &&
           h.new.startsWith(h.old) &&
-          h.new.length > h.old.length
+          h.new.length > h.old.length &&
+          !explained(h.new.slice(h.old.length), bindings)
         ) {
           const inserted = h.new.slice(h.old.length);
           const hole = judgmentFor(inserted, a, kept, ep, used, add);
@@ -801,6 +915,46 @@ export function shellTemplate(
     return lit(command);
   }
   return out;
+}
+
+/** Whether `tok` is a whole word of one of the prompts. */
+function typedIn(prompts: string[], tok: string): boolean {
+  const re = new RegExp(`(?:^|[^A-Za-z0-9_])${escapeRe(tok)}(?![A-Za-z0-9_])`);
+  return prompts.some((p) => re.test(p));
+}
+
+/** Text an action wrote: a new file's content, or what each edit inserted. */
+function writtenText(a: Action): string[] {
+  if (a.kind === 'write') return [textOf(a.args.content)];
+  if (a.kind !== 'edit') return [];
+  return ((a.args.hunks as EditHunk[] | undefined) ?? []).map((h) =>
+    h.new.startsWith(h.old) ? h.new.slice(h.old.length) : h.new,
+  );
+}
+
+/** Runs of two or more consecutive list lines (`- a`, `* b`, `1. c`) in written text. */
+function listBlocks(text: string): string[] {
+  const out: string[] = [];
+  let run: string[] = [];
+  const flush = () => {
+    if (run.length >= 2) out.push(run.join('\n'));
+    run = [];
+  };
+  for (const line of text.split('\n')) {
+    if (/^(?:[-*+] |\d+\. )\S/.test(line)) run.push(line);
+    else flush();
+  }
+  flush();
+  return out;
+}
+
+/** Whether parameters and earlier outputs account for most of the text (no hole needed). */
+function explained(text: string, bindings: Binding[]): boolean {
+  const literalChars = substitute(text, bindings).reduce(
+    (n, p) => n + ('lit' in p ? p.lit.trim().length : 0),
+    0,
+  );
+  return text.trim().length > 0 && literalChars <= text.trim().length * 0.4;
 }
 
 function judgmentFor(

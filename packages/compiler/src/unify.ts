@@ -1,15 +1,25 @@
 import type { Action, EditHunk, Episode } from '@reflex/core/ir';
 import { textOf } from '@reflex/core/journal';
+import { sameRequest, words } from './cluster.ts';
 import { type EpisodeCassette, episodeCassette, recordedParams } from './compile.ts';
 import { actionSkeleton, usefulActions } from './fingerprint.ts';
 import {
   applyExtraction,
   buildPlan,
   bumpVersion,
-  learnExtraction,
+  learnExtractions,
   promptCandidates,
 } from './generalize.ts';
-import type { Binding, Condition, ParamSpec, ScriptPlan, StepPlan, Transform } from './plan.ts';
+import { withoutRootCd } from './normalize.ts';
+import type {
+  Binding,
+  Condition,
+  ParamSpec,
+  ScriptPlan,
+  StepPlan,
+  Template,
+  Transform,
+} from './plan.ts';
 import { salientTokens } from './prune.ts';
 import { synthesize } from './synth.ts';
 
@@ -309,10 +319,14 @@ function explain(values: string[], ctx: Ctx): Binding | null {
   // derived: pulled out of an earlier step's output the same way in every run
   for (let q = position - 1; q >= 0; q--) {
     if (ctx.optional.has(q)) continue;
+    // An edit's or write's result echoes what was written: not a source of values.
+    if (acts[0]![q]!.kind === 'edit' || acts[0]![q]!.kind === 'write') continue;
     const out0 = acts[0]![q]!.result.output;
     if (!out0.includes(values[0]!)) continue;
-    const how = learnExtraction(out0, values[0]!);
-    if (how && values.every((v, i) => applyExtraction(how, acts[i]![q]!.result.output) === v)) {
+    const how = learnExtractions(out0, values[0]!).find((h) =>
+      values.every((v, i) => applyExtraction(h, acts[i]![q]!.result.output) === v),
+    );
+    if (how) {
       return addBinding(
         ctx,
         {
@@ -566,6 +580,38 @@ export interface ClusterEpisode {
   params: Record<string, unknown>;
   cassette: EpisodeCassette;
   literalSource: string;
+  /**
+   * `outcome`: the script follows another run's steps; this run must reach the same result
+   * (files, commits, tags, external effects), not take the same steps.
+   */
+  compare?: 'outcome';
+}
+
+/**
+ * Parameter values of one recorded run under the plan's current names. Call again after the
+ * naming step renames parameters, or the verifier gets the old names (an eval bug: correct
+ * scripts were rejected because every run's parameters arrived as undefined).
+ */
+export function caseParams(
+  plan: ScriptPlan,
+  values: Record<string, string>,
+): Record<string, unknown> {
+  return recordedParams({
+    ...plan,
+    bindings: plan.bindings.map((b) => ({ ...b, value: values[b.id] ?? b.value })),
+  });
+}
+
+/** Re-key every run's parameters after names changed. */
+export function refreshCaseParams(result: { plan: ScriptPlan; episodes: ClusterEpisode[] }): void {
+  for (const e of result.episodes) e.params = caseParams(result.plan, e.values);
+}
+
+/** One way to compile a cluster: a plan, its source, and every run as a case to check. */
+export interface ClusterCandidate {
+  plan: ScriptPlan;
+  source: string;
+  episodes: ClusterEpisode[];
 }
 
 export type ClusterResult =
@@ -576,6 +622,11 @@ export type ClusterResult =
       episodes: ClusterEpisode[];
       excluded: Episode[];
       notes: string[];
+      /**
+       * Other runs to build from when the runs took different steps and the first choice does
+       * not reproduce every run. The caller verifies them in order and keeps the first that does.
+       */
+      alternatives?: ClusterCandidate[];
     }
   | { ok: false; reason: string };
 
@@ -607,9 +658,10 @@ function commonName(eps: Episode[], ctx: Ctx): string | null {
 const keysOf = (ep: Episode) => usefulActions(ep).map((a) => actionSkeleton(a).join(' | '));
 
 export function compileCluster(
-  episodes: Episode[],
+  recorded: Episode[],
   opts: ClusterCompileOptions = {},
 ): ClusterResult {
+  const episodes = recorded.map(withoutRootCd);
   if (episodes.length < 2)
     return { ok: false, reason: 'A repeat needs at least two recorded runs.' };
   for (const ep of episodes) {
@@ -659,6 +711,10 @@ export function compileCluster(
     const group = [...groups.values()].sort((a, b) => b.length - a.length)[0]!;
     excluded = sorted.filter((e) => !group.includes(e));
     if (group.length < 2) {
+      // Real Claude Code runs of one request often take different steps. Build from each run on
+      // its own, and check every candidate against every run's values (the verifier decides).
+      const rep = fromRepresentatives(sorted, opts);
+      if (rep) return rep;
       const a = keysOf(sorted[0]!);
       const b = keysOf(sorted[1]!);
       const diff = align(a, b).find(([x, y]) => x === null || y === null);
@@ -693,8 +749,29 @@ export function compileCluster(
       const written =
         (ctx.slot.kind === 'write' && s === 1) ||
         (ctx.slot.kind === 'edit' && s > 0 && s % 2 === 0);
-      const { holes } = antiUnify(written ? spliceOutput(texts, ctx) : texts);
-      const unexplained = holes.filter((h) => !classify(h, ctx));
+      // An edit that only adds after its anchor: the anchor was handled with the old text, so
+      // only the added part can hold new values.
+      const before =
+        ctx.slot.kind === 'edit' && s > 0 && s % 2 === 0
+          ? perEp.map((x) => x.texts[s - 1] ?? '')
+          : null;
+      const added =
+        before && texts.every((t, i) => t.startsWith(before[i]!) && t.length > before[i]!.length)
+          ? texts.map((t, i) => t.slice(before[i]!.length))
+          : null;
+      const { holes } = antiUnify(written ? spliceOutput(added ?? texts, ctx) : texts);
+      let unexplained = holes.filter((h) => !classify(h, ctx));
+      // The anchor of an edit is often a whole line found by position (the last line of a file,
+      // the last row of a table), which changes every run: try the line as one value.
+      const lines = texts.map((t) => t.replace(/\n$/, ''));
+      if (
+        unexplained.length > 0 &&
+        ctx.slot.kind === 'edit' &&
+        s % 2 === 1 &&
+        lines.every((l) => l !== '' && !l.includes('\n')) &&
+        explain(lines, ctx)
+      )
+        unexplained = [];
       if (unexplained.length === 0) continue;
       const isContent = s > 0 && (ctx.slot.kind === 'write' || ctx.slot.kind === 'edit');
       if (!isContent) {
@@ -853,4 +930,148 @@ export function compileCluster(
       `${branched} step(s) ran in only some runs; they run when ${plan.steps.filter((x) => x.when?.kind === 'output-includes').length ? 'an earlier output shows they are needed' : 'Claude judges they are needed'}`,
     );
   return { ok: true, plan, source: synthesize(plan), episodes: out, excluded, notes };
+}
+
+/**
+ * A parameter value as the other run typed it: the word that holds the value in one prompt,
+ * mapped to the same word of the other ("data/a.txt" to "data/b.txt", or the "1.2.1" inside
+ * "## 1.2.1" to the "1.3.0" inside "## 1.3.0"). Null when the prompts do not line up.
+ */
+export function promptValueFor(value: string, from: string, to: string): string | null {
+  const x = words(from.trim());
+  const y = words(to.trim());
+  if (x.length !== y.length) return null;
+  const unquote = (w: string) => w.replace(/^["'`]|["'`]$/g, '');
+  for (let k = 0; k < x.length; k++) {
+    if (x[k] === y[k]) continue;
+    const xs = unquote(x[k]!);
+    const ys = unquote(y[k]!);
+    const p = xs.indexOf(value);
+    if (p === -1) continue;
+    const pre = xs.slice(0, p);
+    const suf = xs.slice(p + value.length);
+    if (ys.length > pre.length + suf.length && ys.startsWith(pre) && ys.endsWith(suf))
+      return ys.slice(pre.length, ys.length - suf.length);
+  }
+  return to.includes(value) ? value : null;
+}
+
+/**
+ * The typed values that differ between two prompts of one request, word by word. A word that
+ * differs only in its middle gives that middle, cut at separators ("<n>_add_email.sql" against
+ * "<n>_add_title.sql" gives "email"); dots between digits are not separators, so "v0.1.0"
+ * against "v0.2.0" stays whole, and a path is always taken whole.
+ */
+export function varyingValues(from: string, to: string): string[] {
+  const x = words(from.trim());
+  const y = words(to.trim());
+  if (x.length !== y.length) return [];
+  const unquote = (w: string) => w.replace(/^["'`]|["'`]$/g, '');
+  const sep = (w: string, i: number) =>
+    /[^A-Za-z0-9.]/.test(w[i] ?? '') ||
+    (w[i] === '.' && !(/[0-9]/.test(w[i - 1] ?? '') && /[0-9]/.test(w[i + 1] ?? '')));
+  const out = new Set<string>();
+  for (let k = 0; k < x.length; k++) {
+    if (x[k] === y[k]) continue;
+    const a = unquote(x[k]!);
+    const b = unquote(y[k]!);
+    // A path is a value whole ("data/regions.txt"); scripts take the path, not its stem.
+    if (a.includes('/') && b.includes('/')) {
+      out.add(a);
+      continue;
+    }
+    let pre = 0;
+    while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
+    while (pre > 0 && !sep(a, pre - 1)) pre--;
+    let suf = 0;
+    while (suf < a.length - pre && suf < b.length - pre && a.at(-1 - suf) === b.at(-1 - suf)) suf++;
+    while (suf > 0 && !sep(a, a.length - suf)) suf--;
+    const core = a.slice(pre, a.length - suf);
+    if (core.length >= 2) out.add(core);
+  }
+  return [...out];
+}
+
+/** Characters of written text that no parameter or earlier output explains (lower is better). */
+function literalWeight(plan: ScriptPlan): number {
+  const lit = (t: Template) =>
+    t.some((p) => 'ref' in p) ? 0 : t.reduce((a, p) => a + ('lit' in p ? p.lit.length : 0), 0);
+  let w = 0;
+  for (const s of plan.steps) {
+    if (s.kind === 'write') w += lit(s.content);
+    if (s.kind === 'edit') for (const h of s.hunks) w += lit(h.new);
+  }
+  return w;
+}
+
+function fromRepresentatives(sorted: Episode[], opts: ClusterCompileOptions): ClusterResult | null {
+  const prompt = (e: Episode) => e.prompts.join('\n');
+  // Only for one request typed with different values; other differences stay refused.
+  if (!sorted.every((e) => sameRequest(prompt(e), prompt(sorted[0]!)))) return null;
+  const candidates: (ClusterCandidate & { weight: number; from: Episode })[] = [];
+  for (const rep of sorted) {
+    // A value typed the same in every run ("acme-cli", "docs/install.md") is part of the task,
+    // not a parameter; making it one also left reads on the literal and edits on the param.
+    const others = sorted.filter((e) => e !== rep);
+    const fixed = promptCandidates(rep.prompts).filter((c) =>
+      others.every((e) => promptValueFor(c, prompt(rep), prompt(e)) === c),
+    );
+    const built = buildPlan(rep, {
+      ...(opts.name ? { name: opts.name } : {}),
+      ...(opts.description ? { description: opts.description } : {}),
+      ...(others.length ? { fixed } : {}),
+      vary: [...new Set(others.flatMap((e) => varyingValues(prompt(rep), prompt(e))))],
+    });
+    if (!built.ok) continue;
+    const plan = built.plan;
+    let mapped = true;
+    const cases: ClusterEpisode[] = sorted.map((ep) => {
+      const values: Record<string, string> = {};
+      for (const b of plan.bindings) {
+        if (ep === rep) values[b.id] = b.value;
+        else if (b.kind === 'param') {
+          const v = promptValueFor(b.value, prompt(rep), prompt(ep));
+          if (v === null) mapped = false;
+          values[b.id] = v ?? b.value;
+        } else if (b.kind === 'env' && b.value === localDay(rep.startedAt))
+          values[b.id] = localDay(ep.startedAt);
+        else values[b.id] = b.value;
+      }
+      const lit = buildPlan(ep, { literal: true, name: plan.name });
+      return {
+        episode: ep,
+        values,
+        params: caseParams(plan, values),
+        cassette: episodeCassette(ep, plan),
+        literalSource: lit.ok ? synthesize(lit.plan) : '',
+        ...(ep === rep ? {} : { compare: 'outcome' as const }),
+      };
+    });
+    if (!mapped) continue;
+    // Its own run first: the verifier reports it first.
+    cases.sort((a, b) => (a.episode === rep ? -1 : b.episode === rep ? 1 : 0));
+    candidates.push({
+      plan,
+      source: synthesize(plan),
+      episodes: cases,
+      weight: literalWeight(plan),
+      from: rep,
+    });
+  }
+  if (!candidates.length) return null;
+  // Prefer the run whose written text is most explained by parameters and output (a `sort -u`
+  // over a file rewritten by hand); then the most recent run.
+  candidates.sort((a, b) => a.weight - b.weight || b.from.startedAt - a.from.startedAt);
+  const [best, ...rest] = candidates;
+  return {
+    ok: true,
+    plan: best!.plan,
+    source: best!.source,
+    episodes: best!.episodes,
+    excluded: [],
+    notes: [
+      `The ${sorted.length} runs took different steps; the script follows one of them and is checked against every run's values.`,
+    ],
+    alternatives: rest.map(({ plan, source, episodes }) => ({ plan, source, episodes })),
+  };
 }

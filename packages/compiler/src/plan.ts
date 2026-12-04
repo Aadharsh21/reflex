@@ -11,7 +11,16 @@ export type Template = Part[];
 export type Extraction =
   | { type: 'json'; path: (string | number)[] }
   | { type: 'regex'; source: string }
-  | { type: 'trim' };
+  | { type: 'trim' }
+  /** One past the highest number the pattern finds, zero-padded (the next migration number). */
+  | { type: 'next'; source: string; width: number }
+  /**
+   * A list from an earlier output: group 1 of each line `source` matches (stopping at a line
+   * equal to `until`), each written as `prefix` + item, one per line (`- <subject>` per commit).
+   * With `format`, each item is `format` with `$1`, `$2`... replaced by the line's groups
+   * (`- $1 $2 ($3)` from `%h|%s|%an` lines).
+   */
+  | { type: 'lines'; source: string; until?: string; prefix: string; format?: string };
 
 export type Transform =
   | 'lower'
@@ -45,6 +54,8 @@ export interface Binding {
   env?: string;
   derived?: { from: number; how: Extraction } | { of: string; transform: Transform };
   judgment?: { purpose: string; inputs: number[]; instructions: string; maxOutputTokens: number };
+  /** Also matches inside snake_case or kebab-case names (typed inside one: `<n>_add_email.sql`). */
+  loose?: boolean;
 }
 
 export interface ShStep {
@@ -59,6 +70,11 @@ export interface ShStep {
   /** Bash source with references; literal parts are raw Bash. */
   template: Template;
   external: boolean;
+  /**
+   * A read-only list of commands Claude chained with `;` (`git log ...; echo ---; ls reports`):
+   * like the shell, a probe that finds nothing (`ls` of a missing folder) does not stop the run.
+   */
+  tolerant?: boolean;
   /** Variable holding the result, when later steps read its output. */
   outputVar?: string;
   /** Print the output (read-only steps whose output was the point of the task). */

@@ -70,3 +70,9 @@ export class HoleAnswerError extends ReflexError {}
 
 /** Verification needed a recorded result that the cassette does not have. */
 export class MissingRecordingError extends ReflexError {}
+
+/**
+ * In verify mode a command named a folder the run must not touch (the developer's real repo,
+ * when a recorded command starts with `cd <repo>`): the run stops before it runs.
+ */
+export class OutsideSandboxError extends ReflexError {}

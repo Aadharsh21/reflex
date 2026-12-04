@@ -6,6 +6,7 @@ import {
   minhashSimilarity,
   usefulActions,
 } from './fingerprint.ts';
+import { withoutRootCd } from './normalize.ts';
 
 /**
  * Repeat detection: episodes whose structure and intent are both similar are linked, and
@@ -67,9 +68,34 @@ export function similar(
   return { repeat, structure, intent };
 }
 
+/** Words of a prompt, quoted spans kept whole, trailing punctuation dropped. */
+export const words = (text: string) =>
+  [...text.matchAll(/"[^"]*"|'[^']*'|`[^`]*`|\S+/g)].map((m) => m[0].replace(/[.,;:!?)]+$/, ''));
+
+/**
+ * The same request with different values: "sort data/a.txt" and "sort data/b.txt". Prompts of
+ * the same length where at most a quarter of the words differ, position by position. Real
+ * Claude Code runs of one task can take very different steps (a `sort -u` one time, a rewrite
+ * of the file the next), so the request itself is the strongest sign of a repeat.
+ */
+export function sameRequest(a: string, b: string): boolean {
+  const x = words(a.trim());
+  const y = words(b.trim());
+  if (x.length !== y.length || x.length < 5) return false;
+  let differ = 0;
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) differ++;
+  return differ <= x.length * 0.25;
+}
+
+const sameFolder = (a: string, b: string) =>
+  a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
+
 export function findRepeats(episodes: Episode[], opts: ClusterOptions = {}): Cluster[] {
   const t = { ...DEFAULT_THRESHOLDS, ...opts };
-  const eps = episodes.filter(eligible).sort((a, b) => a.startedAt - b.startedAt);
+  const eps = episodes
+    .filter(eligible)
+    .sort((a, b) => a.startedAt - b.startedAt)
+    .map(withoutRootCd);
   const fps = eps.map(fingerprint);
   const parent = eps.map((_, i) => i);
   const find = (i: number): number => {
@@ -84,7 +110,13 @@ export function findRepeats(episodes: Episode[], opts: ClusterOptions = {}): Clu
   for (let i = 0; i < eps.length; i++) {
     for (let j = i + 1; j < eps.length; j++) {
       if (eps[i]!.sessionId === eps[j]!.sessionId && eps[i]!.index === eps[j]!.index) continue;
-      if (similar(fps[i]!, fps[j]!, t).repeat) parent[find(j)] = find(i);
+      const a = eps[i]!;
+      const b = eps[j]!;
+      const request =
+        sameFolder(a.repo.root, b.repo.root) &&
+        a.prompts.length > 0 &&
+        sameRequest(a.prompts.join('\n'), b.prompts.join('\n'));
+      if (request || similar(fps[i]!, fps[j]!, t).repeat) parent[find(j)] = find(i);
     }
   }
   const groups = new Map<number, number[]>();

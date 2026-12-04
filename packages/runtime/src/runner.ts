@@ -43,6 +43,7 @@ import {
   HoleAnswerError,
   HoleUnavailableError,
   MissingRecordingError,
+  OutsideSandboxError,
   ReflexError,
   ShellError,
   UndeclaredEffectError,
@@ -166,6 +167,11 @@ export interface RunOptions {
   allowExternal?: boolean;
   /** Recordings to replay in verify mode. */
   cassette?: Cassette;
+  /**
+   * Verify mode: folders outside the sandbox (the real repo the run was recorded in). A shell
+   * command that names one stops the run with `OutsideSandboxError` instead of running there.
+   */
+  confine?: string[];
   /** The folder the user started the run from, when it differs from `cwd` (a subfolder). */
   invokedFrom?: string;
   /** Runs another script for `ctx.call` (the CLI provides it; absent, `call` fails). */
@@ -311,6 +317,10 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
     if (mode === 'dry-run') return effect === 'pure' || effect === 'read' ? 'ran' : 'stubbed';
     if (mode === 'verify') {
       if (kind === 'http' || kind === 'hole') return 'replayed';
+      if ((kind === 'sh' || kind === 'ps') && namesConfined(detail, opts.confine))
+        throw new OutsideSandboxError(
+          `"${detail}" names the folder it was recorded in, outside the sandbox; it was not run.`,
+        );
       // Verification is offline: anything external, unknown or network-bound replays a recording.
       if (
         needsConfirmation(effect) ||
@@ -891,4 +901,32 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
   if (returned !== undefined) result.returned = jsonSafe(returned);
   if (recorded) result.cassette = recorded;
   return result;
+}
+
+/** Spellings a command may use for a folder: as given, forward slashes, and Git Bash `/c/...`. */
+function folderSpellings(folder: string): string[] {
+  const f = folder.replace(/[\\/]+$/, '');
+  const fwd = f.replace(/\\/g, '/');
+  const out = [f, fwd];
+  const drive = /^([A-Za-z]):\//.exec(fwd);
+  if (drive) out.push(`/${drive[1]!.toLowerCase()}${fwd.slice(2)}`);
+  return out.filter((s) => s.length > 1).map((s) => s.toLowerCase());
+}
+
+/** Whether a command names one of the confined folders (case-insensitive, any slash style). */
+export function namesConfined(command: string, folders: string[] | undefined): boolean {
+  if (!folders?.length) return false;
+  const c = command.toLowerCase();
+  const cf = c.replace(/\\/g, '/');
+  return folders.some((f) =>
+    folderSpellings(f).some((s) => {
+      for (const text of [c, cf]) {
+        for (let i = text.indexOf(s); i !== -1; i = text.indexOf(s, i + 1)) {
+          const next = text[i + s.length] ?? '';
+          if (next === '' || /[\\/"'\s;&|)]/.test(next)) return true;
+        }
+      }
+      return false;
+    }),
+  );
 }

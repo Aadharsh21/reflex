@@ -1,7 +1,7 @@
 import type { EffectClass } from '@reflex/core/effects';
 import { classifyShell } from '@reflex/core/effects';
 import { sha256 } from '@reflex/core/hash';
-import type { Action, ActionKind, EditHunk, ResultSummary } from '@reflex/core/ir';
+import type { Action, ActionKind, EditHunk, Episode, ResultSummary } from '@reflex/core/ir';
 import { isTruncated, type JournalLine, textOf } from '@reflex/core/journal';
 import { relativize } from '@reflex/core/paths';
 import { classifyPowerShell } from '@reflex/core/powershell';
@@ -112,6 +112,59 @@ function rootRelativeOutput(r: ResultSummary, root: string): ResultSummary {
   return { ...r, output: out };
 }
 
+/** One spelling of a folder: forward slashes, Git Bash `/c/` as `c:/`, Windows drives lowercased. */
+function folderKey(p: string): string {
+  let f = p
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/\\/g, '/')
+    .replace(/\/+$/, '');
+  const gitBash = /^\/([A-Za-z])(\/.*)?$/.exec(f);
+  if (gitBash) f = `${gitBash[1]}:${gitBash[2] ?? ''}`;
+  return /^[A-Za-z]:/.test(f) ? f.toLowerCase() : f;
+}
+
+const CD_PREFIX =
+  /^\s*(?:cd|Set-Location|sl|Push-Location|pushd)\s+(?:-LiteralPath\s+|-Path\s+)?("[^"]+"|'[^']+'|[^\s;&|]+)\s*(?:&&|;)\s*/i;
+
+/**
+ * Claude often starts a command with `cd "<the repo>" &&`. That step changes nothing (commands
+ * already run there), and it carries a machine-specific path that makes two runs of the same
+ * task look different. Returns the command without it, or the command unchanged.
+ */
+export function stripCdToRoot(command: string, roots: string[]): string {
+  const keys = new Set(roots.filter(Boolean).map(folderKey));
+  let out = command;
+  for (;;) {
+    const m = CD_PREFIX.exec(out);
+    if (!m || !keys.has(folderKey(m[1]!))) return out;
+    out = out.slice(m[0].length);
+  }
+}
+
+/**
+ * The episode with `cd <repo> &&` prefixes removed from its shell commands. Ingest already does
+ * this; episodes stored by older versions still carry them, and replaying one in the verifier
+ * would run the command in the real repo instead of the sandbox.
+ */
+export function withoutRootCd(ep: Episode): Episode {
+  let changed = false;
+  const actions = ep.actions.map((a) => {
+    if (a.kind !== 'shell' || typeof a.args.command !== 'string') return a;
+    const command = stripCdToRoot(a.args.command, [ep.repo.root]);
+    if (command === a.args.command) return a;
+    changed = true;
+    const commands = Array.isArray(a.args.commands)
+      ? (a.args.commands as { argv?: unknown }[]).filter(
+          (c, i) =>
+            !(i === 0 && Array.isArray(c.argv) && /^(?:cd|pushd)$/i.test(String(c.argv[0]))),
+        )
+      : a.args.commands;
+    return { ...a, args: { ...a.args, command, commands } };
+  });
+  return changed ? { ...ep, actions } : ep;
+}
+
 /** Normalize one tool-call journal line. Returns null for lines that are not tool calls. */
 export function normalizeToolCall(line: JournalLine, root: string, seq: number): Action | null {
   if (line.event !== 'post-tool-use' && line.event !== 'post-tool-use-failure') return null;
@@ -145,7 +198,7 @@ export function normalizeToolCall(line: JournalLine, root: string, seq: number):
   switch (tool) {
     case 'Bash':
     case 'PowerShell': {
-      const command = textOf(input.command);
+      const command = stripCdToRoot(textOf(input.command), [root, line.cwd]);
       const shell = tool === 'PowerShell' ? classifyPowerShell(command) : classifyShell(command);
       kind = 'shell';
       effect = shell.effect;

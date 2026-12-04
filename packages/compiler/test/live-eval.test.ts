@@ -130,6 +130,11 @@ describe('stripCdToRoot', () => {
       'Get-ChildItem',
     );
   });
+  it('drops a cd into the repo spelled through a symlink (macOS /var is /private/var)', () => {
+    expect(stripCdToRoot('cd "/var/folders/x/repo" && ls', ['/private/var/folders/x/repo'])).toBe(
+      'ls',
+    );
+  });
   it('keeps a cd anywhere else', () => {
     expect(stripCdToRoot('cd src && ls', [root])).toBe('cd src && ls');
     expect(stripCdToRoot('git status && cd C:\\Users\\dev\\repo', [root])).toBe(

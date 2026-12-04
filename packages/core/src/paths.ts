@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /** Forward slashes, no trailing slash, no `./` prefix. */
@@ -43,4 +43,24 @@ export function findRepoRoot(start: string): string {
     dir = parent;
   }
   return start;
+}
+
+/**
+ * Other spellings of the same folder: its real path (through symlinks) and, for macOS, the
+ * `/private` form of `/var`, `/tmp` and `/etc` (and back). `cd "/var/folders/..."` reaches the
+ * folder that the hooks record as `/private/var/folders/...`.
+ */
+export function folderAliases(folder: string): string[] {
+  const out = new Set([folder]);
+  try {
+    if (existsSync(folder)) out.add(realpathSync.native(folder));
+  } catch {
+    // unreadable: keep the spelling given
+  }
+  for (const f of [...out]) {
+    const posix = f.replace(/\\/g, '/');
+    if (/^\/private\/(?:var|tmp|etc)(?:\/|$)/.test(posix)) out.add(posix.slice('/private'.length));
+    else if (/^\/(?:var|tmp|etc)(?:\/|$)/.test(posix)) out.add(`/private${posix}`);
+  }
+  return [...out];
 }

@@ -3,7 +3,7 @@ import { classifyShell } from '@reflex/core/effects';
 import { sha256 } from '@reflex/core/hash';
 import type { Action, ActionKind, EditHunk, Episode, ResultSummary } from '@reflex/core/ir';
 import { isTruncated, type JournalLine, textOf } from '@reflex/core/journal';
-import { relativize } from '@reflex/core/paths';
+import { folderAliases, relativize } from '@reflex/core/paths';
 import { classifyPowerShell } from '@reflex/core/powershell';
 
 /**
@@ -133,11 +133,13 @@ const CD_PREFIX =
  * task look different. Returns the command without it, or the command unchanged.
  */
 export function stripCdToRoot(command: string, roots: string[]): string {
-  const keys = new Set(roots.filter(Boolean).map(folderKey));
+  const keys = new Set(roots.filter(Boolean).flatMap(folderAliases).map(folderKey));
   let out = command;
   for (;;) {
     const m = CD_PREFIX.exec(out);
-    if (!m || !keys.has(folderKey(m[1]!))) return out;
+    if (!m) return out;
+    const target = m[1]!.replace(/^["']|["']$/g, '');
+    if (!folderAliases(target).some((t) => keys.has(folderKey(t)))) return out;
     out = out.slice(m[0].length);
   }
 }

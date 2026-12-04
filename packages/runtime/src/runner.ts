@@ -12,6 +12,7 @@ import {
 } from '@reflex/core/effects';
 import { compileGlob } from '@reflex/core/glob';
 import { newId } from '@reflex/core/hash';
+import { folderAliases } from '@reflex/core/paths';
 import {
   canonicalPowerShell,
   classifyPowerShell,
@@ -903,14 +904,19 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
   return result;
 }
 
-/** Spellings a command may use for a folder: as given, forward slashes, and Git Bash `/c/...`. */
+/**
+ * Spellings a command may use for a folder: as given, its real path and macOS `/private` form,
+ * forward slashes, and Git Bash `/c/...`.
+ */
 function folderSpellings(folder: string): string[] {
-  const f = folder.replace(/[\\/]+$/, '');
-  const fwd = f.replace(/\\/g, '/');
-  const out = [f, fwd];
-  const drive = /^([A-Za-z]):\//.exec(fwd);
-  if (drive) out.push(`/${drive[1]!.toLowerCase()}${fwd.slice(2)}`);
-  return out.filter((s) => s.length > 1).map((s) => s.toLowerCase());
+  return folderAliases(folder).flatMap((alias) => {
+    const f = alias.replace(/[\\/]+$/, '');
+    const fwd = f.replace(/\\/g, '/');
+    const out = [f, fwd];
+    const drive = /^([A-Za-z]):\//.exec(fwd);
+    if (drive) out.push(`/${drive[1]!.toLowerCase()}${fwd.slice(2)}`);
+    return out.filter((s) => s.length > 1).map((s) => s.toLowerCase());
+  });
 }
 
 /** Whether a command names one of the confined folders (case-insensitive, any slash style). */

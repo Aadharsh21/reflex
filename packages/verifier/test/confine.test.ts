@@ -47,6 +47,14 @@ describe('namesConfined', () => {
     expect(namesConfined('cd /c/users/dev/temp/repo; ls', [win])).toBe(true);
     expect(namesConfined('cat /home/me/repo/a.txt', ['/home/me/repo'])).toBe(true);
   });
+  it('knows the macOS /private spelling of /var and /tmp, both ways', () => {
+    // Regression: on macOS CI, `cd "/var/folders/..."` reached a repo recorded as
+    // `/private/var/folders/...` and the guard did not see it.
+    expect(namesConfined('cd "/var/folders/x/repo" && ls', ['/private/var/folders/x/repo'])).toBe(
+      true,
+    );
+    expect(namesConfined('cd /private/tmp/repo; ls', ['/tmp/repo'])).toBe(true);
+  });
   it('ignores other folders and longer names', () => {
     expect(namesConfined('ls src', [win])).toBe(false);
     expect(namesConfined('cat /home/me/repository/a.txt', ['/home/me/repo'])).toBe(false);

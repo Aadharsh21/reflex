@@ -115,6 +115,11 @@ export function createSandbox(
         if (v) git(dir, ['config', key, v]);
       }
       for (const t of created.tags) tryGit(dir, ['tag', '-d', t]);
+      // Tags on commits made after the run started did not exist yet (a later run's release).
+      const list = (args: string[]) => (tryGit(dir, args) ?? '').split('\n').filter(Boolean);
+      const atStart = new Set(list(['tag', '--points-at', commit]));
+      for (const t of list(['tag', '--contains', commit]))
+        if (!atStart.has(t)) tryGit(dir, ['tag', '-d', t]);
       for (const b of created.branches) tryGit(dir, ['branch', '-D', b]);
       git(dir, ['config', 'commit.gpgsign', 'false']);
       git(dir, ['config', 'tag.gpgsign', 'false']);

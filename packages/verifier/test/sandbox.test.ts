@@ -33,6 +33,26 @@ describe('sandbox', () => {
     }
   });
 
+  it('drops tags a later run made on later commits, and keeps older ones', () => {
+    // Regression: the live eval's release task read `git tag` and saw the next run's release.
+    const r = fixtureRepo();
+    try {
+      const start = git(r.dir, 'rev-parse', 'HEAD~1');
+      git(r.dir, 'tag', 'before-run', start);
+      git(r.dir, 'tag', 'later-release');
+      const s = createSandbox(r.dir, start);
+      try {
+        const tags = git(s.dir, 'tag');
+        expect(tags).toContain('before-run');
+        expect(tags).not.toContain('later-release');
+      } finally {
+        s.cleanup();
+      }
+    } finally {
+      r.cleanup();
+    }
+  });
+
   it("checks files out with the repo's own line-ending settings, not the machine's", () => {
     // Git for Windows sets core.autocrlf=true for the whole machine; a repo that turns it off
     // must look the same in the sandbox, or recorded edits stop matching.

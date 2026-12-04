@@ -104,6 +104,17 @@ function asRecorded(task: Task): Task {
   };
 }
 
+/**
+ * The runs were recorded in Git Bash, whose tools are GNU's. macOS has BSD `sed` (`-i` needs a
+ * suffix there) and `cat` (no `-A`), so those steps fail there for reasons outside Reflex.
+ */
+const usesGnuOnly = (name: string) =>
+  [0, 1].some((i) =>
+    recorded(name, i).actions.some((a) =>
+      /\bsed\s+(?:-E\s+)?-i\b|\bcat\s+-A\b/.test(String(a.args.command ?? '')),
+    ),
+  );
+
 const usesPowerShell = (name: string) =>
   [0, 1].some((i) => recorded(name, i).actions.some((a) => a.args.shell === 'powershell'));
 
@@ -124,7 +135,11 @@ afterAll(() => {
 });
 
 describe('the live eval recordings, replayed offline', () => {
-  const tasks = TASKS.filter((t) => hasPowerShell || !usesPowerShell(t.name)).map(asRecorded);
+  const tasks = TASKS.filter(
+    (t) =>
+      (hasPowerShell || !usesPowerShell(t.name)) &&
+      (process.platform !== 'darwin' || !usesGnuOnly(t.name)),
+  ).map(asRecorded);
 
   it('compiles every mechanical task and gets its held-out run right', async () => {
     const work = mkdtempSync(join(tmpdir(), 'reflex-live-replay-'));

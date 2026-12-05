@@ -25,7 +25,8 @@
     "eval": "node eval/harness/main.ts",
     "eval:report": "node eval/harness/main.ts report",
     "eval:heal": "node scripts/eval-heal.mjs",
-    "dev:ui": "pnpm --filter @reflex/dashboard dev"
+    "dev:ui": "pnpm --filter @reflex/dashboard dev",
+    "eval:fixtures": "node scripts/eval-fixtures.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",

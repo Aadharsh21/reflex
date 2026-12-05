@@ -8,13 +8,19 @@ import { TASKS } from '../tasks/index.ts';
 import type { Action, Task } from '../tasks/types.ts';
 
 /**
- * The first live eval (Windows, Claude Code 2.1.334) recorded each task twice; real runs took
+ * Each live eval (Windows, Claude Code 2.1.334) recorded every task twice. Real runs take
  * different steps each time, which the stand-in replaying a task's own `demo` never did, so the
- * offline eval passed while the live one got 1 of 6 held-out runs right. This replays those 24
- * recorded runs, step for step, through the whole pipeline (hooks, suggest, accept, verify,
- * held-out routing), so the offline eval sees what Claude really does.
+ * offline eval passed while the first live one got 1 of 6 held-out runs right. This replays the
+ * recorded runs of every fixture set, step for step (Grep, Glob and PowerShell included),
+ * through the whole pipeline (hooks, suggest, accept, verify, held-out routing), so the offline
+ * eval sees what Claude really does. Add a set with `pnpm eval:fixtures` after a live run.
  */
-const FIXTURES = join(import.meta.dirname, '../../packages/compiler/test/fixtures/live-eval');
+const FIXTURES = join(import.meta.dirname, '../../packages/compiler/test/fixtures');
+/** Each live eval's recordings: `live-eval` (2026-12-03), `live-eval-2` (2026-12-04). */
+const SETS = readdirSync(FIXTURES)
+  .filter((d) => d.startsWith('live-eval'))
+  .sort()
+  .filter((d) => !process.env.REFLEX_REPLAY_SET || d === process.env.REFLEX_REPLAY_SET);
 const hasPowerShell =
   process.platform === 'win32' ||
   spawnSync('pwsh', ['-NoProfile', '-Command', 'exit 0'], { stdio: 'ignore' }).status === 0;
@@ -22,11 +28,16 @@ const hasPowerShell =
 /** The parts of a stored episode (`@reflex/core/ir`) this replay reads. */
 interface Episode {
   repo: { root: string };
-  actions: { kind: string; args: Record<string, unknown>; result?: { output?: string } }[];
+  actions: {
+    kind: string;
+    tool?: string;
+    args: Record<string, unknown>;
+    result?: { output?: string };
+  }[];
 }
 
-function recorded(task: string, i: number): Episode {
-  return JSON.parse(readFileSync(join(FIXTURES, `${task}-${i}.json`), 'utf8')) as Episode;
+function recorded(set: string, task: string, i: number): Episode {
+  return JSON.parse(readFileSync(join(FIXTURES, set, `${task}-${i}.json`), 'utf8')) as Episode;
 }
 
 /** Every spelling of the folder the run was recorded in, longest first. */
@@ -52,10 +63,13 @@ function localHashes(ep: Episode, dir: string): Map<string, string> {
     if (hash && subject) local.set(subject, hash);
   }
   const out = new Map<string, string>();
+  // `git log --format='%h|...'` lines: the hash first, the subject in any later field.
   for (const a of ep.actions)
-    for (const m of String(a.result?.output ?? '').matchAll(/\b([0-9a-f]{7})\|([^|\n]+)\|/g)) {
-      const here = local.get(m[2]!);
-      if (here && here !== m[1]) out.set(m[1]!, here);
+    for (const line of String(a.result?.output ?? '').split(/\r?\n/)) {
+      const [hash, ...fields] = line.split('|');
+      if (!hash || !/^[0-9a-f]{7}$/.test(hash)) continue;
+      const here = fields.map((f) => local.get(f)).find(Boolean);
+      if (here && here !== hash) out.set(hash, here);
     }
   return out;
 }
@@ -86,14 +100,15 @@ function stepsOf(ep: Episode, dir: string): Action[] {
           new: move(h.new),
           all: h.replaceAll === true,
         });
-    // Grep and Glob calls only inform Claude; scripts never replay them.
+    else if (a.kind === 'search' && a.tool === 'Grep') out.push({ grep: args });
+    else if (a.kind === 'search' && a.tool === 'Glob') out.push({ glob: args });
   }
   return out;
 }
 
 /** The task with its demo replaced by what Claude actually did in each recording. */
-function asRecorded(task: Task): Task {
-  const runs = [recorded(task.name, 0), recorded(task.name, 1)];
+function asRecorded(set: string, task: Task): Task {
+  const runs = [recorded(set, task.name, 0), recorded(set, task.name, 1)];
   return {
     ...task,
     demo: (dir, p) => {
@@ -108,38 +123,33 @@ function asRecorded(task: Task): Task {
  * The runs were recorded in Git Bash, whose tools are GNU's. macOS has BSD `sed` (`-i` needs a
  * suffix there) and `cat` (no `-A`), so those steps fail there for reasons outside Reflex.
  */
-const usesGnuOnly = (name: string) =>
+const usesGnuOnly = (set: string, name: string) =>
   [0, 1].some((i) =>
-    recorded(name, i).actions.some((a) =>
+    recorded(set, name, i).actions.some((a) =>
       /\bsed\s+(?:-E\s+)?-i\b|\bcat\s+-A\b/.test(String(a.args.command ?? '')),
     ),
   );
 
-const usesPowerShell = (name: string) =>
-  [0, 1].some((i) => recorded(name, i).actions.some((a) => a.args.shell === 'powershell'));
+const usesPowerShell = (set: string, name: string) =>
+  [0, 1].some((i) => recorded(set, name, i).actions.some((a) => a.args.shell === 'powershell'));
 
 /**
  * Mechanical tasks the recordings show Reflex cannot compile yet, and why (ADR 0027). They are
  * still replayed and reported; take one off when it compiles.
  */
-const KNOWN_GAPS: Record<string, string> = {
-  'release-version':
-    "one run committed with a PowerShell here-string (`git commit -m @'...'@; if ($?) {...}`), " +
-    'which the PowerShell parser does not read yet, so that step can be neither templated nor ' +
-    'run in the sandbox; the other run checks a tag the first release never had',
-};
+const KNOWN_GAPS: Record<string, Record<string, string>> = {};
 
 const temps: string[] = [];
 afterAll(() => {
   for (const d of temps) rmSync(d, { recursive: true, force: true, maxRetries: 3 });
 });
 
-describe('the live eval recordings, replayed offline', () => {
+describe.each(SETS)('the live eval recordings in %s, replayed offline', (set) => {
   const tasks = TASKS.filter(
     (t) =>
-      (hasPowerShell || !usesPowerShell(t.name)) &&
-      (process.platform !== 'darwin' || !usesGnuOnly(t.name)),
-  ).map(asRecorded);
+      (hasPowerShell || !usesPowerShell(set, t.name)) &&
+      (process.platform !== 'darwin' || !usesGnuOnly(set, t.name)),
+  ).map((t) => asRecorded(set, t));
 
   it('compiles every mechanical task and gets its held-out run right', async () => {
     const work = mkdtempSync(join(tmpdir(), 'reflex-live-replay-'));
@@ -184,7 +194,7 @@ describe('the live eval recordings, replayed offline', () => {
         t.recordings.every((r) => r.ok),
         text,
       ).toBe(true);
-      if (t.kind === 'judgment' || t.name in KNOWN_GAPS) continue;
+      if (t.kind === 'judgment' || KNOWN_GAPS[set]?.[t.name]) continue;
       expect(t.compile?.path, text).toBe('accept');
       expect(t.heldOut?.ok, text).toBe(true);
     }

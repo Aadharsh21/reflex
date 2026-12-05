@@ -7,6 +7,7 @@
 // State is saved after every step, so a usage limit only pauses the eval.
 import { spawnSync } from 'node:child_process';
 import {
+  copyFileSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -220,6 +221,22 @@ export async function runEval(o: EvalOptions): Promise<EvalOutcome> {
     };
   };
 
+  /**
+   * Keep what Claude Code did (the session's journal, as the hooks wrote it) beside the results,
+   * so `pnpm eval:fixtures` can turn a live run into offline test fixtures (ADR 0028).
+   */
+  const keepRecording = (task: string, n: number, dir: string, sessionId: string) => {
+    const journal = join(home, 'journal', `${sessionId}.jsonl`);
+    if (!existsSync(journal)) return;
+    const out = join(dirname(o.resultsFile), 'recordings');
+    mkdirSync(out, { recursive: true });
+    copyFileSync(journal, join(out, `${task}-${n}.jsonl`));
+    writeFileSync(
+      join(out, `${task}-${n}.json`),
+      `${JSON.stringify({ task, run: n, root: dir, sessionId }, null, 2)}\n`,
+    );
+  };
+
   const fmt = (r: AgentRun) =>
     `${r.ok ? 'ok' : `FAILED (${r.reason})`}, ${Object.values(r.tokens)
       .reduce((a, b) => a + b, 0)
@@ -249,6 +266,7 @@ export async function runEval(o: EvalOptions): Promise<EvalOutcome> {
       }
       tr.recordings.push(r.run);
       o.log(`${tag}:   ${fmt(r.run)}`);
+      if (!o.standIn && r.sessionId) keepRecording(task.name, n, dir, r.sessionId);
       settle(dir, `eval: after recording ${n + 1}`);
       save();
     }

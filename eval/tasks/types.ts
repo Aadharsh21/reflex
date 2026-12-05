@@ -10,6 +10,10 @@ export type Action =
   /** A PowerShell tool call (Claude Code on Windows); needs `pwsh` or Windows PowerShell. */
   | { pwsh: string }
   | { read: string }
+  /** A Grep tool call; `input` is Claude Code's (pattern, path, glob, output_mode, -i, -n). */
+  | { grep: Record<string, unknown> }
+  /** A Glob tool call; `input` is Claude Code's (pattern, path). */
+  | { glob: Record<string, unknown> }
   | { write: string; content: string }
   | { edit: string; old: string; new: string; all?: boolean };
 

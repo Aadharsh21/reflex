@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6, except that M10 (eval harnes
 
 ## Current milestone
 
-M10: the first live run (2026-12-03, Windows) got 1 of 6 compiled tasks right on held-out. Its 24 recorded runs are now fixtures, replayed offline end to end; the fixes from them (ADR 0027) bring that replay to 10 of 11 mechanical tasks right on all three CI OSes (release-version is a known gap: a PowerShell here-string commit). Waiting on Aadharsh to re-run `pnpm eval --yes` on Windows. M9 (dashboard, ADR 0026) waits for a look on Windows with real sessions. Next: M11 landing page, which needs the host and domain from Aadharsh before any deploy.
+M10: the second live run (2026-12-04) got 5 of 6 compiled tasks right on held-out (first run: 1 of 6). Both runs' recordings are fixtures, replayed offline end to end; with the fixes from them (ADR 0027, 0028) both sets give 11 of 11 mechanical tasks compiled with no AI holes and right on held-out. Waiting on Aadharsh to re-run `pnpm eval --yes --restart` on Windows. M9 (dashboard, ADR 0026) waits for a look on Windows with real sessions. Next: M11 landing page, which needs the host and domain from Aadharsh before any deploy.
 
 ## Done
 
@@ -124,6 +124,7 @@ Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtim
 - [x] Four compiler gaps and two Windows line-ending bugs found by the harness, fixed with tests (ADR 0024). Offline: 8 of 11 everyday tasks compile, and all 8 replay right (one after a yes for a `perl -pi` step); the judgment task is refused. The end-to-end harness test passes on Windows, macOS and Linux CI.
 - [x] First live run (Windows, Claude Code 2.1.334, 2026-12-03): 1 of 6 compiled tasks right on held-out, 6 not compiled; capture p95 3.27 ms, routing p95 83 ms. Real runs take different steps each time, which the stand-in never did.
 - [x] Its 24 runs are fixtures (`packages/compiler/test/fixtures/live-eval`) and an end-to-end replay test (`eval/test/live-replay.test.ts`). Fixes from them, with tests (ADR 0027), include a safety fix: recorded `cd "<repo>" &&` prefixes made the verifier's reference replay run in the real repo; now stripped, and the verifier refuses any command naming the real repo. Replay result on Windows, macOS and Linux CI: 10 of 11 mechanical tasks compile with zero AI holes, verify against both runs and get the held-out run right. Known gap: release-version (one run committed with a PowerShell here-string, which the parser does not read yet). fix-failing-test is refused as judgment. The harness no longer saves a single run when no repeat is offered.
+- [x] Second live run (2026-12-04): 6 compiled, 5 of 6 right on held-out. It exposed a verifier hole (a run whose PowerShell step could not run in the sandbox made "same result" trivially true; such a run is now inconclusive), lost Grep output, and new paths Claude takes (Grep/Glob, escaped sed values, PowerShell here-strings and `foreach` scripts, anchors left by the previous run, a keep-and-add Write). Fixed with tests (ADR 0028); runtime API 1.2.0 adds `fs.grep`. The eval now keeps its recordings, and `pnpm eval:fixtures` turns them into a fixture set.
 - [ ] Re-run the live eval on Windows and write benchmarks.md from it.
 
 ## M10 plan (as written before building)

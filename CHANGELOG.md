@@ -2,6 +2,19 @@
 
 ## 0.1.0 (unreleased)
 
+- Verification no longer passes a check it couldn't actually make. If a recorded run had a step Reflex couldn't reproduce in its sandbox, the result counts as inconclusive, not as a match.
+- Verification never writes outside its sandbox. A recorded command that would change files at an absolute path elsewhere (for example `~/Desktop` or `C:\Windows`) is stopped and not run.
+- Scripts can search like Claude does. `fs.grep` (runtime API 1.2.0) and `fs.glob` steps replay Claude's Grep and Glob calls, and values come from what they find, such as the current version or the next migration number.
+- Better PowerShell support on Windows:
+  - here-string commit messages and `if ($?) { ... }`;
+  - quoted text with brackets;
+  - small `foreach` / `[IO.File]` scripts, which can now be verified.
+- New things Reflex compiles:
+  - edits anchored on what the previous run added, read as the newest entry;
+  - `sed` patterns with escaped versions;
+  - a full-file write that only added to the file, which becomes an insert.
+- `pnpm eval` keeps each run's recording, and `pnpm eval:fixtures` turns a live eval into offline test fixtures.
+
 - Repeated tasks compile far more often when Claude takes different steps each time:
   - Runs of the same request with different values count as one task.
   - Reflex builds a script from each run and keeps the one that reproduces the others.

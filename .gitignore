@@ -12,3 +12,6 @@ packages/*/test/.generated/
 eval/results/stand-in.json
 docs/benchmarks.stand-in.md
 docs/benchmarks/tokens.stand-in.svg
+
+# live eval recordings (raw journals with local paths): turn them into fixtures with `pnpm eval:fixtures`
+eval/results/recordings/

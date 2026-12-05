@@ -9,8 +9,8 @@
 // REFLEX_EVAL_LIMIT_ONCE: if that file exists, delete it and answer with a usage-limit error.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 
 const args = process.argv.slice(2);
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
@@ -122,6 +122,64 @@ function agent(prompt) {
           tool_input: input,
           error: `Exit code ${r.status}\n${r.stdout}${r.stderr}`,
         });
+    } else if ('grep' in a || 'glob' in a) {
+      // What Claude Code's Grep and Glob answer, computed here (paths relative, OS separators).
+      const input = 'grep' in a ? a.grep : a.glob;
+      const base = resolve(cwd, typeof input.path === 'string' ? input.path : '.');
+      const files = listFiles(base).map((f) => relative(cwd, f));
+      if ('glob' in a) {
+        const re = globRegex(String(input.pattern));
+        const hits = files.filter((f) =>
+          re.test(relative(base, resolve(cwd, f)).split(sep).join('/')),
+        );
+        hook('post-tool-use', {
+          tool_name: 'Glob',
+          tool_use_id: id,
+          tool_input: input,
+          tool_response: {
+            filenames: hits,
+            durationMs: 1,
+            numFiles: hits.length,
+            truncated: false,
+          },
+        });
+      } else {
+        const re = new RegExp(String(input.pattern), input['-i'] ? 'i' : '');
+        const only =
+          typeof input.glob === 'string' ? globRegex(input.glob.replace(/^!/, '')) : null;
+        const negate = typeof input.glob === 'string' && input.glob.startsWith('!');
+        const lines = [];
+        const names = [];
+        for (const f of files) {
+          const name = f.split(sep).join('/');
+          if (only && only.test(name) === negate && only.test(name.split('/').pop()) === negate)
+            continue;
+          const text = readFileSync(resolve(cwd, f), 'utf8');
+          const hit = text
+            .split(/\r?\n/)
+            .flatMap((l, i) => (re.test(l) ? [`${f}:${i + 1}:${l}`] : []));
+          if (hit.length) {
+            names.push(f);
+            lines.push(...hit);
+          }
+        }
+        const mode = input.output_mode ?? 'files_with_matches';
+        hook('post-tool-use', {
+          tool_name: 'Grep',
+          tool_use_id: id,
+          tool_input: input,
+          tool_response:
+            mode === 'content'
+              ? {
+                  mode,
+                  numFiles: 0,
+                  filenames: [],
+                  content: lines.join('\n'),
+                  numLines: lines.length,
+                }
+              : { mode, numFiles: names.length, filenames: names },
+        });
+      }
     } else if ('read' in a) {
       const path = resolve(cwd, a.read);
       const content = readFileSync(path, 'utf8');
@@ -191,4 +249,32 @@ function agent(prompt) {
       cache_creation_input_tokens: 3200,
     },
   });
+}
+
+/** Files under `dir`, skipping .git and node_modules (as Claude Code's search tools do). */
+function listFiles(dir) {
+  const out = [];
+  if (!existsSync(dir)) return out;
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === '.git' || e.name === 'node_modules') continue;
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...listFiles(p));
+    else out.push(p);
+  }
+  return out.sort();
+}
+
+/** A glob (`**`, `*`, `?`) as a regular expression over `/`-separated paths. */
+function globRegex(glob) {
+  let re = '';
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*' && glob[i + 1] === '*') {
+      re += glob[i + 2] === '/' ? '(?:.*/)?' : '.*';
+      i += glob[i + 2] === '/' ? 2 : 1;
+    } else if (c === '*') re += '[^/]*';
+    else if (c === '?') re += '[^/]';
+    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(`^${re}$`);
 }

@@ -12,6 +12,61 @@ const argvs = (src: string) =>
   parsePowerShell(src)?.items.map((i) => i.commands.map((c) => c.words.map((w) => w.value)));
 
 describe('PowerShell reader', () => {
+  it('reads here-strings and `if ($?) { ... }` blocks (the live eval release commit)', () => {
+    const cmd =
+      "git add -A; git commit -q -m @'\nchore(release): 1.3.0\n\nbody line\n'@; if ($?) { git tag v1.3.0 }; git tag";
+    const list = parsePowerShell(cmd)!;
+    expect(
+      list.items.map((i) => [i.commands.map((c) => c.words.map((w) => w.value)), i.op]),
+    ).toEqual([
+      [[['git', 'add', '-A']], ';'],
+      [[['git', 'commit', '-q', '-m', 'chore(release): 1.3.0\n\nbody line']], '&&'],
+      [[['git', 'tag', 'v1.3.0']], ';'],
+      [[['git', 'tag']], null],
+    ]);
+    expect(classifyPowerShell(cmd)).toMatchObject({ effect: 'local-write', parsed: true });
+    expect(argvs('npm test; if ($LASTEXITCODE -eq 0) { git push }')).toEqual([
+      [['npm', 'test']],
+      [['git', 'push']],
+    ]);
+    // `@"` expands like `"`; other blocks stay unparsed.
+    const expanding = parsePowerShell('echo @"\nhi $name\n"@')!.items[0]!.commands[0]!.words[1]!;
+    expect(expanding).toMatchObject({ value: 'hi $name', expands: true });
+    expect(argvs('git commit -m "fix(api): a (b)"')).toEqual([
+      [['git', 'commit', '-m', 'fix(api): a (b)']],
+    ]);
+    expect(parsePowerShell('echo "$(git rev-parse HEAD)"')).toBeNull();
+    expect(parsePowerShell('if ($x) { git push }')).toBeNull();
+    expect(parsePowerShell("foreach ($f in 'a','b') { Remove-Item $f }")).toBeNull();
+    expect(parsePowerShell('if ($?) { git push')).toBeNull();
+  });
+
+  it('classifies small scripts by what they can do, and nothing it does not know', () => {
+    // The second live eval: Claude replaced a version in two files this way.
+    const replace =
+      "foreach ($f in 'README.md','docs\\install.md') { $c = [IO.File]::ReadAllText($f); [IO.File]::WriteAllText($f, $c.Replace('acme-cli@1.5.0','acme-cli@1.6.0')) }; git diff --stat; Select-String -Path README.md -Pattern 'acme-cli@'";
+    expect(classifyPowerShell(replace)).toMatchObject({ effect: 'local-write', parsed: false });
+    expect(powerShellUsesNetwork(replace)).toBe(false);
+    expect(powerShellUsesNetwork("foreach ($f in 'a') { Invoke-WebRequest https://x }")).toBe(true);
+    expect(powerShellUsesNetwork("foreach ($f in 'a') { npm install }")).toBe(true);
+    expect(classifyPowerShell("foreach ($f in 'a') { git push }").effect).toBe('external');
+    expect(classifyPowerShell('if ($?) { curl -X POST https://x }').effect).toBe('external');
+    expect(classifyPowerShell('$x = Remove-Item notes.md').effect).not.toMatch(/^(?:pure|read)$/);
+    // A filter block that only reads properties is a read.
+    expect(classifyPowerShell('Get-Process | Where-Object { $_.CPU -gt 1 }').effect).toBe('read');
+    for (const unsafe of [
+      "foreach ($f in 'a') { & $f }",
+      "$x = 'rm'; iex $x",
+      'foreach ($f in (Get-ChildItem)) { Remove-Item $f }',
+      '$c = [Net.WebClient]::new()',
+      "[IO.File]::Delete('x')",
+      'Get-ChildItem | ForEach-Object { $_.Delete() }',
+      "$p = 'x'; [IO.File]::WriteAllText($p, 'y'); Start-Process notepad",
+      'echo "$(whoami)"',
+    ])
+      expect(classifyPowerShell(unsafe).effect, unsafe).toBe('unknown');
+  });
+
   it('reads simple commands, quotes and separators', () => {
     expect(argvs('npm version minor --no-git-tag-version')).toEqual([
       [['npm', 'version', 'minor', '--no-git-tag-version']],
@@ -43,13 +98,10 @@ describe('PowerShell reader', () => {
       true,
     );
     expect(parsePowerShell("echo '$notvar'")!.items[0]!.commands[0]!.words[1]!.expands).toBe(false);
-    for (const s of [
-      'Get-Process | Where-Object { $_.CPU -gt 1 }',
-      'echo $(git rev-parse HEAD)',
-      "@'\nhere\n'@",
-      '[Console]::WriteLine(1)',
-      "echo 'unclosed",
-    ]) {
+    // A bare here-string only prints its text.
+    expect(parsePowerShell("@'\nhere\n'@")).toBeNull();
+    expect(classifyPowerShell("@'\nhere\n'@").effect).toBe('pure');
+    for (const s of ['echo $(git rev-parse HEAD)', '[Console]::WriteLine(1)', "echo 'unclosed"]) {
       expect(parsePowerShell(s), s).toBeNull();
       expect(classifyPowerShell(s).effect).toBe('unknown');
     }

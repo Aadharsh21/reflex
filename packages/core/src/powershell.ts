@@ -11,9 +11,10 @@ import {
  * Windows (the Bash tool needs Git for Windows; the PowerShell tool does not).
  *
  * It handles what recorded commands mostly are: native programs and cmdlets with arguments,
- * single and double quotes, backtick escapes, `;`, `&&`, `||`, pipes and redirects. Script
- * blocks, subexpressions, here-strings and type literals are reported as not simple, which makes
- * the command `unknown` and keeps it verbatim in scripts. Nothing is evaluated.
+ * single and double quotes, here-strings, backtick escapes, `;`, `&&`, `||`, pipes, redirects,
+ * and `if ($?) { ... }` blocks (read as `&&`). Other script blocks, subexpressions and type
+ * literals are reported as not simple, which makes the command `unknown` and keeps it verbatim
+ * in scripts. Nothing is evaluated.
  */
 
 export interface PsWord {
@@ -35,10 +36,33 @@ export interface PsList {
 }
 
 const COMPLEX = /[{}()]|@['"({]|\$\(|^\[|\s\[[A-Za-z]/;
+/** A here-string: `@'` or `@"`, a line break, the text, a line break, then `'@` or `"@`. */
+const HERE = /@(['"])\r?\n[\s\S]*?\r?\n\1@/g;
+/** `if ($?) {` and `if ($LASTEXITCODE -eq 0) {`: run the block when the last command worked. */
+const IF_OK = /^if\s*\(\s*(?:\$\?|\$LASTEXITCODE\s+-eq\s+0)\s*\)\s*\{/i;
+
+/** Whether `src` is simple apart from here-strings and `if ($?) { ... }` blocks. */
+function simple(src: string): boolean {
+  let m = src.replace(HERE, "''");
+  let blocks = 0;
+  m = m.replace(new RegExp(IF_OK.source.slice(1), 'gi'), () => {
+    blocks++;
+    return ';';
+  });
+  for (let n = 0; n < blocks; n++) {
+    const close = m.indexOf('}');
+    if (close === -1) return false;
+    m = `${m.slice(0, close)};${m.slice(close + 1)}`;
+  }
+  // Quoted text is data: `"chore(release): 1.3.0"` is not a subexpression (`"$(...)"` still is).
+  m = m.replace(/'[^']*'/g, "''").replace(/"(?:[^"`$]|`[\s\S]|\$(?!\())*"/g, '""');
+  return !COMPLEX.test(m);
+}
 
 /** Parse a PowerShell command; null when it uses syntax beyond simple commands. */
 export function parsePowerShell(src: string): PsList | null {
-  if (COMPLEX.test(src.replace(/'[^']*'/g, "''"))) return null;
+  if (!simple(src)) return null;
+  let blocks = 0;
   const items: PsList['items'] = [];
   let commands: PsCommand[] = [];
   let cur: PsCommand = { words: [], redirects: [] };
@@ -60,6 +84,17 @@ export function parsePowerShell(src: string): PsList | null {
       while (i < src.length && src[i] !== '\n') i++;
     } else if (c === '\n' || c === ';') {
       flushItem(';');
+      i++;
+    } else if (cur.words.length === 0 && IF_OK.test(src.slice(i))) {
+      // The block runs only if the previous command worked: as with `&&`.
+      const prev = commands.length > 0 ? commands : items.at(-1)?.commands;
+      if (commands.length > 0) flushItem('&&');
+      else if (items.length > 0 && prev) items.at(-1)!.op = '&&';
+      i += IF_OK.exec(src.slice(i))![0].length;
+      blocks++;
+    } else if (c === '}' && blocks > 0) {
+      flushItem(';');
+      blocks--;
       i++;
     } else if (src.startsWith('&&', i) || src.startsWith('||', i)) {
       flushItem(src.startsWith('&&', i) ? '&&' : '||');
@@ -86,6 +121,8 @@ export function parsePowerShell(src: string): PsList | null {
       }
       const w = readWord(src, i);
       if (!w) return null;
+      // A here-string where a command name goes is an expression, not a command.
+      if (cur.words.length === 0 && /^@['"]/.test(w.text)) return null;
       cur.words.push(w);
       i = w.end;
     }
@@ -100,6 +137,18 @@ function readWord(src: string, start: number): PsWord | null {
   let i = start;
   let value = '';
   let expands = false;
+  const here = /^@(['"])\r?\n([\s\S]*?)\r?\n\1@/.exec(src.slice(start));
+  if (here) {
+    // The text between the line breaks, as written (`@"` would expand `$x`, like `"`).
+    const body = here[2]!;
+    return {
+      text: here[0],
+      value: body,
+      expands: here[1] === '"' && /\$[A-Za-z_{(]/.test(body),
+      start,
+      end: start + here[0].length,
+    };
+  }
   while (i < src.length) {
     const c = src[i]!;
     if (' \t\r\n;|'.includes(c) || src.startsWith('&&', i) || (c === '>' && value !== '')) break;
@@ -244,9 +293,86 @@ export function classifyPowerShellArgv(args: string[]): [EffectClass, string] {
   return classifyArgv(args);
 }
 
+/** .NET calls a small script may make, by effect. Anything else keeps a script `unknown`. */
+const NET_READ =
+  /^\[(?:System\.)?IO\.(?:File|Path|Directory)\]::(?:ReadAllText|ReadAllLines|ReadAllBytes|Exists|GetFileName|GetFileNameWithoutExtension|GetExtension|GetDirectoryName|Combine|GetFiles|GetDirectories)$/i;
+const NET_WRITE =
+  /^\[(?:System\.)?IO\.File\]::(?:WriteAllText|WriteAllLines|AppendAllText|AppendAllLines)$/i;
+const STRING_METHODS = new Set(
+  'replace trim trimend trimstart split contains tolower toupper startswith endswith substring indexof join length count'.split(
+    ' ',
+  ),
+);
+
+/**
+ * The effect of a small PowerShell script the command reader does not take (`foreach ($f in
+ * 'a','b') { $c = [IO.File]::ReadAllText($f); [IO.File]::WriteAllText($f, $c.Replace(..)) }`),
+ * or null when it does anything this does not know. Allowed: `foreach` and `if` blocks,
+ * variables, string methods, the `[IO.File]` calls above, and plain commands (classified as
+ * usual). Nothing is evaluated; the result is the most a step can do, never less.
+ */
+function classifyScript(src: string): ShellEffect | null {
+  // Blank quoted text so its contents cannot look like code.
+  const code = src
+    .replace(HERE, "''")
+    .replace(/'(?:[^']|'')*'/g, "''")
+    .replace(/"(?:[^"`$]|`[\s\S])*"/g, '""');
+  if (/\$\(|"[^"]*\$/.test(code)) return null; // subexpressions, expanding strings
+  // Blocks only where a loop, a branch or a filter opens them (not `& { }` or `-ScriptBlock`).
+  for (let i = code.indexOf('{'); i !== -1; i = code.indexOf('{', i + 1)) {
+    const head = code.slice(0, i);
+    if (
+      !/(?:foreach\s*\([^()]*\)|(?:else)?if\s*\((?:[^()]|\([^()]*\))*\)|else|Where-Object|\?)\s*$/i.test(
+        head,
+      )
+    )
+      return null;
+  }
+  let effect: EffectClass = 'pure';
+  const commands: ShellEffect['commands'] = [];
+  // Statements split at `;`, newlines and braces; block heads are checked on their own.
+  for (const raw of code.split(/[;\n{}]/)) {
+    const st = raw.trim();
+    if (st === '') continue;
+    if (/^foreach\s*\(\s*\$\w+\s+in\s+[^()]*\)$/i.test(st)) continue;
+    if (
+      /^(?:if|elseif)\s*\(\s*(?:-not\s+)?\$[\w?]+(?:\s+-(?:eq|ne)\s+(?:\$\w+|\d+|''|""))?\s*\)$/i.test(
+        st,
+      )
+    )
+      continue;
+    if (/^else$/i.test(st)) continue;
+    // `$x = <expr>` or a bare expression statement: only known calls and string methods.
+    const expr = st.replace(/^\$\w+\s*=\s*/, '');
+    // An expression starts with a type, a variable, a string or a number; `$x = Remove-Item a`
+    // assigns a command's output, so that command is classified like any other below.
+    if (/^(?:[[$]|''|""|\d)/.test(expr)) {
+      let own: EffectClass = 'pure';
+      for (const m of expr.matchAll(/\[[\w.]+\]::\w+/g)) {
+        if (NET_WRITE.test(m[0])) own = maxEffect(own, 'local-write');
+        else if (NET_READ.test(m[0])) own = maxEffect(own, 'read');
+        else return null;
+      }
+      for (const m of expr.matchAll(/\.(\w+)\s*\(/g))
+        if (!STRING_METHODS.has(m[1]!.toLowerCase())) return null;
+      if (/[[\]](?!::)/.test(expr.replace(/\[[\w.]+\]::\w+/g, ''))) return null;
+      if (/\|/.test(expr)) return null;
+      commands.push({ argv: [st], effect: own, reason: 'script expression' });
+      effect = maxEffect(effect, own);
+      continue;
+    }
+    // Anything else must be a plain command line.
+    if (!parsePowerShell(expr)) return null;
+    const inner = classifyPowerShell(expr);
+    commands.push(...inner.commands);
+    effect = maxEffect(effect, inner.effect);
+  }
+  return { effect, commands, parsed: false };
+}
+
 export function classifyPowerShell(command: string): ShellEffect {
   const list = parsePowerShell(command);
-  if (!list) return { effect: 'unknown', commands: [], parsed: false };
+  if (!list) return classifyScript(command) ?? { effect: 'unknown', commands: [], parsed: false };
   const commands: ShellEffect['commands'] = [];
   let effect: EffectClass = 'pure';
   for (const item of list.items) {
@@ -272,7 +398,16 @@ export function classifyPowerShell(command: string): ShellEffect {
 /** True when a PowerShell command probably reaches the network (replayed during verification). */
 export function powerShellUsesNetwork(command: string): boolean {
   const list = parsePowerShell(command);
-  if (!list) return true;
+  if (!list) {
+    // A small script is as networked as the commands in it; one this cannot read may be.
+    const script = classifyScript(command);
+    if (!script) return true;
+    return script.commands.some(
+      (c) =>
+        c.reason !== 'script expression' &&
+        powerShellUsesNetwork(c.argv.map((a) => quotePs(a)).join(' ')),
+    );
+  }
   return list.items.some((i) =>
     i.commands.some((c) => {
       const argv = c.words.map((w) => w.value);

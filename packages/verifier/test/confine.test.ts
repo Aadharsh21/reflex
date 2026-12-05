@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defineReflex } from '@reflex/runtime';
-import { namesConfined } from '@reflex/runtime/runner';
+import { namesConfined, pathsOutside } from '@reflex/runtime/runner';
 import { afterAll, describe, expect, it } from 'vitest';
 import { fixtureRepo } from '../../runtime/test/fixture.ts';
 import { verify } from '../src/verify.ts';
@@ -36,6 +37,68 @@ describe('verify never runs a command in the real repo', () => {
     expect(existsSync(join(repo.dir, 'touched.txt'))).toBe(false);
     const now = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo.dir, encoding: 'utf8' });
     expect(now.trim()).toBe(head);
+  });
+});
+
+describe('verify never writes outside the sandbox', () => {
+  it('stops a writing command that names an absolute path outside it', async () => {
+    const elsewhere = mkdtempSync(join(tmpdir(), 'reflex-outside-'));
+    try {
+      const target = join(elsewhere, 'copied.txt').replace(/\\/g, '/');
+      const copy = defineReflex({
+        name: 'copy-out',
+        description: 'copies a file to a folder outside the repo',
+        effects: ['read', 'local-write'],
+        run: async ({ sh }) => {
+          await sh`cp README.md ${target}`;
+        },
+      });
+      const verdict = await verify({
+        candidate: copy,
+        reference: copy,
+        params: {},
+        cassette: { version: 1, sh: [], http: [], holes: [] },
+        root: repo.dir,
+        head,
+      });
+      expect(verdict.status).toBe('inconclusive');
+      expect(verdict.mismatches.join('\n')).toMatch(/outside the sandbox/);
+      expect(existsSync(target)).toBe(false);
+    } finally {
+      rmSync(elsewhere, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('pathsOutside', () => {
+  const root = '/tmp/sandbox/repo';
+  it('finds absolute paths, home and drive paths given as arguments', () => {
+    expect(pathsOutside('cp notes.md ~/Desktop/', root)).toEqual(['~/Desktop/']);
+    expect(pathsOutside('echo y > /etc/x', root)).toEqual(['/etc/x']);
+    expect(pathsOutside('rm -rf /', root)).toEqual(['/']);
+    expect(pathsOutside('echo a >> $HOME/.bashrc', root)).toEqual(['$HOME/.bashrc']);
+    expect(pathsOutside('Set-Content C:\\Windows\\x y', root, 'powershell')).toEqual([
+      'C:\\Windows\\x',
+    ]);
+    expect(
+      pathsOutside(
+        "foreach ($f in 'a') { [IO.File]::WriteAllText('C:\\Windows\\x', 'y') }",
+        root,
+        'powershell',
+      ),
+    ).toHaveLength(1);
+  });
+  it('ignores the sandbox, null devices, URLs and text that only mentions a path', () => {
+    for (const ok of [
+      'cp a /tmp/sandbox/repo/b',
+      'npm test 2>/dev/null > out.txt',
+      'curl -o x https://example.com/a/b',
+      'git commit -m "fix: /api/users route"',
+      "sed -i 's/acme-cli@1\\.4\\.0/acme-cli@1.5.0/g' README.md",
+      'ls migrations/ && head -50 migrations/*',
+    ])
+      expect(pathsOutside(ok, root), ok).toEqual([]);
+    expect(pathsOutside("git commit -q -m @'\nfix: /x\n'@", root, 'powershell')).toEqual([]);
   });
 });
 

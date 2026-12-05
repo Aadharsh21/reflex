@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { canonicalCommand } from '@reflex/core/bash';
+import { allCommands, canonicalCommand, tryParseBash } from '@reflex/core/bash';
 import {
   classifyShell,
   type EffectClass,
@@ -16,6 +17,7 @@ import { folderAliases } from '@reflex/core/paths';
 import {
   canonicalPowerShell,
   classifyPowerShell,
+  parsePowerShell,
   powerShellUsesNetwork,
 } from '@reflex/core/powershell';
 import { z } from 'zod';
@@ -322,6 +324,15 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
         throw new OutsideSandboxError(
           `"${detail}" names the folder it was recorded in, outside the sandbox; it was not run.`,
         );
+      // A command that changes files runs for real in the sandbox, so it must not name a place
+      // outside it (`cp notes.md ~/Desktop/`, `Set-Content C:\Windows\x`).
+      if ((kind === 'sh' || kind === 'ps') && effect === 'local-write') {
+        const outside = pathsOutside(detail, cwd, kind === 'ps' ? 'powershell' : 'bash');
+        if (outside.length > 0)
+          throw new OutsideSandboxError(
+            `"${detail}" names ${outside[0]}, outside the sandbox; it was not run.`,
+          );
+      }
       // Verification is offline: anything external, unknown or network-bound replays a recording.
       if (
         needsConfirmation(effect) ||
@@ -557,6 +568,55 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
           return files.filter((f) => re.test(f)).sort();
         },
         [],
+      ),
+    grep: (pattern, opts = {}) =>
+      fsOp(
+        'read',
+        `grep ${pattern}${opts.path ? ` in ${opts.path}` : ''}`,
+        async () => {
+          const re = new RegExp(pattern, opts.ignoreCase ? 'i' : '');
+          // As in ripgrep, a glob without `/` matches the file name at any depth.
+          const globRe = opts.glob
+            ? compileGlob(opts.glob.includes('/') ? opts.glob : `/${opts.glob}`).regex
+            : null;
+          const only = globRe
+            ? (f: string) => globRe.test(opts.glob!.includes('/') ? f : f.split('/').pop()!)
+            : null;
+          const base = opts.path ? abs(opts.path) : cwd;
+          const files: string[] = [];
+          const info = await stat(base).catch(() => null);
+          if (info?.isFile()) files.push(relative(cwd, base).split(sep).join('/'));
+          else if (info) {
+            // As Claude Code's Grep (ripgrep) does: skip hidden files and folders (`.reflex`
+            // holds recorded runs) and whatever git ignores.
+            const under = relative(cwd, base).split(sep).join('/');
+            const listed = gitFiles(cwd);
+            const all: string[] = [];
+            if (listed) all.push(...listed.filter((f) => !under || f.startsWith(`${under}/`)));
+            else await walk(base, all);
+            files.push(...all.filter((f) => !f.split('/').some((part) => part.startsWith('.'))));
+          }
+          const out: string[] = [];
+          for (const f of files.sort()) {
+            if (only && !only(f)) continue;
+            let text: string;
+            try {
+              text = await readFile(abs(f), 'utf8');
+            } catch {
+              continue;
+            }
+            if (text.includes('\u0000')) continue; // binary
+            const lines = text.split(/\r?\n/);
+            if (lines.at(-1) === '') lines.pop();
+            const hits = lines.flatMap((l, i) => (re.test(l) ? [`${f}:${i + 1}:${l}`] : []));
+            if (hits.length === 0) continue;
+            if (opts.mode === 'files') out.push(f);
+            else if (opts.mode === 'count') out.push(`${f}:${hits.length}`);
+            else out.push(...hits);
+          }
+          return out.join('\n');
+        },
+        '',
       ),
     write: (p, content) =>
       fsOp(
@@ -935,4 +995,59 @@ export function namesConfined(command: string, folders: string[] | undefined): b
       return false;
     }),
   );
+}
+
+/**
+ * Absolute paths a command passes as arguments or redirects to that are outside `root` (null
+ * devices aside). Whole arguments only: a commit message that mentions `/api/users` is not a
+ * path. `~` and `$HOME` count as the home folder. Text neither parser reads is scanned as is.
+ */
+export function pathsOutside(
+  command: string,
+  root: string,
+  shell: 'bash' | 'powershell' = 'bash',
+): string[] {
+  const inside = folderSpellings(root).map((r) => r.replace(/\\/g, '/'));
+  const absolute = /^(?:[A-Za-z]:[\\/]|\/|~(?:[\\/]|$)|\$HOME(?:[\\/]|$)|\$env:\w+[\\/])/;
+  let args: string[];
+  if (shell === 'powershell') {
+    const list = parsePowerShell(command);
+    args = list
+      ? list.items.flatMap((i) =>
+          i.commands.flatMap((c) => [
+            ...c.words.map((w) => w.value),
+            ...c.redirects.flatMap((r) => (r.target ? [r.target.value] : [])),
+          ]),
+        )
+      : [...command.matchAll(/(?:^|[\s'"(,])([^\s'"();,|&]+)/g)].map((m) => m[1]!);
+  } else {
+    const list = tryParseBash(command);
+    args = list
+      ? allCommands(list).flatMap((c) => [
+          ...c.assignments.map((w) => w.value.replace(/^\w+=/, '')),
+          ...c.words.map((w) => w.value),
+          ...c.redirects.map((r) => r.target.value),
+        ])
+      : [...command.matchAll(/(?:^|[\s'"(>])([^\s'";|&()<>]+)/g)].map((m) => m[1]!);
+  }
+  const out: string[] = [];
+  for (const a of args) {
+    if (!absolute.test(a)) continue;
+    const p = a.toLowerCase().replace(/\\/g, '/');
+    if (/^\/dev\/(?:null|stdout|stderr|stdin|tty)$/.test(p)) continue;
+    if (inside.some((r) => p === r || p.startsWith(`${r}/`))) continue;
+    out.push(a);
+  }
+  return out;
+}
+
+/** Files git tracks or would track under `dir` (relative, `/`), or null outside a git repo. */
+function gitFiles(dir: string): string[] | null {
+  const r = spawnSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], {
+    cwd: dir,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  if (r.status !== 0) return null;
+  return [...new Set(r.stdout.split('\0').filter(Boolean))].sort();
 }

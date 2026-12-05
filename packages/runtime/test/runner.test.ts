@@ -327,6 +327,40 @@ describe('runtime: sh, fs, git, env, params', () => {
     expect(r.error).toMatch(/exit code 4[\s\S]*bad/);
   });
 
+  it('greps file contents like Claude Code does, as a read', async () => {
+    const s = defineReflex({
+      name: 'greps',
+      description: 'x',
+      run: async ({ fs }) => {
+        await fs.write('docs/a.md', 'Install acme-cli@1.5.0\nnothing here\n');
+        await fs.write('docs/b.txt', 'pin acme-cli@1.5.0 too\r\n');
+        // Hidden and ignored files are not searched, as with ripgrep: a script's own recorded
+        // runs under .reflex once fed a held-out run the old version (second live eval).
+        await fs.write('.reflex/tests/run.json', 'acme-cli@1.4.0');
+        await fs.write('.gitignore', 'ignored.txt\n');
+        await fs.write('ignored.txt', 'acme-cli@1.3.0');
+        return {
+          content: await fs.grep('acme-cli@\\d'),
+          files: await fs.grep('acme-cli', { mode: 'files', glob: '*.md' }),
+          count: await fs.grep('ACME', { mode: 'count', ignoreCase: true, path: 'docs' }),
+          one: await fs.grep('nothing', { path: 'docs/a.md' }),
+          none: await fs.grep('absent-text'),
+        };
+      },
+    });
+    const real = await runScript(s, { cwd: repo.dir });
+    expect(real.returned).toEqual({
+      content: 'docs/a.md:1:Install acme-cli@1.5.0\ndocs/b.txt:1:pin acme-cli@1.5.0 too',
+      files: 'docs/a.md',
+      count: 'docs/a.md:1\ndocs/b.txt:1',
+      one: 'docs/a.md:2:nothing here',
+      none: '',
+    });
+    const greps = real.ops.filter((o) => o.kind === 'fs' && o.detail.startsWith('grep'));
+    expect(greps).toHaveLength(5);
+    expect(greps.every((o) => o.effect === 'read')).toBe(true);
+  });
+
   it('edits files exactly, and reports drift', async () => {
     const s = defineReflex({
       name: 'edits',

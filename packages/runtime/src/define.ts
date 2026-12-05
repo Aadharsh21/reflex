@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { ShResult } from './shell.ts';
 
 /** Runtime API version. Bump the major when a change can break existing scripts. */
-export const RUNTIME_API_VERSION = '1.1.0';
+export const RUNTIME_API_VERSION = '1.2.0';
 
 /** How a run treats side effects. */
 export type RunMode =
@@ -98,6 +98,22 @@ export interface ReflexFs {
    * an existing target unless `overwrite` is set. Works across drives. (Since 1.1.0.)
    */
   move(from: string, to: string, opts?: { overwrite?: boolean }): Promise<void>;
+  /**
+   * Search file contents with a regular expression, like Claude Code's Grep tool (skips `.git`
+   * and `node_modules`). Returns `path:line:text` lines (`content`, the default), matching
+   * paths (`files`), or `path:count` lines (`count`); paths use `/`. (Since 1.2.0.)
+   */
+  grep(pattern: string, opts?: GrepOptions): Promise<string>;
+}
+
+/** Where and how `fs.grep` searches. */
+export interface GrepOptions {
+  /** A file or folder to search in (default: the working directory). */
+  path?: string;
+  /** Only files whose path matches this glob (`*.md`, `src/**\/*.ts`). */
+  glob?: string;
+  ignoreCase?: boolean;
+  mode?: 'content' | 'files' | 'count';
 }
 
 export interface HttpResponse {

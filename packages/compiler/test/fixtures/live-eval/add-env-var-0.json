@@ -29,7 +29,9 @@
       "durationMs": 25,
       "kind": "read",
       "effect": "read",
-      "args": { "path": ".env.example" }
+      "args": {
+        "path": ".env.example"
+      }
     },
     {
       "id": "3f270aa9-d362-4801-a730-02556e9110d9:1796366584848:1",
@@ -48,7 +50,9 @@
       "durationMs": 18,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "README.md" }
+      "args": {
+        "path": "README.md"
+      }
     },
     {
       "id": "3f270aa9-d362-4801-a730-02556e9110d9:1796366586644:2",

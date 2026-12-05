@@ -33,9 +33,18 @@
       "args": {
         "command": "git log --format=%s v0.2.0..v0.3.0; echo ---; head -20 CHANGELOG.md",
         "commands": [
-          { "argv": ["git", "log", "--format=%s", "v0.2.0..v0.3.0"], "effect": "read" },
-          { "argv": ["echo", "---"], "effect": "pure" },
-          { "argv": ["head", "-20", "CHANGELOG.md"], "effect": "read" }
+          {
+            "argv": ["git", "log", "--format=%s", "v0.2.0..v0.3.0"],
+            "effect": "read"
+          },
+          {
+            "argv": ["echo", "---"],
+            "effect": "pure"
+          },
+          {
+            "argv": ["head", "-20", "CHANGELOG.md"],
+            "effect": "read"
+          }
         ],
         "parsed": true,
         "description": "List commits between tags and show changelog head"

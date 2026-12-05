@@ -5,7 +5,7 @@
   "repo": {
     "root": "C:\\Users\\dev\\AppData\\Local\\Temp\\reflex-eval\\tasks\\fix-failing-test\\repo",
     "head": "81656e65d08334c7d7ce9710f279a22536efe495",
-    "markers": ["package.json"]
+    "markers": []
   },
   "prompts": ["the tests in test/math.test.js are failing; find the bug in src/math.js and fix it"],
   "intent": "the tests in test/math.test.js are failing; find the bug in src/math.js and fix it",
@@ -27,7 +27,9 @@
       "durationMs": 17,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "src/math.js" }
+      "args": {
+        "path": "src/math.js"
+      }
     },
     {
       "id": "cfafffe3-9372-44f4-b691-9aea58dad592:1796366620234:1",
@@ -46,7 +48,9 @@
       "durationMs": 12,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "test/math.test.js" }
+      "args": {
+        "path": "test/math.test.js"
+      }
     },
     {
       "id": "cfafffe3-9372-44f4-b691-9aea58dad592:1796366622880:2",
@@ -97,7 +101,12 @@
       "effect": "local-write",
       "args": {
         "command": "node --test test/",
-        "commands": [{ "argv": ["node", "--test", "test/"], "effect": "local-write" }],
+        "commands": [
+          {
+            "argv": ["node", "--test", "test/"],
+            "effect": "local-write"
+          }
+        ],
         "parsed": true,
         "shell": "powershell",
         "description": "Run the test suite"

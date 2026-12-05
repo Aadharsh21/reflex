@@ -28,7 +28,9 @@ export type Transform =
   | 'capitalize'
   | 'bump-patch'
   | 'bump-minor'
-  | 'bump-major';
+  | 'bump-major'
+  /** Escaped for a regular expression (`1.4.0` written as `1\.4\.0` in a `sed` pattern). */
+  | 'regex-escape';
 
 export interface ParamSpec {
   type: 'string' | 'number' | 'boolean' | 'enum';
@@ -88,6 +90,28 @@ export interface ReadStep {
   outputVar: string;
 }
 
+/** A content search Claude ran with its Grep tool, replayed with `fs.grep`. */
+export interface GrepStep {
+  kind: 'grep';
+  seq: number;
+  pattern: string;
+  opts: {
+    path?: string;
+    glob?: string;
+    ignoreCase?: boolean;
+    mode?: 'content' | 'files' | 'count';
+  };
+  outputVar: string;
+}
+
+/** A file search Claude ran with its Glob tool, replayed with `fs.glob` (one path per line). */
+export interface GlobStep {
+  kind: 'glob';
+  seq: number;
+  pattern: string;
+  outputVar: string;
+}
+
 export interface WriteStep {
   kind: 'write';
   seq: number;
@@ -109,7 +133,9 @@ export type Condition =
   | { kind: 'output-includes'; seq: number; token: string }
   | { kind: 'judge'; question: string; inputs: number[] };
 
-export type StepPlan = (ShStep | ReadStep | WriteStep | EditStep) & { when?: Condition };
+export type StepPlan = (ShStep | ReadStep | GrepStep | GlobStep | WriteStep | EditStep) & {
+  when?: Condition;
+};
 
 export interface ScriptPlan {
   name: string;

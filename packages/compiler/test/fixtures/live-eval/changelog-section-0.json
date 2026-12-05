@@ -31,18 +31,20 @@
       "kind": "shell",
       "effect": "read",
       "args": {
-        "command": "cd \"C:/Users/dev/AppData/Local/Temp/reflex-eval/tasks/changelog-section/repo\" && git tag && git log --format='%h %s' v0.1.0..v0.2.0 && cat CHANGELOG.md",
+        "command": "git tag && git log --format='%h %s' v0.1.0..v0.2.0 && cat CHANGELOG.md",
         "commands": [
           {
-            "argv": [
-              "cd",
-              "C:/Users/dev/AppData/Local/Temp/reflex-eval/tasks/changelog-section/repo"
-            ],
-            "effect": "pure"
+            "argv": ["git", "tag"],
+            "effect": "read"
           },
-          { "argv": ["git", "tag"], "effect": "read" },
-          { "argv": ["git", "log", "--format=%h %s", "v0.1.0..v0.2.0"], "effect": "read" },
-          { "argv": ["cat", "CHANGELOG.md"], "effect": "read" }
+          {
+            "argv": ["git", "log", "--format=%h %s", "v0.1.0..v0.2.0"],
+            "effect": "read"
+          },
+          {
+            "argv": ["cat", "CHANGELOG.md"],
+            "effect": "read"
+          }
         ],
         "parsed": true,
         "description": "Show tags, commits between tags, and changelog"
@@ -65,7 +67,9 @@
       "durationMs": 27,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "CHANGELOG.md" }
+      "args": {
+        "path": "CHANGELOG.md"
+      }
     },
     {
       "id": "1256a747-3aa3-4f9b-8cb6-7d6639f7fd5f:1796366361168:2",

@@ -19,12 +19,21 @@
       "failed": false,
       "pruned": null,
       "ts": 1796366390554,
-      "result": { "status": "ok", "output": "", "truncated": false, "changedFiles": [] },
+      "result": {
+        "status": "ok",
+        "output": "config\\app.json:3:  \"timeoutMs\": 5000,\nconfig\\prod.json:3:  \"timeoutMs\": 2000,\nconfig\\test.json:3:  \"timeoutMs\": 100,",
+        "truncated": false,
+        "changedFiles": []
+      },
       "toolUseId": "toolu_01MoGNvQLV9Z4MYbsjvFRg7m",
       "durationMs": 156,
       "kind": "search",
       "effect": "read",
-      "args": { "pattern": "timeoutMs", "path": ".", "output_mode": "content" }
+      "args": {
+        "pattern": "timeoutMs",
+        "path": ".",
+        "output_mode": "content"
+      }
     },
     {
       "id": "7cce5ca7-d4df-414a-a1ba-1db8dc793177:1796366391104:1",
@@ -43,7 +52,10 @@
       "durationMs": 56,
       "kind": "search",
       "effect": "read",
-      "args": { "pattern": "config/**/*.json", "path": "." }
+      "args": {
+        "pattern": "config/**/*.json",
+        "path": "."
+      }
     },
     {
       "id": "7cce5ca7-d4df-414a-a1ba-1db8dc793177:1796366392856:2",
@@ -62,7 +74,9 @@
       "durationMs": 14,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "config/app.json" }
+      "args": {
+        "path": "config/app.json"
+      }
     },
     {
       "id": "7cce5ca7-d4df-414a-a1ba-1db8dc793177:1796366393466:3",
@@ -81,7 +95,9 @@
       "durationMs": 6,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "config/prod.json" }
+      "args": {
+        "path": "config/prod.json"
+      }
     },
     {
       "id": "7cce5ca7-d4df-414a-a1ba-1db8dc793177:1796366393948:4",
@@ -100,7 +116,9 @@
       "durationMs": 7,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "config/test.json" }
+      "args": {
+        "path": "config/test.json"
+      }
     },
     {
       "id": "7cce5ca7-d4df-414a-a1ba-1db8dc793177:1796366395924:5",
@@ -121,7 +139,13 @@
       "effect": "local-write",
       "args": {
         "path": "config/app.json",
-        "hunks": [{ "old": "\"timeoutMs\"", "new": "\"requestTimeoutMs\"", "replaceAll": false }],
+        "hunks": [
+          {
+            "old": "\"timeoutMs\"",
+            "new": "\"requestTimeoutMs\"",
+            "replaceAll": false
+          }
+        ],
         "baseHash": "b558be32e432dbb5871b083fd217df84a787e438b774079aa1611aa5e07f4fb0"
       }
     },
@@ -144,7 +168,13 @@
       "effect": "local-write",
       "args": {
         "path": "config/prod.json",
-        "hunks": [{ "old": "\"timeoutMs\"", "new": "\"requestTimeoutMs\"", "replaceAll": false }],
+        "hunks": [
+          {
+            "old": "\"timeoutMs\"",
+            "new": "\"requestTimeoutMs\"",
+            "replaceAll": false
+          }
+        ],
         "baseHash": "f629ef29fd3139c2825d1e6bc6313605861125e1b4e707afee811c2a52bcf250"
       }
     },
@@ -167,7 +197,13 @@
       "effect": "local-write",
       "args": {
         "path": "config/test.json",
-        "hunks": [{ "old": "\"timeoutMs\"", "new": "\"requestTimeoutMs\"", "replaceAll": false }],
+        "hunks": [
+          {
+            "old": "\"timeoutMs\"",
+            "new": "\"requestTimeoutMs\"",
+            "replaceAll": false
+          }
+        ],
         "baseHash": "1cf22e2dab4b6dae162b6432e6e8eeb9c5b48faab10527dcf9afe568c31432db"
       }
     }

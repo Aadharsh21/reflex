@@ -15,14 +15,22 @@
       "seq": 0,
       "tool": "Grep",
       "failed": false,
-      "pruned": "exploration",
+      "pruned": null,
       "ts": 1796366541330,
-      "result": { "status": "ok", "output": "", "truncated": false, "changedFiles": [] },
+      "result": {
+        "status": "ok",
+        "output": "README.md:1:# acme-cli\nREADME.md:3:Install it with `npm i -g acme-cli@1.4.0`.\ndocs\\install.md:4:npm i -g acme-cli@1.4.0\ndocs\\install.md:7:Pin `acme-cli@1.4.0` in CI too.",
+        "truncated": false,
+        "changedFiles": []
+      },
       "toolUseId": "toolu_01ACUVbxA55LisqhFoNH6L6F",
       "durationMs": 101,
       "kind": "search",
       "effect": "read",
-      "args": { "pattern": "acme-cli|\\d+\\.\\d+\\.\\d+", "output_mode": "content" }
+      "args": {
+        "pattern": "acme-cli|\\d+\\.\\d+\\.\\d+",
+        "output_mode": "content"
+      }
     },
     {
       "id": "66a947eb-d379-4283-b9c1-8f81312fbfc8:1796366543644:1",
@@ -55,7 +63,10 @@
             ],
             "effect": "local-write"
           },
-          { "argv": ["git", "diff", "--stat"], "effect": "read" },
+          {
+            "argv": ["git", "diff", "--stat"],
+            "effect": "read"
+          },
           {
             "argv": ["grep", "-rn", "1\\.[45]\\.0", "README.md", "docs/install.md"],
             "effect": "read"

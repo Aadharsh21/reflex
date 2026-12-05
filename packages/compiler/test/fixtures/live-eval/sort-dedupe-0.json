@@ -27,7 +27,9 @@
       "durationMs": 31,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "data/allowlist.txt" }
+      "args": {
+        "path": "data/allowlist.txt"
+      }
     },
     {
       "id": "7d4793fa-1c3c-4113-abdd-07160c0042d9:1796366524493:1",
@@ -48,18 +50,20 @@
       "kind": "shell",
       "effect": "local-write",
       "args": {
-        "command": "cd \"C:/Users/dev/AppData/Local/Temp/reflex-eval/tasks/sort-dedupe/repo\" && file data/allowlist.txt && LC_ALL=C sort -u data/allowlist.txt -o data/allowlist.txt && cat -A data/allowlist.txt",
+        "command": "file data/allowlist.txt && LC_ALL=C sort -u data/allowlist.txt -o data/allowlist.txt && cat -A data/allowlist.txt",
         "commands": [
           {
-            "argv": ["cd", "C:/Users/dev/AppData/Local/Temp/reflex-eval/tasks/sort-dedupe/repo"],
-            "effect": "pure"
+            "argv": ["file", "data/allowlist.txt"],
+            "effect": "read"
           },
-          { "argv": ["file", "data/allowlist.txt"], "effect": "read" },
           {
             "argv": ["sort", "-u", "data/allowlist.txt", "-o", "data/allowlist.txt"],
             "effect": "local-write"
           },
-          { "argv": ["cat", "-A", "data/allowlist.txt"], "effect": "read" }
+          {
+            "argv": ["cat", "-A", "data/allowlist.txt"],
+            "effect": "read"
+          }
         ],
         "parsed": true,
         "description": "Sort and dedupe allowlist in place"

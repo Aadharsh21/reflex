@@ -5,7 +5,7 @@
   "repo": {
     "root": "C:\\Users\\dev\\AppData\\Local\\Temp\\reflex-eval\\tasks\\commit-report\\repo",
     "head": "67edb099b92bff68527c59adb7ca39ee58511988",
-    "markers": ["package.json"]
+    "markers": []
   },
   "prompts": [
     "write a report of the commits since 2026-11-01 to reports/2026-11-01.md: a \"# Commits since 2026-11-01\" heading, then one \"- <short hash> <subject> (<author>)\" line per commit, newest first"
@@ -37,8 +37,14 @@
             "argv": ["git", "log", "--since=2026-11-01", "--format=%h|%ad|%s|%an", "--date=iso"],
             "effect": "read"
           },
-          { "argv": ["echo", "---"], "effect": "pure" },
-          { "argv": ["ls", "reports"], "effect": "read" }
+          {
+            "argv": ["echo", "---"],
+            "effect": "pure"
+          },
+          {
+            "argv": ["ls", "reports"],
+            "effect": "read"
+          }
         ],
         "parsed": true,
         "description": "List commits since Nov 1 and check reports dir"
@@ -69,7 +75,10 @@
             "argv": ["git", "log", "--all", "--format=%h|%ad|%cd|%s", "--date=iso"],
             "effect": "read"
           },
-          { "argv": ["head", "-20"], "effect": "read" }
+          {
+            "argv": ["head", "-20"],
+            "effect": "read"
+          }
         ],
         "parsed": true,
         "description": "Compare author and committer dates"

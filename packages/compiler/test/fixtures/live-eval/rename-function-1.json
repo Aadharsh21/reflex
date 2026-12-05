@@ -15,14 +15,22 @@
       "seq": 0,
       "tool": "Grep",
       "failed": false,
-      "pruned": "exploration",
+      "pruned": null,
       "ts": 1796366460687,
-      "result": { "status": "ok", "output": "", "truncated": false, "changedFiles": [] },
+      "result": {
+        "status": "ok",
+        "output": "src\\api.js:1:import { deleteUser, fetchUser, saveUser } from './users.js';\nsrc\\api.js:5:  if (req.method === 'PUT') return saveUser(req.body);\nsrc\\cli.js:1:import { fetchUser, saveUser } from './users.js';\nsrc\\cli.js:5:if (cmd === 'touch') saveUser({ ...fetchUser(id), touched: Date.now() });\nsrc\\users.js:7:export function saveUser(user) {",
+        "truncated": false,
+        "changedFiles": []
+      },
       "toolUseId": "toolu_01FbfQeVknzUbz7S3dHRpgq1",
       "durationMs": 66,
       "kind": "search",
       "effect": "read",
-      "args": { "pattern": "saveUser", "output_mode": "content" }
+      "args": {
+        "pattern": "saveUser",
+        "output_mode": "content"
+      }
     },
     {
       "id": "13e9d2e1-f71f-4acf-aed1-ec2073c9ac1c:1796366463472:1",

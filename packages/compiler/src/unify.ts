@@ -9,6 +9,7 @@ import {
   bumpVersion,
   learnExtractions,
   promptCandidates,
+  typedIn,
 } from './generalize.ts';
 import { withoutRootCd } from './normalize.ts';
 import type {
@@ -661,6 +662,22 @@ export function compileCluster(
   recorded: Episode[],
   opts: ClusterCompileOptions = {},
 ): ClusterResult {
+  const aligned = compileAligned(recorded, opts);
+  const holes = (r: ClusterResult) =>
+    r.ok ? r.plan.bindings.filter((b) => b.kind === 'judgment').length : Number.POSITIVE_INFINITY;
+  if (holes(aligned) === 0) return aligned;
+  // Runs that took the same steps can still anchor their edits differently (`"retries": 3` in
+  // one run, `"timeoutMs"` in the other), which alignment reads as fresh writing. Build from
+  // each run on its own as well; the verifier decides which, if any, reproduces every run.
+  // When every run had the very same request yet wrote different things (a different bug fixed
+  // each time), nothing in the request explains the difference: that is judgment, not a script.
+  const sorted = recorded.map(withoutRootCd).sort((a, b) => b.startedAt - a.startedAt);
+  const asked = new Set(sorted.map((e) => e.prompts.join('\n').trim()));
+  const each = sorted.length >= 2 && asked.size > 1 ? fromRepresentatives(sorted, opts) : null;
+  return each && holes(each) < holes(aligned) ? each : aligned;
+}
+
+function compileAligned(recorded: Episode[], opts: ClusterCompileOptions): ClusterResult {
   const episodes = recorded.map(withoutRootCd);
   if (episodes.length < 2)
     return { ok: false, reason: 'A repeat needs at least two recorded runs.' };
@@ -1021,6 +1038,9 @@ function fromRepresentatives(sorted: Episode[], opts: ClusterCompileOptions): Cl
       ...(opts.description ? { description: opts.description } : {}),
       ...(others.length ? { fixed } : {}),
       vary: [...new Set(others.flatMap((e) => varyingValues(prompt(rep), prompt(e))))],
+      state: [...new Set(others.flatMap((e) => varyingValues(prompt(e), prompt(rep))))].filter(
+        (v) => !typedIn(rep.prompts, v),
+      ),
     });
     if (!built.ok) continue;
     const plan = built.plan;

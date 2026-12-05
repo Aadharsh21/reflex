@@ -72,6 +72,8 @@ function expr(id: string, ctx: Ctx): string {
           return `${inner}.toUpperCase()`;
         case 'capitalize':
           return `(${inner}.charAt(0).toUpperCase() + ${inner}.slice(1))`;
+        case 'regex-escape':
+          return `${inner}.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&')`;
         default:
           ctx.helpers.add('bump');
           return `bumpVersion(${inner}, '${d.transform.slice(5)}')`;
@@ -249,6 +251,21 @@ export function synthesize(plan: ScriptPlan): string {
         body.push(`    const ${s.outputVar} = await fs.read(${quote(s.path)});`);
         ctx.sourceVar.set(s.seq, s.outputVar);
         declareDerived(s.seq, s.outputVar, s.path);
+        break;
+      }
+      case 'grep': {
+        ctx.uses.add('fs');
+        const o = Object.keys(s.opts).length ? `, ${JSON.stringify(s.opts)}` : '';
+        body.push(`    const ${s.outputVar} = await fs.grep(${quote(s.pattern)}${o});`);
+        ctx.sourceVar.set(s.seq, s.outputVar);
+        declareDerived(s.seq, s.outputVar, `matches of ${s.pattern}`);
+        break;
+      }
+      case 'glob': {
+        ctx.uses.add('fs');
+        body.push(`    const ${s.outputVar} = (await fs.glob(${quote(s.pattern)})).join('\\n');`);
+        ctx.sourceVar.set(s.seq, s.outputVar);
+        declareDerived(s.seq, s.outputVar, `files matching ${s.pattern}`);
         break;
       }
       case 'sh': {

@@ -147,7 +147,11 @@ export async function proposeNames(
         ? `run: ${s.command}`
         : s.kind === 'read'
           ? `read ${s.path}`
-          : `${s.kind} ${s.name}`,
+          : s.kind === 'grep'
+            ? `search for ${s.pattern}`
+            : s.kind === 'glob'
+              ? `list ${s.pattern}`
+              : `${s.kind} ${s.name}`,
     ),
     params: params.map((b) => ({
       id: b.id,

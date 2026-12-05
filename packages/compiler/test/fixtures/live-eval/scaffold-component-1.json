@@ -5,7 +5,7 @@
   "repo": {
     "root": "C:\\Users\\dev\\AppData\\Local\\Temp\\reflex-eval\\tasks\\scaffold-component\\repo",
     "head": "567f3fe4ff07def776d6109ee7c19e240aa8d1e0",
-    "markers": ["package.json"]
+    "markers": []
   },
   "prompts": [
     "create a React component Modal in src/components/Modal.tsx following Button.tsx (a function component that renders a div around its children, with the component name in lowercase as the className), plus a test in src/components/Modal.test.tsx like Button.test.tsx"
@@ -29,7 +29,9 @@
       "durationMs": 16,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "src/components/Button.tsx" }
+      "args": {
+        "path": "src/components/Button.tsx"
+      }
     },
     {
       "id": "fc5f4206-fa0d-4a52-bdd3-f6aaf74c5842:1796366433977:1",
@@ -48,7 +50,9 @@
       "durationMs": 12,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "src/components/Button.test.tsx" }
+      "args": {
+        "path": "src/components/Button.test.tsx"
+      }
     },
     {
       "id": "fc5f4206-fa0d-4a52-bdd3-f6aaf74c5842:1796366435988:2",

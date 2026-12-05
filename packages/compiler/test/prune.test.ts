@@ -31,6 +31,17 @@ const LABELED: { name: string; build: (b: SessionBuilder) => SessionBuilder; use
       useful: [true, false, true, true],
     },
     {
+      // The second live eval: Grep found the version, and `sed` used it regex-escaped.
+      name: 'a search whose value a later sed pattern uses escaped',
+      build: (b) =>
+        b
+          .prompt('update the acme-cli version in README.md to 1.5.0')
+          .grep('acme-cli', 'README.md:3:npm i -g acme-cli@1.4.0')
+          .bash("sed -i 's/acme-cli@1\\.4\\.0/acme-cli@1.5.0/g' README.md", '')
+          .stop('Updated.'),
+      useful: [true, true],
+    },
+    {
       name: 'failed attempt then fix',
       build: (b) =>
         b

@@ -9,6 +9,7 @@ import { learnLines, learnNext, listLines, nextNumber, numberedName } from './ne
 import type {
   Binding,
   Extraction,
+  GrepStep,
   Part,
   ScriptPlan,
   StepPlan,
@@ -171,9 +172,9 @@ export function learnExtraction(output: string, value: string): Extraction | nul
 /**
  * Every rule found that pulls `value` out of `output`, best first. Runs of one task can differ
  * in which rule holds (the first `route: '...'` or the last), so callers that see several runs
- * try each.
+ * try each. With `followedBy`, only places where that text follows the value count.
  */
-export function learnExtractions(output: string, value: string): Extraction[] {
+export function learnExtractions(output: string, value: string, followedBy?: string): Extraction[] {
   if (output.trim() === value) return [{ type: 'trim' }];
   try {
     const path = findJsonPath(JSON.parse(output), value);
@@ -204,6 +205,8 @@ export function learnExtractions(output: string, value: string): Extraction[] {
   // Each place the value appears, by what is to its left: the first match of a short anchor,
   // else the last match (the newest entry of a list).
   for (let idx = output.indexOf(value); idx !== -1; idx = output.indexOf(value, idx + 1)) {
+    // Only where the value is followed as it is where it was used (`'health' })`, not `/health'`).
+    if (followedBy && !output.startsWith(followedBy, idx + value.length)) continue;
     const lineStart = output.lastIndexOf('\n', idx) + 1;
     const left = output.slice(lineStart, idx);
     for (const n of [12, 6, 24, left.length, 3, 0]) {
@@ -232,6 +235,8 @@ function applyTransform(t: Transform, v: string): string {
       return v.toUpperCase();
     case 'capitalize':
       return v.charAt(0).toUpperCase() + v.slice(1);
+    case 'regex-escape':
+      return v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     default:
       return bumpVersion(v, t.slice(5) as 'patch' | 'minor' | 'major');
   }
@@ -366,6 +371,12 @@ export interface PlanOptions {
    * are parameters even when they are plain words.
    */
   vary?: string[];
+  /**
+   * Values another run of the task asked for (`health` when this run added `version`). Found in
+   * this run's steps, they are what that run left in the repo: read from the files (the newest
+   * entry), never kept literal.
+   */
+  state?: string[];
 }
 
 export type PlanResult =
@@ -380,8 +391,13 @@ const UNSUPPORTED: Record<string, string> = {
 
 export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
   const warnings: string[] = [];
-  const kept = ep.actions.filter(
-    (a) => a.pruned === null && a.kind !== 'search' && !(a.kind === 'other' && a.effect === 'pure'),
+  const kept = asInsertions(
+    ep.actions.filter(
+      (a) =>
+        a.pruned === null &&
+        (a.kind !== 'search' || grepOf(a) !== null || globOf(a) !== null) &&
+        !(a.kind === 'other' && a.effect === 'pure'),
+    ),
   );
   const blocker = kept.find((a) => a.kind in UNSUPPORTED);
   if (blocker)
@@ -498,22 +514,74 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
       add({ value: today, kind: 'env', name: 'today', env: 'env.today()' });
 
     // 4. Derived: specific tokens produced by an earlier step's output.
+    // Values written regex-escaped in a command (`sed 's/acme-cli@1\.4\.0/...'`): the plain
+    // value is a parameter, or found in an earlier output; the escaped one follows it.
+    kept.forEach((a, idx) => {
+      if (a.kind !== 'shell') return;
+      for (const m of String(a.args.command ?? '').matchAll(/\w+(?:\\\.\w+)+/g)) {
+        const escaped = m[0];
+        const plain = escaped.replace(/\\(.)/g, '$1');
+        if (bindings.some((b) => b.value === escaped)) continue;
+        let base = bindings.find((b) => b.value === plain);
+        for (let j = idx - 1; !base && j >= 0; j--) {
+          const src = kept[j]!;
+          if (src.failed || src.kind === 'edit' || src.kind === 'write') continue;
+          const out = outputOf(src);
+          const how = out.includes(plain) ? learnExtraction(out, plain) : null;
+          if (how && applyExtraction(how, out) === plain)
+            base = add({
+              value: plain,
+              kind: 'derived',
+              name: nameFromValue(plain, a, prompts, used),
+              derived: { from: src.seq, how },
+            });
+        }
+        if (base)
+          add({
+            value: escaped,
+            kind: 'derived',
+            name: `${base.name}Escaped`,
+            derived: { of: base.id, transform: 'regex-escape' },
+          });
+      }
+    });
+
     kept.forEach((a, idx) => {
       for (const text of inputsOf(a)) {
-        for (const tok of salientTokens(text)) {
-          if (!isSpecific(tok) || bindings.some((b) => b.value === tok || b.value.includes(tok)))
+        const fromState = (opts.state ?? []).filter((v) => text.includes(v));
+        for (const tok of new Set([...salientTokens(text), ...fromState])) {
+          const isState = fromState.includes(tok);
+          if (
+            (!isSpecific(tok) && !isState) ||
+            bindings.some((b) => b.value === tok || b.value.includes(tok))
+          )
             continue;
           if (existsSync(join(ep.repo.root, tok))) continue; // a path in the repo is a constant
           // Text the user typed ("# Commits since ...") is the task's own wording, not data to
           // find in a file, even when an earlier file happens to hold it too.
           if (typedIn(ep.prompts, tok)) continue;
-          for (let j = idx - 1; j >= 0; j--) {
+          // The text an edit replaces comes from the file itself: look there first.
+          const order = [...Array(idx).keys()].reverse();
+          if (a.kind === 'edit')
+            order.sort(
+              (x, y) =>
+                Number(kept[y]!.kind === 'read' && kept[y]!.args.path === a.args.path) -
+                Number(kept[x]!.kind === 'read' && kept[x]!.args.path === a.args.path),
+            );
+          for (const j of order) {
             const src = kept[j]!;
             // An edit's or write's result echoes what was written (Claude Code's Edit returns
             // oldString and newString): a value found there came from the agent, not the repo.
             if (src.failed || src.kind === 'edit' || src.kind === 'write') continue;
             const out = outputOf(src);
-            const how = out.includes(tok) ? learnExtraction(out, tok) : null;
+            // Another run's value is the newest entry it left: prefer the last match.
+            const at = text.indexOf(tok);
+            const follow = isState ? text.slice(at + tok.length, at + tok.length + 3) : undefined;
+            const rules = out.includes(tok) ? learnExtractions(out, tok, follow || undefined) : [];
+            const how = isState
+              ? (rules.find((r) => r.type === 'regex' && r.source.includes('(?![\\s\\S]*')) ??
+                rules[0])
+              : rules[0];
             if (how && applyExtraction(how, out) === tok) {
               add({
                 value: tok,
@@ -601,7 +669,8 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
     const camelize = (s: string) =>
       s.replace(/[^A-Za-z0-9]+(.)?/g, (_, c?: string) => (c ? c.toUpperCase() : ''));
     let base: string;
-    if (a.kind === 'read')
+    if (a.kind === 'search') base = a.tool === 'Glob' ? 'files' : 'matches';
+    else if (a.kind === 'read')
       base = `${camelize(
         String(a.args.path ?? 'file')
           .split('/')
@@ -613,8 +682,8 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
         .slice(0, 2);
       base = camelize(words.join('-')) || `step${a.seq}`;
     }
-    base = base.charAt(0).toLowerCase() + base.slice(1);
     base = base.replace(/^[^a-zA-Z_]+/, '') || `step${a.seq}`;
+    base = base.charAt(0).toLowerCase() + base.slice(1);
     let name = base;
     for (let n = 2; varNames.has(name); n++) name = `${base}${n}`;
     varNames.add(name);
@@ -624,6 +693,12 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
   for (const a of kept) {
     if (a.kind === 'read') {
       steps.push({ kind: 'read', seq: a.seq, path: String(a.args.path), outputVar: outVar(a) });
+      continue;
+    }
+    if (a.kind === 'search') {
+      const g = grepOf(a);
+      if (g) steps.push({ kind: 'grep', seq: a.seq, ...g, outputVar: outVar(a) });
+      else steps.push({ kind: 'glob', seq: a.seq, pattern: globOf(a)!, outputVar: outVar(a) });
       continue;
     }
     if (a.kind === 'shell') {
@@ -732,7 +807,10 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
   );
   const liveInputs = new Set(live.flatMap((b) => b.judgment?.inputs ?? []));
   const finalSteps = steps.filter(
-    (s) => s.kind !== 'read' || liveFrom.has(s.seq) || liveInputs.has(s.seq),
+    (s) =>
+      (s.kind !== 'read' && s.kind !== 'grep' && s.kind !== 'glob') ||
+      liveFrom.has(s.seq) ||
+      liveInputs.has(s.seq),
   );
   for (const s of finalSteps) {
     if (s.kind === 'sh' && !liveFrom.has(s.seq) && !liveInputs.has(s.seq)) {
@@ -755,7 +833,8 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
 
   const effects = new Set<EffectClass>();
   for (const a of kept) {
-    if (a.kind === 'read' && !finalSteps.some((s) => s.seq === a.seq)) continue;
+    if ((a.kind === 'read' || a.kind === 'search') && !finalSteps.some((s) => s.seq === a.seq))
+      continue;
     if (a.effect !== 'pure') effects.add(a.effect);
   }
   if (effects.has('unknown')) effects.add('external');
@@ -763,8 +842,10 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
   const intent = ep.prompts[0] ?? ep.intent;
   // Step names and comments came from Claude's descriptions of this run ("Bump minor
   // version"); show parameters as placeholders so a patch run does not say "minor".
+  // Parameters, and values read during the run that hold a number ("Replace version 1.4.0"
+  // describes one run only; the script reads that version each time).
   const params = live
-    .filter((x) => x.kind === 'param')
+    .filter((x) => x.kind === 'param' || (x.kind === 'derived' && /\d/.test(x.value)))
     .sort((x, y) => y.value.length - x.value.length);
   const generalizeText = (text: string) => {
     let t = text;
@@ -778,7 +859,7 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
     return t;
   };
   for (const st of finalSteps) {
-    if (st.kind === 'read') continue;
+    if (st.kind === 'read' || st.kind === 'grep' || st.kind === 'glob') continue;
     st.name = generalizeText(st.name);
     if (st.kind === 'sh' && st.comment) st.comment = generalizeText(st.comment);
   }
@@ -804,6 +885,12 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
   return { ok: true, plan, warnings };
 }
 
+/** A double-quoted PowerShell string that reads as exactly `value` (no expansion). */
+function quotePsDouble(value: string): string {
+  if (/^[A-Za-z0-9_./\\:-]+$/.test(value)) return value;
+  return `"${value.replace(/[`"$]/g, '`$&')}"`;
+}
+
 /** PowerShell source for a recorded command with binding references spliced into its words. */
 function powerShellTemplate(command: string, bindings: Binding[]): Template {
   const list = parsePowerShell(command);
@@ -821,8 +908,10 @@ function powerShellTemplate(command: string, bindings: Binding[]): Template {
     const parts = substitute(w.value, bindings);
     if (!parts.some((p) => 'ref' in p)) continue;
     if (w.start > pos) out.push({ lit: command.slice(pos, w.start) });
-    // Literal pieces next to a value are quoted, so PowerShell still reads one argument.
-    for (const p of parts) out.push('ref' in p ? p : { lit: quotePs(p.lit) });
+    // Literal pieces next to a value are quoted, so PowerShell still reads one argument. They
+    // take double quotes: values are single-quoted at run time, and `'a''b'` is one string with
+    // a quote in it, not two strings.
+    for (const p of parts) out.push('ref' in p ? p : { lit: quotePsDouble(p.lit) });
     pos = w.end;
   }
   if (pos < command.length) out.push({ lit: command.slice(pos) });
@@ -917,8 +1006,78 @@ export function shellTemplate(
   return out;
 }
 
+/**
+ * A Grep call as `fs.grep` can repeat it, or null: Glob, context lines (`-A`, `-B`, `-C`),
+ * file types, multiline and other options `fs.grep` does not have stay unreplayable.
+ */
+function grepOf(a: Action): Omit<GrepStep, 'kind' | 'seq' | 'outputVar'> | null {
+  if (a.kind !== 'search' || a.tool !== 'Grep' || typeof a.args.pattern !== 'string') return null;
+  const known = new Set(['pattern', 'path', 'glob', 'output_mode', '-i', '-n', 'head_limit']);
+  if (Object.keys(a.args).some((k) => !known.has(k))) return null;
+  if (a.args['-n'] === false || a.args.head_limit !== undefined) return null;
+  const mode =
+    a.args.output_mode === 'content'
+      ? 'content'
+      : a.args.output_mode === 'count'
+        ? 'count'
+        : 'files';
+  return {
+    pattern: a.args.pattern,
+    opts: {
+      ...(typeof a.args.path === 'string' ? { path: a.args.path } : {}),
+      ...(typeof a.args.glob === 'string' ? { glob: a.args.glob } : {}),
+      ...(a.args['-i'] === true ? { ignoreCase: true } : {}),
+      ...(mode === 'content' ? {} : { mode }),
+    },
+  };
+}
+
+/**
+ * A Write that keeps what the file held and adds to it (read `# Changelog\n`, then write
+ * `# Changelog\n\n## v0.2.0 ...`) is an insertion after that text, not a rewrite: as an edit it
+ * still works when the file has grown since (a later run's section below the heading).
+ */
+function asInsertions(actions: Action[]): Action[] {
+  const lastRead = new Map<string, string>();
+  return actions.map((a) => {
+    const path = typeof a.args.path === 'string' ? a.args.path : '';
+    if (
+      a.kind === 'read' &&
+      path &&
+      !a.failed &&
+      !a.result.truncated &&
+      a.args.offset === undefined &&
+      a.args.limit === undefined
+    )
+      lastRead.set(path, a.result.output);
+    if (a.kind === 'edit' || (a.kind === 'shell' && a.effect !== 'read' && a.effect !== 'pure'))
+      lastRead.delete(path);
+    if (a.kind !== 'write') return a;
+    const before = lastRead.get(path);
+    const content = textOf(a.args.content);
+    lastRead.delete(path);
+    if (!before || before.trim() === '' || content === before || !content.startsWith(before))
+      return a;
+    return {
+      ...a,
+      kind: 'edit',
+      args: { path, hunks: [{ old: before, new: content, replaceAll: false }] },
+    };
+  });
+}
+
+/** A Glob call as an `fs.glob` pattern (its folder joined in), or null. */
+function globOf(a: Action): string | null {
+  if (a.kind !== 'search' || a.tool !== 'Glob' || typeof a.args.pattern !== 'string') return null;
+  if (Object.keys(a.args).some((k) => k !== 'pattern' && k !== 'path')) return null;
+  const dir =
+    typeof a.args.path === 'string' ? a.args.path.replace(/\\/g, '/').replace(/\/+$/, '') : '';
+  if (dir.startsWith('/') || /^[A-Za-z]:/.test(dir)) return null; // outside the repo
+  return dir && dir !== '.' ? `${dir}/${a.args.pattern}` : a.args.pattern;
+}
+
 /** Whether `tok` is a whole word of one of the prompts. */
-function typedIn(prompts: string[], tok: string): boolean {
+export function typedIn(prompts: string[], tok: string): boolean {
   const re = new RegExp(`(?:^|[^A-Za-z0-9_])${escapeRe(tok)}(?![A-Za-z0-9_])`);
   return prompts.some((p) => re.test(p));
 }

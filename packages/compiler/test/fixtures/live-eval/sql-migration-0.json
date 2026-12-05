@@ -31,14 +31,16 @@
       "kind": "shell",
       "effect": "read",
       "args": {
-        "command": "cd \"C:/Users/dev/AppData/Local/Temp/reflex-eval/tasks/sql-migration/repo\" && ls -la migrations/ && head -50 migrations/*",
+        "command": "ls -la migrations/ && head -50 migrations/*",
         "commands": [
           {
-            "argv": ["cd", "C:/Users/dev/AppData/Local/Temp/reflex-eval/tasks/sql-migration/repo"],
-            "effect": "pure"
+            "argv": ["ls", "-la", "migrations/"],
+            "effect": "read"
           },
-          { "argv": ["ls", "-la", "migrations/"], "effect": "read" },
-          { "argv": ["head", "-50", "migrations/*"], "effect": "read" }
+          {
+            "argv": ["head", "-50", "migrations/*"],
+            "effect": "read"
+          }
         ],
         "parsed": true,
         "description": "List and show existing migrations"

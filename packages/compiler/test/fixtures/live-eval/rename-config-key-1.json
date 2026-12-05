@@ -19,12 +19,21 @@
       "failed": false,
       "pruned": null,
       "ts": 1796366403090,
-      "result": { "status": "ok", "output": "", "truncated": false, "changedFiles": [] },
+      "result": {
+        "status": "ok",
+        "output": "config\\app.json:4:  \"retries\": 3,\nconfig\\prod.json:4:  \"retries\": 5,\nconfig\\test.json:4:  \"retries\": 0,",
+        "truncated": false,
+        "changedFiles": []
+      },
       "toolUseId": "toolu_01PuoMW2BXQ3sGmGspscjzeW",
       "durationMs": 51,
       "kind": "search",
       "effect": "read",
-      "args": { "pattern": "retries", "path": ".", "output_mode": "content" }
+      "args": {
+        "pattern": "retries",
+        "path": ".",
+        "output_mode": "content"
+      }
     },
     {
       "id": "f4265b52-e934-4e00-b1d9-7c607cde81b7:1796366403317:1",
@@ -43,7 +52,9 @@
       "durationMs": 38,
       "kind": "search",
       "effect": "read",
-      "args": { "pattern": "config/**/*.json" }
+      "args": {
+        "pattern": "config/**/*.json"
+      }
     },
     {
       "id": "f4265b52-e934-4e00-b1d9-7c607cde81b7:1796366405342:2",
@@ -62,7 +73,9 @@
       "durationMs": 15,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "config/app.json" }
+      "args": {
+        "path": "config/app.json"
+      }
     },
     {
       "id": "f4265b52-e934-4e00-b1d9-7c607cde81b7:1796366405867:3",
@@ -81,7 +94,9 @@
       "durationMs": 6,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "config/prod.json" }
+      "args": {
+        "path": "config/prod.json"
+      }
     },
     {
       "id": "f4265b52-e934-4e00-b1d9-7c607cde81b7:1796366406339:4",
@@ -100,7 +115,9 @@
       "durationMs": 8,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "config/test.json" }
+      "args": {
+        "path": "config/test.json"
+      }
     },
     {
       "id": "f4265b52-e934-4e00-b1d9-7c607cde81b7:1796366408149:5",
@@ -121,7 +138,13 @@
       "effect": "local-write",
       "args": {
         "path": "config/app.json",
-        "hunks": [{ "old": "\"retries\"", "new": "\"maxRetries\"", "replaceAll": false }],
+        "hunks": [
+          {
+            "old": "\"retries\"",
+            "new": "\"maxRetries\"",
+            "replaceAll": false
+          }
+        ],
         "baseHash": "396c3aa468d46c90ec198e5ba06f5341d2f7e4c48f40b7477fa106c3f831e9c5"
       }
     },
@@ -144,7 +167,13 @@
       "effect": "local-write",
       "args": {
         "path": "config/prod.json",
-        "hunks": [{ "old": "\"retries\"", "new": "\"maxRetries\"", "replaceAll": false }],
+        "hunks": [
+          {
+            "old": "\"retries\"",
+            "new": "\"maxRetries\"",
+            "replaceAll": false
+          }
+        ],
         "baseHash": "f5f88c47554a8b776489fb70303f9d71c3527e2afe12a833b18924387eeb8e2b"
       }
     },
@@ -167,7 +196,13 @@
       "effect": "local-write",
       "args": {
         "path": "config/test.json",
-        "hunks": [{ "old": "\"retries\"", "new": "\"maxRetries\"", "replaceAll": false }],
+        "hunks": [
+          {
+            "old": "\"retries\"",
+            "new": "\"maxRetries\"",
+            "replaceAll": false
+          }
+        ],
         "baseHash": "9ab9ed997fffb83e71b7011bcec3c1e7c24da77dc6341fb6363222bf016ba217"
       }
     }

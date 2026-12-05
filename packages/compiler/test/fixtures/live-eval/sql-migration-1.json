@@ -29,7 +29,9 @@
       "durationMs": 43,
       "kind": "search",
       "effect": "read",
-      "args": { "pattern": "migrations/**" }
+      "args": {
+        "pattern": "migrations/**"
+      }
     },
     {
       "id": "3dbf6758-27c4-48e1-a94d-3f6e8b3dcf54:1796366608091:1",
@@ -48,7 +50,9 @@
       "durationMs": 13,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "migrations/0002_add_email.sql" }
+      "args": {
+        "path": "migrations/0002_add_email.sql"
+      }
     },
     {
       "id": "3dbf6758-27c4-48e1-a94d-3f6e8b3dcf54:1796366608736:2",
@@ -67,7 +71,9 @@
       "durationMs": 8,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "migrations/0001_init.sql" }
+      "args": {
+        "path": "migrations/0001_init.sql"
+      }
     },
     {
       "id": "3dbf6758-27c4-48e1-a94d-3f6e8b3dcf54:1796366610164:3",

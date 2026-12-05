@@ -8,25 +8,32 @@ import { stripCdToRoot } from '../src/normalize.ts';
 import { compileCluster, promptValueFor, refreshCaseParams } from '../src/unify.ts';
 
 /**
- * The 24 runs the live eval recorded on Windows (fixtures/live-eval/README.md). Real runs of the
- * same task take different steps, which the offline stand-in agent never did, so these guard the
- * fixes for what the first live eval exposed: only 1 of 6 compiled tasks right on held-out.
+ * The runs each live eval recorded on Windows (the README in each fixtures/live-eval folder), re-ingested from
+ * their raw journals with the current code. Real runs of the same task take different steps,
+ * which the offline stand-in agent never did, so these guard the fixes for what the live evals
+ * exposed.
  */
-const DIR = join(import.meta.dirname, 'fixtures', 'live-eval');
-const TASKS = [
-  ...new Set(readdirSync(DIR).flatMap((f) => (f.endsWith('.json') ? [f.slice(0, -7)] : []))),
-].sort();
+const FIXTURES = join(import.meta.dirname, 'fixtures');
+const SETS = readdirSync(FIXTURES)
+  .filter((d) => d.startsWith('live-eval'))
+  .sort();
+const tasksOf = (set: string) =>
+  [
+    ...new Set(
+      readdirSync(join(FIXTURES, set)).flatMap((f) =>
+        f.endsWith('.json') ? [f.slice(0, -7)] : [],
+      ),
+    ),
+  ].sort();
 /**
  * Tasks that are mostly judgment; refusing them is correct. `fix-failing-test` fixes a different
  * bug each run: a script that replays one fix would be wrong for the next bug.
  */
 const JUDGMENT = new Set(['fix-failing-test']);
 
-/** A fixture run as stored by the eval: shell commands still start with `cd "<repo>" &&`. */
-function load(task: string, i: number): Episode {
-  return JSON.parse(readFileSync(join(DIR, `${task}-${i}.json`), 'utf8')) as Episode;
+function load(set: string, task: string, i: number): Episode {
+  return JSON.parse(readFileSync(join(FIXTURES, set, `${task}-${i}.json`), 'utf8')) as Episode;
 }
-const pair = (task: string): Episode[] => [load(task, 0), load(task, 1)];
 
 /** Names the generated script uses without declaring them (the "path3 is not defined" bug). */
 function undeclared(source: string): string[] {
@@ -42,7 +49,10 @@ function undeclared(source: string): string[] {
     .map((d) => ts.flattenDiagnosticMessageText(d.messageText, ' '));
 }
 
-describe('live eval runs', () => {
+describe.each(SETS)('live eval runs in %s', (set) => {
+  const TASKS = tasksOf(set);
+  const pair = (task: string): Episode[] => [load(set, task, 0), load(set, task, 1)];
+
   it('has both runs of all 12 tasks', () => {
     expect(TASKS).toHaveLength(12);
   });
@@ -56,10 +66,11 @@ describe('live eval runs', () => {
         expect(clusters[0]!.episodes).toHaveLength(2);
       });
 
-      it('compiles, with every run as a case under the current parameter names', () => {
+      it('compiles with no AI holes, every run a case under the current parameter names', () => {
         const result = compileCluster(pair(task));
         if (!result.ok) throw new Error(result.reason);
         expect(result.episodes).toHaveLength(2);
+        expect(result.plan.bindings.filter((b) => b.kind === 'judgment')).toEqual([]);
         const params = result.plan.bindings.filter((b) => b.kind === 'param');
         // Rename every parameter, as the naming step does, then re-key the cases.
         for (const b of params) b.name = `${b.name}Renamed`;
@@ -76,11 +87,17 @@ describe('live eval runs', () => {
     for (const task of JUDGMENT) expect(compileCluster(pair(task)).ok).toBe(false);
   });
 
-  it('takes only what changed between the runs as parameters', () => {
+  it('takes only what changed between the runs as parameters, and reads the old version', () => {
     const docs = compileCluster(pair('docs-version'));
     if (!docs.ok) throw new Error(docs.reason);
-    const values = docs.episodes.map((e) => Object.values(e.params).map(String)).sort();
-    expect(values).toEqual([['1.5.0'], ['1.6.0']]);
+    // Some candidate has the version as its one parameter and no recorded old version.
+    const fits = [docs, ...(docs.alternatives ?? [])].filter(
+      (c) =>
+        JSON.stringify(c.episodes.map((e) => Object.values(e.params).map(String)).sort()) ===
+        JSON.stringify([['1.5.0'], ['1.6.0']]),
+    );
+    expect(fits.length).toBeGreaterThan(0);
+    expect(fits.some((c) => !/1\\?\.4\\?\.0/.test(c.source))).toBe(true);
   });
 });
 

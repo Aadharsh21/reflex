@@ -17,12 +17,21 @@
       "failed": false,
       "pruned": null,
       "ts": 1796366548412,
-      "result": { "status": "ok", "output": "", "truncated": false, "changedFiles": [] },
+      "result": {
+        "status": "ok",
+        "output": "README.md:1:# acme-cli\nREADME.md:3:Install it with `npm i -g acme-cli@1.5.0`.\ndocs\\install.md:4:npm i -g acme-cli@1.5.0\ndocs\\install.md:7:Pin `acme-cli@1.5.0` in CI too.",
+        "truncated": false,
+        "changedFiles": []
+      },
       "toolUseId": "toolu_013SxvPLBYLSL2gX4xZRy1ny",
       "durationMs": 70,
       "kind": "search",
       "effect": "read",
-      "args": { "pattern": "acme-cli|\\d+\\.\\d+\\.\\d+", "path": ".", "output_mode": "content" }
+      "args": {
+        "pattern": "acme-cli|\\d+\\.\\d+\\.\\d+",
+        "path": ".",
+        "output_mode": "content"
+      }
     },
     {
       "id": "5a40456d-4c5d-4f33-a1c2-0b130b700cf9:1796366549558:1",
@@ -41,7 +50,9 @@
       "durationMs": 13,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "README.md" }
+      "args": {
+        "path": "README.md"
+      }
     },
     {
       "id": "5a40456d-4c5d-4f33-a1c2-0b130b700cf9:1796366550045:2",
@@ -60,7 +71,9 @@
       "durationMs": 8,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "docs/install.md" }
+      "args": {
+        "path": "docs/install.md"
+      }
     },
     {
       "id": "5a40456d-4c5d-4f33-a1c2-0b130b700cf9:1796366551886:3",
@@ -81,7 +94,13 @@
       "effect": "local-write",
       "args": {
         "path": "README.md",
-        "hunks": [{ "old": "acme-cli@1.5.0", "new": "acme-cli@1.6.0", "replaceAll": false }],
+        "hunks": [
+          {
+            "old": "acme-cli@1.5.0",
+            "new": "acme-cli@1.6.0",
+            "replaceAll": false
+          }
+        ],
         "baseHash": "c69d7dfb029729e6413e4701decfa329df5ac0a4a10c2ccb6047ee4735769763"
       }
     },
@@ -104,7 +123,13 @@
       "effect": "local-write",
       "args": {
         "path": "docs/install.md",
-        "hunks": [{ "old": "acme-cli@1.5.0", "new": "acme-cli@1.6.0", "replaceAll": true }],
+        "hunks": [
+          {
+            "old": "acme-cli@1.5.0",
+            "new": "acme-cli@1.6.0",
+            "replaceAll": true
+          }
+        ],
         "baseHash": "a81489779c1d91f77766ba1d05afe36295580b19e97c9626f79949216d767427"
       }
     }

@@ -56,10 +56,13 @@ function resultOf(tool: string, response: unknown, failed: boolean, error: unkno
       output = take(response);
   } else if (tool === 'Read' && r.file) {
     output = take(obj(r.file).content);
+  } else if ((typeof r.content === 'string' && r.content !== '') || isTruncated(r.content)) {
+    // Grep in content mode answers `{ content, filenames: [] }`: the lines are in `content`.
+    output = take(r.content);
   } else if (Array.isArray(r.filenames)) {
     output = r.filenames.map((f) => textOf(f)).join('\n');
-  } else if (typeof r.content === 'string' || isTruncated(r.content)) {
-    output = take(r.content);
+  } else if (typeof r.content === 'string') {
+    output = r.content;
   } else {
     output = response === null || response === undefined ? '' : take(response);
   }

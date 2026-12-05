@@ -107,7 +107,12 @@ export function prune(actions: Action[], ctx: PruneContext): Action[] {
         const n = numberedName(a.args.path);
         if (n) numbers.add(n);
       }
-      sinks.push(argText(a));
+      const text = argText(a);
+      sinks.push(text);
+      // `sed 's/acme-cli@1\.4\.0/...'` uses 1.4.0 too: count the unescaped form as well.
+      // (argText is JSON, so each regex escape shows as two backslashes.)
+      const plain = text.replace(/\\+(?=[^A-Za-z0-9\s\\])/g, '');
+      if (plain !== text) sinks.push(plain);
       const p = pathOf(a);
       if (p) sinkPaths.add(p);
       for (const f of a.result.changedFiles) sinkPaths.add(f);

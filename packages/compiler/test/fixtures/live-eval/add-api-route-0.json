@@ -5,7 +5,7 @@
   "repo": {
     "root": "C:\\Users\\dev\\AppData\\Local\\Temp\\reflex-eval\\tasks\\add-api-route\\repo",
     "head": "9cd83f9e4e52838c6a3f3020ddefc4de8f16a971",
-    "markers": ["package.json"]
+    "markers": []
   },
   "prompts": [
     "add a GET /health route to src/routes.js that returns { ok: true, route: 'health' }, add a test for it to test/routes.test.js, and run the tests with node --test"
@@ -29,7 +29,9 @@
       "durationMs": 42,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "src/routes.js" }
+      "args": {
+        "path": "src/routes.js"
+      }
     },
     {
       "id": "f30fcc8f-ae5e-49ba-8744-69d71894815f:1796366562618:1",
@@ -48,7 +50,9 @@
       "durationMs": 31,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "test/routes.test.js" }
+      "args": {
+        "path": "test/routes.test.js"
+      }
     },
     {
       "id": "f30fcc8f-ae5e-49ba-8744-69d71894815f:1796366565049:2",
@@ -128,7 +132,12 @@
       "effect": "local-write",
       "args": {
         "command": "node --test",
-        "commands": [{ "argv": ["node", "--test"], "effect": "local-write" }],
+        "commands": [
+          {
+            "argv": ["node", "--test"],
+            "effect": "local-write"
+          }
+        ],
         "parsed": true,
         "shell": "powershell",
         "description": "Run tests"

@@ -27,7 +27,9 @@
       "durationMs": 45,
       "kind": "read",
       "effect": "read",
-      "args": { "path": "data/regions.txt" }
+      "args": {
+        "path": "data/regions.txt"
+      }
     },
     {
       "id": "069b967b-6a4b-469b-89f2-1e0885cffe98:1796366530182:1",
@@ -46,7 +48,10 @@
       "durationMs": 18,
       "kind": "write",
       "effect": "local-write",
-      "args": { "path": "data/regions.txt", "content": "central\neast\nnorth\nsouth\nwest\n" }
+      "args": {
+        "path": "data/regions.txt",
+        "content": "central\neast\nnorth\nsouth\nwest\n"
+      }
     }
   ],
   "outcome": "success",

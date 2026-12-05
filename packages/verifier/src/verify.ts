@@ -201,6 +201,26 @@ export async function verify(input: VerifyInput): Promise<Verdict> {
         0,
       );
     }
+    // Comparing results needs the run's real result. A local step Reflex cannot read (an
+    // unparsed PowerShell script, a network install) was replayed from its recording instead of
+    // run, so its changes are missing from both sides, and "same result" would prove nothing.
+    if (input.compare === 'outcome') {
+      const unreproduced = ref.ops.find(
+        (o) =>
+          (o.kind === 'sh' || o.kind === 'ps') &&
+          o.outcome === 'replayed' &&
+          o.effect !== 'external',
+      );
+      if (unreproduced)
+        return finish(
+          'inconclusive',
+          [
+            `the run cannot be reproduced in the sandbox: \`${unreproduced.detail.slice(0, 120)}\` was replayed from its recording, not run (Reflex cannot tell what it does), so its result is unknown`,
+          ],
+          externalRan(ref),
+          0,
+        );
+    }
     const cand = await runScript(input.candidate, {
       cwd: b.dir,
       mode: 'verify',

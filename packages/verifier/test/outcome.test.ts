@@ -67,4 +67,40 @@ describe('outcome comparison (a run that took other steps)', () => {
     expect(v.status).toBe('rejected');
     expect(v.mismatches.join('\n')).toMatch(/git: missing refs\/tags\/v9\.9\.9/);
   });
+
+  it('is inconclusive when the run had a step Reflex could not run in the sandbox', async () => {
+    // Regression: in the second live eval a run's PowerShell script (foreach + [IO.File]) was
+    // replayed from its recording on both sides, so a script that changed nothing "verified".
+    const opaque = 'frobnicate --in-place NOTES.md';
+    const unreadable = defineReflex({
+      name: 'unreadable',
+      description: 'a step Reflex cannot classify',
+      effects: ['read', 'local-write', 'unknown'],
+      run: async ({ sh }) => {
+        await sh`frobnicate --in-place NOTES.md`;
+      },
+    });
+    const nothing = defineReflex({
+      name: 'nothing',
+      description: 'does nothing',
+      effects: ['read'],
+      run: async () => {},
+    });
+    const v = await verify({
+      candidate: nothing,
+      reference: unreadable,
+      params: {},
+      cassette: {
+        version: 1,
+        sh: [{ command: opaque, result: { command: opaque, stdout: '', stderr: '', exitCode: 0 } }],
+        http: [],
+        holes: [],
+      },
+      root: repo.dir,
+      head,
+      compare: 'outcome',
+    });
+    expect(v.status).toBe('inconclusive');
+    expect(v.mismatches.join('\n')).toMatch(/cannot be reproduced in the sandbox/);
+  });
 });

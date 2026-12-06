@@ -11,6 +11,8 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
+// The shells replay uses, found the same way: on Windows Git Bash is usually not on PATH.
+import { findBash, findPowerShell } from '../../packages/runtime/src/shell.ts';
 
 const args = process.argv.slice(2);
 const flag = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
@@ -85,7 +87,7 @@ function agent(prompt) {
     n++;
     const id = `toolu_${n}`;
     if ('bash' in a) {
-      const r = spawnSync('bash', ['-c', a.bash], { cwd, encoding: 'utf8' });
+      const r = spawnSync(findBash() ?? 'bash', ['-c', a.bash], { cwd, encoding: 'utf8' });
       const input = { command: a.bash, description: `Step ${n}` };
       if (r.status === 0)
         hook('post-tool-use', {
@@ -102,7 +104,7 @@ function agent(prompt) {
           error: `Exit code ${r.status}\n${r.stdout}${r.stderr}`,
         });
     } else if ('pwsh' in a) {
-      const exe = process.platform === 'win32' ? 'powershell.exe' : 'pwsh';
+      const exe = findPowerShell() ?? (process.platform === 'win32' ? 'powershell.exe' : 'pwsh');
       const r = spawnSync(exe, ['-NoProfile', '-NonInteractive', '-Command', a.pwsh], {
         cwd,
         encoding: 'utf8',

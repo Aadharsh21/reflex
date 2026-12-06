@@ -10,6 +10,7 @@ import {
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from '@reflex/core/testing';
+import { execBashSync } from '@reflex/runtime/shell';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fixtureRepo, git } from '../../runtime/test/fixture.ts';
 
@@ -283,7 +284,7 @@ describe('rfx save', () => {
     expect(r.status).toBe(0);
   }
   function bash(command: string, description: string) {
-    const r = spawnSync('bash', ['-c', command], { cwd: repo.dir, encoding: 'utf8' });
+    const r = execBashSync(command, repo.dir);
     hook('post-tool-use', {
       tool_name: 'Bash',
       tool_input: { command, description },
@@ -403,7 +404,7 @@ function tagRun(version: string, prompt: string) {
     });
   send('user-prompt-submit', { prompt });
   for (const command of [`git tag ${version}`, `git push origin ${version}`]) {
-    const r = spawnSync('bash', ['-c', command], { cwd: repo.dir, encoding: 'utf8' });
+    const r = execBashSync(command, repo.dir);
     send('post-tool-use', {
       tool_name: 'Bash',
       tool_input: { command },
@@ -554,7 +555,7 @@ describe('rfx import: repeats from past Claude Code sessions', () => {
       { type: 'user', ...base, timestamp: ts(), message: { role: 'user', content: prompt } },
     ];
     [`git tag ${version}`, `git push origin ${version}`].forEach((command, i) => {
-      const r = spawnSync('bash', ['-c', command], { cwd: repo.dir, encoding: 'utf8' });
+      const r = execBashSync(command, repo.dir);
       const id = `toolu_${session}_${i}`;
       lines.push(
         {

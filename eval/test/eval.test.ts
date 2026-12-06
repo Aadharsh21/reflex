@@ -1,8 +1,8 @@
-import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { execBashSync } from '../../packages/runtime/src/shell.ts';
 import { parseAgentOutput } from '../harness/agent.ts';
 import { createFixture, settle } from '../harness/repo.ts';
 import { median, renderChart, renderMarkdown, summarize } from '../harness/report.ts';
@@ -25,8 +25,9 @@ afterAll(() => {
 function act(dir: string, actions: Action[]): void {
   for (const a of actions) {
     if ('bash' in a) {
-      const r = spawnSync('bash', ['-c', a.bash], { cwd: dir, encoding: 'utf8' });
-      if (r.status !== 0 && !a.bash.includes('--test')) throw new Error(`${a.bash}: ${r.stderr}`);
+      // Git Bash, found the way replay finds it: on Windows it is usually not on PATH.
+      const r = execBashSync(a.bash, dir);
+      if (r.exitCode !== 0 && !a.bash.includes('--test')) throw new Error(`${a.bash}: ${r.stderr}`);
     } else if ('write' in a) {
       mkdirSync(dirname(join(dir, a.write)), { recursive: true });
       writeFileSync(join(dir, a.write), a.content);

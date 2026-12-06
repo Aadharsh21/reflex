@@ -6,11 +6,11 @@ name: CI
 on:
   push:
     branches: [main]
-    paths-ignore: ['**/*.md', 'docs/**']
+    paths-ignore: ["**/*.md", "docs/**"]
   pull_request:
-    paths-ignore: ['**/*.md', 'docs/**']
+    paths-ignore: ["**/*.md", "docs/**"]
   schedule:
-    - cron: '17 9 * * 1' # Mondays 09:17 UTC
+    - cron: "17 9 * * 1" # Mondays 09:17 UTC
   workflow_dispatch:
     inputs:
       macos:

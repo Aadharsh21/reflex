@@ -1,21 +1,40 @@
 name: CI
 
+# Private-repo Actions minutes are a monthly allowance, and a macOS minute costs about 10 times a
+# Linux one (ADR 0029). Linux and Windows (the owner's platform) run on every push; macOS runs
+# weekly, or on demand: Actions > CI > Run workflow, with "Include macOS" ticked.
 on:
   push:
     branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**']
   pull_request:
+    paths-ignore: ['**/*.md', 'docs/**']
+  schedule:
+    - cron: '17 9 * * 1' # Mondays 09:17 UTC
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Include macOS
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+# A newer push to the same branch replaces a run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON((github.event_name == 'schedule' || inputs.macos) && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

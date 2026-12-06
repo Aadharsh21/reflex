@@ -1,6 +1,6 @@
 # Reflex: Status
 
-Last updated: 2026-12-04
+Last updated: 2026-12-06
 
 ## Understanding (10 lines)
 
@@ -126,6 +126,7 @@ Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtim
 - [x] Its 24 runs are fixtures (`packages/compiler/test/fixtures/live-eval`) and an end-to-end replay test (`eval/test/live-replay.test.ts`). Fixes from them, with tests (ADR 0027), include a safety fix: recorded `cd "<repo>" &&` prefixes made the verifier's reference replay run in the real repo; now stripped, and the verifier refuses any command naming the real repo. Replay result on Windows, macOS and Linux CI: 10 of 11 mechanical tasks compile with zero AI holes, verify against both runs and get the held-out run right. Known gap: release-version (one run committed with a PowerShell here-string, which the parser does not read yet). fix-failing-test is refused as judgment. The harness no longer saves a single run when no repeat is offered.
 - [x] Second live run (2026-12-04): 6 compiled, 5 of 6 right on held-out. It exposed a verifier hole (a run whose PowerShell step could not run in the sandbox made "same result" trivially true; such a run is now inconclusive), lost Grep output, and new paths Claude takes (Grep/Glob, escaped sed values, PowerShell here-strings and `foreach` scripts, anchors left by the previous run, a keep-and-add Write). Fixed with tests (ADR 0028); runtime API 1.2.0 adds `fs.grep`. The eval now keeps its recordings, and `pnpm eval:fixtures` turns them into a fixture set.
 - [ ] Re-run the live eval on Windows and write benchmarks.md from it.
+- [x] CI trimmed to fit the free Actions allowance (ADR 0029): Linux and Windows on every push, macOS weekly or by hand; docs-only changes skip CI. GitHub stopped CI on 2026-12-05 when the month's allowance ran out; it resumes at the next billing cycle, or sooner if Aadharsh adds a budget.
 
 ## M10 plan (as written before building)
 

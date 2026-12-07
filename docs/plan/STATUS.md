@@ -130,7 +130,8 @@ Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtim
 - [x] Third laptop run (2026-12-06, plugged in): all 906 tests pass on real Windows PowerShell in 410 s, including the offline replay of both live recording sets. The earlier timeouts were the machine, not the code.
 - [x] Live eval on Windows (2026-12-06): 7 of 11 mechanical tasks compiled, 7/7 held-out runs right, median token reduction 100% where Reflex did the task (`docs/benchmarks.md`). The four misses are fixed per ADR 0031 and pass offline; the recordings are fixture set `live-eval-3`.
 - [x] Windows test run after ADR 0031 (2026-12-06): 937/937, including the offline replay of `live-eval-3` with real PowerShell (docs-version included).
-- [ ] Re-run the live eval on Windows to measure the ADR 0031 fixes.
+- [x] Live eval on Windows after ADR 0031 (2026-12-06): 10 of 11 mechanical tasks compiled, 10/10 held-out runs right, all with zero model tokens; whole suite 137,340 tokens with Reflex vs 966,797 with Claude alone (`docs/benchmarks.md`). The miss (rename-function) was a dropped `cd src &&`: the hook's cwd is the folder after the command, and a relative cd target was resolved against the process's folder. Fixed with a test; recordings are fixture set `live-eval-4`.
+- [ ] Next live eval to confirm 11/11.
 - [x] CI trimmed to fit the free Actions allowance (ADR 0029): Linux and Windows on every push, macOS weekly or by hand; docs-only changes skip CI. GitHub stopped CI on 2026-12-05 when the month's allowance ran out; it resumes at the next billing cycle, or sooner if Aadharsh adds a budget.
 
 ## M10 plan (as written before building)

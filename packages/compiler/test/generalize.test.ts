@@ -1,4 +1,5 @@
 import { canonicalCommand, quoteArg } from '@reflex/core/bash';
+import { parsePowerShell, quotePs } from '@reflex/core/powershell';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { compileEpisode } from '../src/compile.ts';
@@ -262,6 +263,28 @@ describe('PowerShell recordings (Windows)', () => {
     expect(c.source).toContain(
       "step.external('Run git (2)', () => ps`git push origin ${params.tag}`)",
     );
+  });
+
+  it('keeps a value spliced into a quoted message one argument on real PowerShell', async () => {
+    // Regression (live eval on Windows): `-m "chore(release): "'1.3.0'"..."` is three arguments to
+    // PowerShell, so the commit failed with a pathspec error. The token must start unquoted.
+    const ep = psEpisode('release version 1.2.1 and commit it', [
+      ['git commit -q -m "chore(release): 1.2.1"', ''],
+    ]);
+    const c = await compileEpisode(ep);
+    if (!c.ok) throw new Error(c.reason);
+    const line = c.source.split('\n').find((l) => l.includes('git commit'))!;
+    expect(line).toContain('-m c"hore(release): "${params.version}');
+    const filled = line
+      .slice(line.indexOf('ps`') + 3, line.lastIndexOf('`'))
+      .replace('${params.version}', quotePs('2.0.0'));
+    expect(parsePowerShell(filled)!.items[0]!.commands[0]!.words.map((w) => w.value)).toEqual([
+      'git',
+      'commit',
+      '-q',
+      '-m',
+      'chore(release): 2.0.0',
+    ]);
   });
 
   it('keeps complex PowerShell verbatim and treats it as unknown', async () => {

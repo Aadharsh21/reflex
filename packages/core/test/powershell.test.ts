@@ -93,6 +93,20 @@ describe('PowerShell reader', () => {
     expect(r).toEqual([{ op: '>', target: expect.objectContaining({ value: 'out.txt' }) }]);
   });
 
+  it('splits a token that starts with a quote where PowerShell does', () => {
+    // PowerShell ends a token that opens with a quote at the closing quote: `"a "'b'` is two
+    // arguments (PowerShell/PowerShell#15888). A token that starts unquoted runs on: `x"a "'b'`.
+    expect(argvs(`git commit -m "chore: "'1.2.1'" done"`)).toEqual([
+      [['git', 'commit', '-m', 'chore: ', '1.2.1', ' done']],
+    ]);
+    expect(argvs(`git commit -m c"hore: "'1.2.1'" done"`)).toEqual([
+      [['git', 'commit', '-m', 'chore: 1.2.1 done']],
+    ]);
+    expect(argvs(`git tag v'1.2.1' --message="a b"`)).toEqual([
+      [['git', 'tag', 'v1.2.1', '--message=a b']],
+    ]);
+  });
+
   it('marks variables and refuses script blocks and subexpressions', () => {
     expect(parsePowerShell('echo $env:USERNAME')!.items[0]!.commands[0]!.words[1]!.expands).toBe(
       true,

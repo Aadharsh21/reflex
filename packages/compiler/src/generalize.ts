@@ -908,10 +908,17 @@ function powerShellTemplate(command: string, bindings: Binding[]): Template {
     const parts = substitute(w.value, bindings);
     if (!parts.some((p) => 'ref' in p)) continue;
     if (w.start > pos) out.push({ lit: command.slice(pos, w.start) });
-    // Literal pieces next to a value are quoted, so PowerShell still reads one argument. They
-    // take double quotes: values are single-quoted at run time, and `'a''b'` is one string with
-    // a quote in it, not two strings.
-    for (const p of parts) out.push('ref' in p ? p : { lit: quotePsDouble(p.lit) });
+    // Literal pieces next to a value are quoted. They take double quotes: values are
+    // single-quoted at run time, and `'a''b'` is one string with a quote in it, not two strings.
+    // PowerShell reads the pieces as one argument only when the token starts unquoted (`"a"'b'`
+    // is two arguments), so a quoted first piece gives up its first letter: `c"hore: "'1.2'`.
+    // A token that still opens with a quote fails the check below and stays literal.
+    parts.forEach((p, k) => {
+      if ('ref' in p) out.push(p);
+      else if (k === 0 && parts.length > 1 && /^[A-Za-z_]/.test(p.lit))
+        out.push({ lit: p.lit[0]! + (p.lit.length > 1 ? quotePsDouble(p.lit.slice(1)) : '') });
+      else out.push({ lit: quotePsDouble(p.lit) });
+    });
     pos = w.end;
   }
   if (pos < command.length) out.push({ lit: command.slice(pos) });

@@ -5,6 +5,7 @@
 - Verification no longer passes a check it couldn't actually make. If a recorded run had a step Reflex couldn't reproduce in its sandbox, the result counts as inconclusive, not as a match.
 - Verification never writes outside its sandbox. A recorded command that would change files at an absolute path elsewhere (for example `~/Desktop` or `C:\Windows`) is stopped and not run.
 - Scripts can search like Claude does. `fs.grep` (runtime API 1.2.0) and `fs.glob` steps replay Claude's Grep and Glob calls, and values come from what they find, such as the current version or the next migration number.
+- Compiled PowerShell steps that put a value inside a quoted message (for example `git commit -m "chore(release): 1.2.1"`) now pass it as one argument. Before, real PowerShell split it into several and the command failed.
 - Better PowerShell support on Windows:
   - here-string commit messages and `if ($?) { ... }`;
   - quoted text with brackets;

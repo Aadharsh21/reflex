@@ -152,6 +152,9 @@ function readWord(src: string, start: number): PsWord | null {
   while (i < src.length) {
     const c = src[i]!;
     if (' \t\r\n;|'.includes(c) || src.startsWith('&&', i) || (c === '>' && value !== '')) break;
+    // PowerShell ends a token that opens with a quote at its closing quote: `'a'b` and `"a"'b'`
+    // are two arguments, while `a'b'` is one (PowerShell/PowerShell#15888).
+    const opensToken = i === start;
     if (c === '`') {
       const n = src[i + 1] ?? '';
       value += n === 'n' ? '\n' : n === 't' ? '\t' : n;
@@ -167,6 +170,7 @@ function readWord(src: string, start: number): PsWord | null {
         else value += src[j++];
       }
       i = j + 1;
+      if (opensToken) break;
     } else if (c === '"') {
       let j = i + 1;
       while (j < src.length && src[j] !== '"') {
@@ -181,6 +185,7 @@ function readWord(src: string, start: number): PsWord | null {
       }
       if (j >= src.length) return null;
       i = j + 1;
+      if (opensToken) break;
     } else {
       if (c === '$' && /[A-Za-z_{:]/.test(src[i + 1] ?? '')) expands = true;
       value += c;

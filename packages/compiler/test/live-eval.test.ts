@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Episode } from '@reflex/core/ir';
 import ts from 'typescript';
@@ -151,6 +152,39 @@ describe('stripCdToRoot', () => {
     expect(stripCdToRoot('cd "/var/folders/x/repo" && ls', ['/private/var/folders/x/repo'])).toBe(
       'ls',
     );
+  });
+  it('keeps a cd into a subfolder, even when the hook reports that subfolder as its cwd', async () => {
+    // Regression (fourth live eval, Windows): `cd src && sed ... api.js` lost its `cd src`. The
+    // hook's cwd is the shell's folder after the command (repo/src), and a relative `src` was
+    // resolved against the process's own folder, so the cd looked like a cd to a "root".
+    const { normalizeToolCall } = await import('../src/normalize.ts');
+    const repo = mkdtempSync(join(tmpdir(), 'reflex-cd-'));
+    try {
+      mkdirSync(join(repo, 'src'));
+      const sub = join(repo, 'src');
+      const line = (command: string) =>
+        normalizeToolCall(
+          {
+            v: 1,
+            ts: 1,
+            event: 'post-tool-use',
+            session: 's',
+            cwd: sub,
+            data: { tool: 'Bash', input: { command }, response: { stdout: '' } },
+          },
+          repo,
+          0,
+        )!.args.command;
+      expect(line(`cd "${sub}" && sed -i s/a/b/ x.js`)).toBe(`cd "${sub}" && sed -i s/a/b/ x.js`);
+      expect(line(`cd "${repo}" && ls`)).toBe('ls');
+      // A relative folder is never the repo root, wherever this process runs.
+      expect(stripCdToRoot('cd packages && ls', [join(process.cwd(), 'packages')])).toBe(
+        'cd packages && ls',
+      );
+      expect(stripCdToRoot('cd . && ls', [root])).toBe('ls');
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
   it('keeps a cd anywhere else', () => {
     expect(stripCdToRoot('cd src && ls', [root])).toBe('cd src && ls');

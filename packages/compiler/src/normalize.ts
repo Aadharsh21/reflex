@@ -151,7 +151,11 @@ export function stripCdToRoot(command: string, roots: string[]): string {
     const m = CD_PREFIX.exec(out);
     if (!m) return out;
     const target = m[1]!.replace(/^["']|["']$/g, '');
-    if (!folderAliases(target).some((t) => keys.has(folderKey(t)))) return out;
+    // A relative folder is the repo only as `.`: anything else is relative to the shell's own
+    // folder, not to this process's, so it is never resolved here.
+    const absolute = /^(?:[A-Za-z]:[\\/]|[\\/])/.test(target);
+    if (!absolute && !/^\.[\\/]?$/.test(target)) return out;
+    if (absolute && !folderAliases(target).some((t) => keys.has(folderKey(t)))) return out;
     out = out.slice(m[0].length);
   }
 }
@@ -212,7 +216,9 @@ export function normalizeToolCall(line: JournalLine, root: string, seq: number):
   switch (tool) {
     case 'Bash':
     case 'PowerShell': {
-      const command = stripCdToRoot(textOf(input.command), [root, line.cwd]);
+      // Only the repo root: the hook's cwd is the shell's folder after the command ran, so after
+      // `cd src && ...` it is src, and that cd must stay.
+      const command = stripCdToRoot(textOf(input.command), [root]);
       const shell = tool === 'PowerShell' ? classifyPowerShell(command) : classifyShell(command);
       kind = 'shell';
       effect = shell.effect;

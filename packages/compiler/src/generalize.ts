@@ -4,8 +4,21 @@ import { parseBash, quoteArg, tryParseBash } from '@reflex/core/bash';
 import { EFFECT_ORDER, type EffectClass } from '@reflex/core/effects';
 import type { Action, EditHunk, Episode } from '@reflex/core/ir';
 import { textOf } from '@reflex/core/journal';
-import { canonicalPowerShell, parsePowerShell, quotePs } from '@reflex/core/powershell';
-import { learnLines, learnNext, listLines, nextNumber, numberedName } from './next.ts';
+import {
+  canonicalPowerShell,
+  classifyScript,
+  parsePowerShell,
+  quotePs,
+} from '@reflex/core/powershell';
+import {
+  learnLines,
+  learnNext,
+  learnSorted,
+  listLines,
+  nextNumber,
+  numberedName,
+  sortLines,
+} from './next.ts';
 import type {
   Binding,
   Extraction,
@@ -130,6 +143,8 @@ export function applyExtraction(how: Extraction, output: string): string | null 
       return nextNumber(how, output);
     case 'lines':
       return listLines(how, output);
+    case 'sorted':
+      return sortLines(output, how.unique, how.nocase);
     case 'json': {
       try {
         let v: unknown = JSON.parse(output);
@@ -653,6 +668,23 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
         }
       }
     });
+
+    // 7. A file written back as the lines it held, sorted (and deduplicated): Claude read it and
+    // wrote the result with Write, so the content comes from the read, not from the recording.
+    kept.forEach((a, idx) => {
+      if (a.kind !== 'write') return;
+      const content = textOf(a.args.content);
+      if (bindings.some((b) => b.value === content)) return;
+      for (let j = idx - 1; j >= 0; j--) {
+        const src = kept[j]!;
+        if (src.failed || src.kind === 'edit' || src.kind === 'write') continue;
+        const how = learnSorted(outputOf(src), content);
+        if (how) {
+          add({ value: content, kind: 'derived', name: 'sorted', derived: { from: src.seq, how } });
+          break;
+        }
+      }
+    });
   }
 
   // 6. Steps.
@@ -692,7 +724,18 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
 
   for (const a of kept) {
     if (a.kind === 'read') {
-      steps.push({ kind: 'read', seq: a.seq, path: String(a.args.path), outputVar: outVar(a) });
+      const path = String(a.args.path);
+      const step: StepPlan = { kind: 'read', seq: a.seq, path, outputVar: outVar(a) };
+      // A file named by a parameter (`sort the lines of <file>`) is read from that parameter.
+      // Only parameters: a derived value may come from a step that runs after this one.
+      if (!literal) {
+        const tpl = substitute(
+          path,
+          bindings.filter((b) => b.kind === 'param'),
+        );
+        if (tpl.some((p) => 'ref' in p)) step.pathTemplate = tpl;
+      }
+      steps.push(step);
       continue;
     }
     if (a.kind === 'search') {
@@ -724,6 +767,9 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
         effects.every((c) => c.effect === 'read' || c.effect === 'pure')
       )
         step.tolerant = true;
+      // A read that exited non-zero when recorded (and still answered) is run the same way.
+      if ((a.result.exitCode ?? 0) !== 0 && (a.effect === 'read' || a.effect === 'pure'))
+        step.tolerant = true;
       step.outputVar = outVar(a);
       steps.push(step);
       continue;
@@ -731,7 +777,15 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
     if (a.kind === 'write') {
       const path = String(a.args.path ?? '');
       const content = textOf(a.args.content);
-      let tpl = literal ? lit(content) : substitute(content, bindings);
+      const whole = bindings.find(
+        (b) =>
+          b.value === content && b.derived && 'how' in b.derived && b.derived.how.type === 'sorted',
+      );
+      let tpl = literal
+        ? lit(content)
+        : whole
+          ? [{ ref: whole.id }]
+          : substitute(content, bindings);
       if (!literal && !preset && PROSE_FILE.test(path) && !explained(content, bindings)) {
         const hole = judgmentFor(content, a, kept, ep, used, add);
         if (hole) tpl = [{ ref: hole.id }];
@@ -894,7 +948,7 @@ function quotePsDouble(value: string): string {
 /** PowerShell source for a recorded command with binding references spliced into its words. */
 function powerShellTemplate(command: string, bindings: Binding[]): Template {
   const list = parsePowerShell(command);
-  if (!list) return lit(command);
+  if (!list) return scriptTemplate(command, bindings);
   const words = list.items.flatMap((i) =>
     i.commands.flatMap((c) => [
       ...c.words,
@@ -926,6 +980,62 @@ function powerShellTemplate(command: string, bindings: Binding[]): Template {
     .map((p) => ('ref' in p ? quotePs(bindings.find((b) => b.id === p.ref)?.value ?? '') : p.lit))
     .join('');
   return canonicalPowerShell(filled) === canonicalPowerShell(command) ? out : lit(command);
+}
+
+/**
+ * A small PowerShell script (`foreach`, `[IO.File]`, string methods; see `classifyScript`) with
+ * values spliced into its single-quoted strings only: `.Replace('acme-cli@1.5.0', ...)`. Those
+ * strings are data, a value's quotes are doubled at run time, and nothing else is touched.
+ */
+function scriptTemplate(command: string, bindings: Binding[]): Template {
+  if (!classifyScript(command)) return lit(command);
+  const out: Part[] = [];
+  let pos = 0;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!;
+    if (c === '#' && (i === 0 || /\s/.test(command[i - 1]!))) {
+      const nl = command.indexOf('\n', i);
+      i = nl === -1 ? command.length : nl;
+    } else if (c === '@' && (command[i + 1] === "'" || command[i + 1] === '"')) {
+      const close = command.indexOf(`\n${command[i + 1]}@`, i);
+      if (close === -1) return lit(command);
+      i = close + 2;
+    } else if (c === '"') {
+      let j = i + 1;
+      while (j < command.length && command[j] !== '"') j += command[j] === '`' ? 2 : 1;
+      i = j;
+    } else if (c === "'") {
+      let j = i + 1;
+      let value = '';
+      for (;;) {
+        if (j >= command.length) return lit(command);
+        if (command[j] === "'" && command[j + 1] === "'") {
+          value += "'";
+          j += 2;
+        } else if (command[j] === "'") break;
+        else value += command[j++];
+      }
+      const parts = /[\u2018-\u201b]/.test(value) ? [] : substitute(value, bindings);
+      if (parts.some((p) => 'ref' in p)) {
+        out.push({ lit: `${command.slice(pos, i)}'` });
+        for (const p of parts)
+          out.push(
+            'ref' in p ? { ref: p.ref, raw: true, quote: "'" } : { lit: p.lit.replace(/'/g, "''") },
+          );
+        out.push({ lit: "'" });
+        pos = j + 1;
+      }
+      i = j;
+    }
+  }
+  if (out.length === 0) return lit(command);
+  if (pos < command.length) out.push({ lit: command.slice(pos) });
+  const filled = out
+    .map((p) =>
+      'ref' in p ? (bindings.find((b) => b.id === p.ref)?.value ?? '').replace(/'/g, "''") : p.lit,
+    )
+    .join('');
+  return filled === command ? out : lit(command);
 }
 
 /**
@@ -1057,20 +1167,50 @@ function asInsertions(actions: Action[]): Action[] {
       a.args.limit === undefined
     )
       lastRead.set(path, a.result.output);
-    if (a.kind === 'edit' || (a.kind === 'shell' && a.effect !== 'read' && a.effect !== 'pure'))
+    if (a.kind === 'edit') {
+      const before = lastRead.get(path);
       lastRead.delete(path);
+      return settledEdit(a, before);
+    }
+    if (a.kind === 'shell' && a.effect !== 'read' && a.effect !== 'pure') lastRead.delete(path);
     if (a.kind !== 'write') return a;
     const before = lastRead.get(path);
     const content = textOf(a.args.content);
     lastRead.delete(path);
     if (!before || before.trim() === '' || content === before || !content.startsWith(before))
       return a;
-    return {
-      ...a,
-      kind: 'edit',
-      args: { path, hunks: [{ old: before, new: content, replaceAll: false }] },
-    };
+    return settledEdit(
+      {
+        ...a,
+        kind: 'edit',
+        args: { path, hunks: [{ old: before, new: content, replaceAll: false }] },
+      },
+      before,
+    );
   });
+}
+
+/**
+ * An insertion after blank lines, moved up to the line they follow: adding `X\n\n` after
+ * `# Changelog\n\n` is the same change as adding `\nX\n` after `# Changelog\n`, and only the
+ * second still applies to a changelog that is just `# Changelog\n`. Only when the file read
+ * before the edit holds the shorter anchor exactly once.
+ */
+function settledEdit(a: Action, before: string | undefined): Action {
+  const hunks = a.args.hunks;
+  if (before === undefined || !Array.isArray(hunks) || hunks.length !== 1) return a;
+  const h = hunks[0] as { old?: unknown; new?: unknown; replaceAll?: unknown };
+  if (typeof h.old !== 'string' || typeof h.new !== 'string' || h.replaceAll === true) return a;
+  let { old, new: next } = h;
+  if (!next.startsWith(old) || next.length === old.length) return a;
+  const once = (s: string) =>
+    before.indexOf(s) !== -1 && before.indexOf(s) === before.lastIndexOf(s);
+  while (old.endsWith('\n\n') && next.endsWith('\n') && once(old.slice(0, -1))) {
+    old = old.slice(0, -1);
+    next = next.slice(0, -1);
+  }
+  if (old === h.old) return a;
+  return { ...a, args: { ...a.args, hunks: [{ ...h, old, new: next }] } };
 }
 
 /** A Glob call as an `fs.glob` pattern (its folder joined in), or null. */

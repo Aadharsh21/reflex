@@ -34,6 +34,8 @@ function str(v: unknown): string | undefined {
   return typeof v === 'string' ? v : undefined;
 }
 
+const EXITED = /^Exit code (\d+)\r?\n([\s\S]*)$/;
+
 function resultOf(tool: string, response: unknown, failed: boolean, error: unknown): ResultSummary {
   const r = obj(response);
   let output: string;
@@ -81,6 +83,13 @@ function resultOf(tool: string, response: unknown, failed: boolean, error: unkno
   if (exitCode !== undefined) summary.exitCode = exitCode;
   else if (tool === 'Bash' || tool === 'PowerShell') summary.exitCode = failed ? 1 : 0;
   if (failed) summary.error = textOf(error) || 'failed';
+  // Claude Code reports a non-zero exit as a failure, with the output after `Exit code N`.
+  const exited =
+    failed && (tool === 'Bash' || tool === 'PowerShell') ? EXITED.exec(summary.error ?? '') : null;
+  if (exited && output === '') {
+    summary.output = exited[2]!;
+    summary.exitCode = Number(exited[1]);
+  }
   if (digest) summary.digest = digest;
   return summary;
 }
@@ -288,6 +297,25 @@ export function normalizeToolCall(line: JournalLine, root: string, seq: number):
         effect = 'unknown';
         args = { ...input };
       }
+  }
+  // A read-only command that exited non-zero (`grep` with no match, `ls` of a folder not made
+  // yet) still answered: its output can feed later steps, and the script runs it the same way.
+  if (
+    kind === 'shell' &&
+    base.failed &&
+    (effect === 'read' || effect === 'pure') &&
+    EXITED.test(result.error ?? '')
+  ) {
+    const { error: _error, ...rest } = result;
+    return {
+      ...base,
+      ...extra,
+      failed: false,
+      kind,
+      effect,
+      args,
+      result: { ...rest, status: 'ok' },
+    };
   }
   return { ...base, ...extra, kind, effect, args, result };
 }

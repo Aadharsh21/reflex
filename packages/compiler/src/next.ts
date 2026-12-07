@@ -88,10 +88,20 @@ export function learnLines(output: string, block: string): Extraction | null {
       break;
     }
   }
-  for (const source of LINE_SHAPES) {
+  const item = lines[0]!.slice(prefix.length);
+  const shapes: { source: string; format?: string }[] = [
+    ...LINE_SHAPES.map((source) => ({ source })),
+    ...droppedFields(outLines, item),
+  ];
+  for (const { source, format } of shapes) {
     const re = new RegExp(source);
+    const itemOf = (l: string) => {
+      const m = re.exec(l);
+      if (!m?.[1]) return undefined;
+      return format === undefined ? m[1] : format.replace(/\$(\d)/g, (_, i) => m[Number(i)] ?? '');
+    };
     // Stop at the first line after the items that the shape does not explain as an item.
-    const first = outLines.findIndex((l) => re.exec(l)?.[1] === lines[0]!.slice(prefix.length));
+    const first = outLines.findIndex((l) => itemOf(l) === item);
     if (first < 0) continue;
     const after = outLines[first + lines.length];
     const until = after !== undefined && after.trim() !== '' ? after.trim() : undefined;
@@ -99,6 +109,7 @@ export function learnLines(output: string, block: string): Extraction | null {
       type: 'lines' as const,
       source,
       prefix,
+      ...(format !== undefined ? { format } : {}),
       ...(until !== undefined ? { until } : {}),
     };
     // Every line before the first item must be skipped by the shape, or the list starts early.
@@ -106,6 +117,26 @@ export function learnLines(output: string, block: string): Extraction | null {
     if (listLines(how, output) === block) return how;
   }
   return null;
+}
+
+/**
+ * Shapes that drop a run of space-separated fields from the middle of a line: `addfba0
+ * 2026-12-06 19:24:36 -0700 fix: a (Ana)` listed as `addfba0 fix: a (Ana)` (a date column left
+ * out). Taken from the first output line that gives the item that way.
+ */
+function droppedFields(outLines: string[], item: string): { source: string; format: string }[] {
+  for (const line of outLines) {
+    const tokens = line.split(' ');
+    if (tokens.length < 3 || tokens.some((t) => t === '')) continue;
+    for (let i = 1; i < tokens.length - 1; i++)
+      for (let j = i + 1; j < tokens.length; j++) {
+        if ([...tokens.slice(0, i), ...tokens.slice(j)].join(' ') !== item) continue;
+        const keep = `(\\S+${'(?: \\S+)'.repeat(i - 1)})`;
+        const drop = `\\S+${' \\S+'.repeat(j - i - 1)}`;
+        return [{ source: `^${keep} ${drop} (.+)$`, format: '$1 $2' }];
+      }
+  }
+  return [];
 }
 
 /**
@@ -134,4 +165,28 @@ function formatOf(line: string, fields: string[]): string | null {
     parts = next;
   }
   return used >= 2 ? parts.map((p) => (typeof p === 'number' ? `$${p}` : p)).join('') : null;
+}
+
+/**
+ * The lines of `text` sorted by code unit (`nocase`: case-insensitively, ties by code unit),
+ * duplicates dropped when `unique`. Keeps the text's line ending and its final newline.
+ */
+export function sortLines(text: string, unique: boolean, nocase: boolean): string {
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const trailing = text.endsWith('\n');
+  let lines = text.split(/\r?\n/);
+  if (trailing) lines.pop();
+  if (unique) lines = [...new Set(lines)];
+  const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  lines.sort(nocase ? (a, b) => byCode(a.toLowerCase(), b.toLowerCase()) || byCode(a, b) : byCode);
+  return lines.join(eol) + (trailing ? eol : '');
+}
+
+/** How `value` is the lines of `output` sorted (and deduplicated), or null. */
+export function learnSorted(output: string, value: string): Extraction | null {
+  if (output === value || value.split('\n').filter((l) => l.trim()).length < 2) return null;
+  for (const unique of [true, false])
+    for (const nocase of [false, true])
+      if (sortLines(output, unique, nocase) === value) return { type: 'sorted', unique, nocase };
+  return null;
 }

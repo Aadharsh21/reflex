@@ -100,6 +100,21 @@ describe('substitution (property-based)', () => {
 });
 
 describe('extractions', () => {
+  it('lists log lines with a date column left out', async () => {
+    // Regression (third live eval): `git log --format='%h %ad %s (%an)'` written as
+    // `- <hash> <subject> (<author>)`, followed by `---` and a longer log.
+    const { learnLines, listLines } = await import('../src/next.ts');
+    const out =
+      'addfba0 2026-12-06 19:24:36 -0700 eval: after one (Eval Dev)\n67edb09 2026-11-26 12:00:00 +0000 chore: bump deps (Chen Wei)\n---\naddfba0 2026-12-06 19:24:36 -0700 eval: after one (Eval Dev)\n67edb09 2026-11-26 12:00:00 +0000 chore: bump deps (Chen Wei)\n2117eb1 2026-10-01 12:00:00 +0000 chore: initial commit (Ana Ruiz)';
+    const block = '- addfba0 eval: after one (Eval Dev)\n- 67edb09 chore: bump deps (Chen Wei)';
+    const how = learnLines(out, block);
+    expect(how).toMatchObject({ type: 'lines', prefix: '- ', until: '---' });
+    if (how?.type !== 'lines') throw new Error('no rule');
+    expect(listLines(how, '1111111 2026-12-01 10:00:00 +0000 fix: a b (X Y)\n---\nmore')).toBe(
+      '- 1111111 fix: a b (X Y)',
+    );
+  });
+
   it('learns JSON paths, regexes and trimmed output', () => {
     expect(learnExtraction('{"name":"x","version":"1.4.2"}', '1.4.2')).toEqual({
       type: 'json',
@@ -129,6 +144,77 @@ describe('extractions', () => {
 
 describe('plans and synthesis', () => {
   const plan = (b: SessionBuilder) => buildPlan(segment(b.lines, { root: ROOT })[0]!);
+
+  it('anchors an insertion on the line, not on the blank line after it', () => {
+    // Regression (third live eval): an edit of `# Changelog\n\n` failed on a changelog that was
+    // just `# Changelog\n`. Inserting `X\n\n` after `\n\n` is the same as `\nX\n` after `\n`.
+    const p = plan(
+      new SessionBuilder()
+        .prompt('add a v0.3.0 section to CHANGELOG.md')
+        .read('CHANGELOG.md', '# Changelog\n\n## v0.2.0\n\n- a\n')
+        .edit('CHANGELOG.md', '# Changelog\n\n', '# Changelog\n\n## v0.3.0\n\n- b\n\n')
+        .stop(),
+    );
+    if (!p.ok) throw new Error(p.reason);
+    const edit = p.plan.steps.find((s) => s.kind === 'edit');
+    if (edit?.kind !== 'edit') throw new Error('no edit step');
+    const text = (t: Template) =>
+      t
+        .map((x) => ('ref' in x ? p.plan.bindings.find((b) => b.id === x.ref)?.value : x.lit))
+        .join('');
+    expect(text(edit.hunks[0]!.old)).toBe('# Changelog\n');
+    expect(text(edit.hunks[0]!.new)).toBe('# Changelog\n\n## v0.3.0\n\n- b\n');
+  });
+
+  it('writes the lines of a file it read sorted and deduplicated, not the recorded text', async () => {
+    // Regression (third live eval): Claude read the file and wrote it back sorted with Write,
+    // and the script wrote the recorded run's lines into every other file.
+    const ep = segment(
+      new SessionBuilder()
+        .prompt('sort the lines of data/regions.txt alphabetically and remove duplicate lines')
+        .read('data/regions.txt', 'west\neast\nnorth\neast\nsouth\ncentral\nwest\n')
+        .write('data/regions.txt', 'central\neast\nnorth\nsouth\nwest\n')
+        .stop().lines,
+      { root: ROOT },
+    )[0]!;
+    const c = await compileEpisode(ep);
+    if (!c.ok) throw new Error(c.reason);
+    expect(c.source).not.toContain('central');
+    expect(c.source).toContain('sortLines(');
+    // The file to sort is a parameter, so it is also the file read.
+    expect(c.source).toMatch(/await fs\.read\(params\.\w+\)/);
+    const sortLines = (await import('../src/next.ts')).sortLines;
+    expect(sortLines('b\na\nb\n', true, false)).toBe('a\nb\n');
+    expect(sortLines('b\r\nA\r\na\r\n', false, true)).toBe('A\r\na\r\nb\r\n');
+  });
+
+  it('reads the output of a read-only command that exited non-zero', async () => {
+    // Regression (third live eval): `git log ...; ls reports` exited 2 because reports/ did not
+    // exist yet. Claude Code reported that as a failure with the output in the error text, so the
+    // report Claude wrote from it looked made up and became an AI hole.
+    const ep = segment(
+      new SessionBuilder()
+        .prompt('write a report of the commits since 2026-11-01 to reports/2026-11-01.md')
+        .bash("git log --since=2026-11-01 --format='%h|%s|%an'; ls reports 2>&1", '', {
+          fail: true,
+          stderr:
+            "Exit code 2\n67edb09|chore: bump dependencies|Chen Wei\n72ad313|fix: escape quotes in CSV|Ben Okafor\nls: cannot access 'reports': No such file or directory",
+        })
+        .write(
+          'reports/2026-11-01.md',
+          '# Commits since 2026-11-01\n\n- 67edb09 chore: bump dependencies (Chen Wei)\n- 72ad313 fix: escape quotes in CSV (Ben Okafor)\n',
+        )
+        .stop().lines,
+      { root: ROOT },
+    )[0]!;
+    expect(ep.actions[0]).toMatchObject({ failed: false, result: { exitCode: 2 } });
+    expect(ep.actions[0]!.result.output).toContain('67edb09|chore: bump dependencies|Chen Wei');
+    const c = await compileEpisode(ep);
+    if (!c.ok) throw new Error(c.reason);
+    expect(c.plan.bindings.filter((b) => b.kind === 'judgment')).toEqual([]);
+    expect(c.source).not.toContain('Chen Wei');
+    expect(c.source).toContain('.nothrow()');
+  });
 
   it('derives a value from an earlier read and bumps it', async () => {
     const b = new SessionBuilder()
@@ -285,6 +371,25 @@ describe('PowerShell recordings (Windows)', () => {
       '-m',
       'chore(release): 2.0.0',
     ]);
+  });
+
+  it('splices values into the quoted text of a small PowerShell script', async () => {
+    // Regression (third live eval): both runs rewrote the files with `foreach` and [IO.File], so
+    // the script kept the recorded versions and could only redo the recorded run.
+    const ep = psEpisode('update the acme-cli version in README.md and docs/install.md to 1.6.0', [
+      [
+        "foreach ($f in 'README.md','docs/install.md') { $c = [IO.File]::ReadAllText(\"$PWD/$f\"); [IO.File]::WriteAllText(\"$PWD/$f\", $c.Replace('acme-cli@1.5.0','acme-cli@1.6.0')) }",
+        '',
+      ],
+    ]);
+    expect(ep.actions[0]).toMatchObject({ effect: 'local-write' });
+    const c = await compileEpisode(ep);
+    if (!c.ok) throw new Error(c.reason);
+    expect(c.source).toContain("ps.raw(`foreach ($f in 'README.md',");
+    expect(c.source).toContain(
+      "@${String(params.version).replace(/['\\u2018-\\u201b]/g, '$&$&')}')) }`)",
+    );
+    expect(c.source).not.toContain("1.6.0'))");
   });
 
   it('keeps complex PowerShell verbatim and treats it as unknown', async () => {

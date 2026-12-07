@@ -45,7 +45,7 @@ function regexLiteral(source: string): string {
 interface Ctx {
   byId: Map<string, Binding>;
   sourceVar: Map<number, string>;
-  helpers: Set<'pick' | 'bump' | 'next' | 'lines'>;
+  helpers: Set<'pick' | 'bump' | 'next' | 'lines' | 'sortLines'>;
   uses: Set<string>;
 }
 
@@ -96,7 +96,15 @@ function jsString(t: Template, ctx: Ctx): string {
 function shTemplate(t: Template, ctx: Ctx, tag = 'sh'): string {
   // Values in a quoted heredoc body go in as plain text: the whole command is built here.
   if (t.some((p) => 'raw' in p && p.raw))
-    return `${tag}.raw(\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${String(${expr(p.ref, ctx)})}`)).join('')}\`)`;
+    return `${tag}.raw(\`${t
+      .map((p) =>
+        'lit' in p
+          ? escapeTemplate(p.lit)
+          : 'quote' in p && p.quote === "'"
+            ? `\${String(${expr(p.ref, ctx)}).replace(/['\\u2018-\\u201b]/g, '$&$&')}`
+            : `\${String(${expr(p.ref, ctx)})}`,
+      )
+      .join('')}\`)`;
   return `${tag}\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${${expr(p.ref, ctx)}}`)).join('')}\``;
 }
 
@@ -122,6 +130,9 @@ function extraction(how: Extraction, source: string, what: string, ctx: Ctx): st
     case 'next':
       ctx.helpers.add('next');
       return `pick(next(${regexLiteral(how.source)}, ${source}, ${how.width}), ${quote(what)})`;
+    case 'sorted':
+      ctx.helpers.add('sortLines');
+      return `pick(sortLines(${source}, ${how.unique}, ${how.nocase}), ${quote(what)})`;
     case 'lines':
       ctx.helpers.add('lines');
       return `pick(lines(${regexLiteral(how.source)}, ${source}, ${quote(how.prefix)}, ${how.until !== undefined ? quote(how.until) : 'undefined'}${how.format !== undefined ? `, ${quote(how.format)}` : ''}), ${quote(what)})`;
@@ -248,7 +259,9 @@ export function synthesize(plan: ScriptPlan): string {
     switch (s.kind) {
       case 'read': {
         ctx.uses.add('fs');
-        body.push(`    const ${s.outputVar} = await fs.read(${quote(s.path)});`);
+        body.push(
+          `    const ${s.outputVar} = await fs.read(${s.pathTemplate ? jsString(s.pathTemplate, ctx) : quote(s.path)});`,
+        );
         ctx.sourceVar.set(s.seq, s.outputVar);
         declareDerived(s.seq, s.outputVar, s.path);
         break;
@@ -353,6 +366,24 @@ export function synthesize(plan: ScriptPlan): string {
         'function next(pattern: RegExp, text: string, width: number): string | undefined {',
         "  const found = [...text.matchAll(new RegExp(pattern.source, 'gm'))].map((m) => Number(m[1]));",
         "  return found.length ? String(Math.max(...found) + 1).padStart(width, '0') : undefined;",
+        '}',
+      ].join('\n'),
+    );
+  }
+  if (ctx.helpers.has('sortLines')) {
+    helpers.push(
+      [
+        '',
+        '/** The lines of `text` sorted (case-insensitively first when `nocase`), optionally unique. */',
+        'function sortLines(text: string, unique: boolean, nocase: boolean): string {',
+        "  const eol = text.includes('\\r\\n') ? '\\r\\n' : '\\n';",
+        "  const trailing = text.endsWith('\\n');",
+        '  let lines = text.split(/\\r?\\n/);',
+        '  if (trailing) lines.pop();',
+        '  if (unique) lines = [...new Set(lines)];',
+        '  const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);',
+        '  lines.sort(nocase ? (a, b) => byCode(a.toLowerCase(), b.toLowerCase()) || byCode(a, b) : byCode);',
+        "  return lines.join(eol) + (trailing ? eol : '');",
         '}',
       ].join('\n'),
     );

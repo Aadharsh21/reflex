@@ -316,13 +316,15 @@ const STRING_METHODS = new Set(
  * variables, string methods, the `[IO.File]` calls above, and plain commands (classified as
  * usual). Nothing is evaluated; the result is the most a step can do, never less.
  */
-function classifyScript(src: string): ShellEffect | null {
+export function classifyScript(src: string): ShellEffect | null {
   // Blank quoted text so its contents cannot look like code.
   const code = src
     .replace(HERE, "''")
     .replace(/'(?:[^']|'')*'/g, "''")
-    .replace(/"(?:[^"`$]|`[\s\S])*"/g, '""');
-  if (/\$\(|"[^"]*\$/.test(code)) return null; // subexpressions, expanding strings
+    // Double-quoted text that only expands plain variables (`"$PWD/$f"`) runs no code.
+    .replace(/"(?:[^"`$]|`[\s\S]|\$(?=[A-Za-z_]))*"/g, '""');
+  // Subexpressions, and double-quoted text left unblanked (it expands more than a variable).
+  if (/\$\(/.test(code) || code.replace(/""/g, '').includes('"')) return null;
   // Blocks only where a loop, a branch or a filter opens them (not `& { }` or `-ScriptBlock`).
   for (let i = code.indexOf('{'); i !== -1; i = code.indexOf('{', i + 1)) {
     const head = code.slice(0, i);

@@ -4,7 +4,11 @@ import type { EffectClass } from '@reflex/core/effects';
  * A piece of generated text: a literal, or a reference to a binding. A `raw` reference sits in
  * a quoted heredoc body, where Bash reads text as-is, so its value goes in without shell quotes.
  */
-export type Part = { lit: string } | { ref: string; raw?: true };
+/**
+ * A template piece. `raw` refs go in as plain text (a quoted heredoc body); with `quote: "'"`
+ * they sit inside a PowerShell single-quoted string and their quotes are doubled.
+ */
+export type Part = { lit: string } | { ref: string; raw?: true; quote?: "'" };
 export type Template = Part[];
 
 /** How a derived value is pulled out of an earlier step's output. */
@@ -20,7 +24,9 @@ export type Extraction =
    * With `format`, each item is `format` with `$1`, `$2`... replaced by the line's groups
    * (`- $1 $2 ($3)` from `%h|%s|%an` lines).
    */
-  | { type: 'lines'; source: string; until?: string; prefix: string; format?: string };
+  | { type: 'lines'; source: string; until?: string; prefix: string; format?: string }
+  /** The lines of an earlier output, sorted (`nocase`: ignoring case first), optionally unique. */
+  | { type: 'sorted'; unique: boolean; nocase: boolean };
 
 export type Transform =
   | 'lower'
@@ -87,6 +93,8 @@ export interface ReadStep {
   kind: 'read';
   seq: number;
   path: string;
+  /** The path with parameters in it, when the file read depends on them. */
+  pathTemplate?: Template;
   outputVar: string;
 }
 

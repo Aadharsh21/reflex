@@ -139,6 +139,17 @@ const usesPowerShell = (set: string, name: string) =>
  */
 const KNOWN_GAPS: Record<string, Record<string, string>> = {};
 
+/**
+ * Recordings the stand-in cannot redo offline, so nothing is asserted about them (they are still
+ * replayed and reported). The live eval itself checks these tasks.
+ */
+const UNREPLAYABLE: Record<string, Record<string, string>> = {
+  'live-eval-3': {
+    'commit-report':
+      'run 2 wrote its report with the Write tool, listing the commit the harness made after run 1; offline that commit gets another hash, so the replayed Write is wrong for the repo it lands in',
+  },
+};
+
 const temps: string[] = [];
 afterAll(() => {
   for (const d of temps) rmSync(d, { recursive: true, force: true, maxRetries: 3 });
@@ -189,6 +200,7 @@ describe.each(SETS)('the live eval recordings in %s, replayed offline', (set) =>
     const text = JSON.stringify({ report, verdicts }, null, 2);
     if (process.env.REFLEX_KEEP_REPLAY) console.log(work, text);
     for (const t of results.tasks) {
+      if (UNREPLAYABLE[set]?.[t.name]) continue;
       // The replayed steps must still do the task, or the fixture no longer matches the task.
       expect(
         t.recordings.every((r) => r.ok),

@@ -262,6 +262,21 @@ describe('effect classification', () => {
     }
   });
 
+  it('classifies loops and branches by the commands inside them', () => {
+    // Regression (fifth live eval): a read-only `for` loop was `unknown`, so verification
+    // replayed it from the recording and could not tell whether the script was right.
+    expect(
+      classifyShell('ls -la migrations/; for f in migrations/*; do echo "== $f"; cat "$f"; done')
+        .effect,
+    ).toBe('read');
+    expect(classifyShell('for f in *.tmp; do rm "$f"; done').effect).toBe('local-write');
+    expect(classifyShell('if git diff --quiet; then echo clean; else git status; fi').effect).toBe(
+      'read',
+    );
+    expect(classifyShell('while true; do git push; done').effect).toBe('external');
+    expect(classifyShell('for f in a b; do mystery-tool "$f"; done').effect).toBe('unknown');
+  });
+
   it('treats unparseable commands as unknown', () => {
     expect(classifyShell('echo "oops').effect).toBe('unknown');
     expect(classifyShell('echo "oops').parsed).toBe(false);

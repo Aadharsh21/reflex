@@ -748,20 +748,44 @@ function redirectEffect(cmd: SimpleCommand): EffectClass {
 }
 
 /** Classify a parsed command list: the most dangerous command decides. */
+/**
+ * The command inside loop and branch syntax, which the reader splits at `;`: `do echo x` is
+ * `echo x`, `if git diff --quiet` is `git diff --quiet`. Null for syntax that runs nothing on
+ * its own (`for f in a b`, `done`, `fi`, `else`). Words are only stripped from the front, so
+ * what is left is classified like any other command.
+ */
+function withoutKeywords(args: string[]): string[] | null {
+  let rest = args;
+  while (rest.length && /^(?:do|then|else|elif|if|while|until|!|\{)$/.test(rest[0]!))
+    rest = rest.slice(1);
+  if (rest.length === 0 && args.length > 0) return null;
+  if (rest.length === 1 && /^(?:done|fi|\})$/.test(rest[0]!)) return null;
+  if (
+    rest[0] === 'for' &&
+    /^[A-Za-z_]\w*$/.test(rest[1] ?? '') &&
+    (rest.length === 2 || rest[2] === 'in')
+  )
+    return null;
+  return rest;
+}
+
 export function classifyList(list: CommandList): ShellEffect {
   const commands: CommandEffect[] = [];
   let effect: EffectClass = 'pure';
   for (const cmd of allCommands(list)) {
-    const args = argv(cmd);
-    let [e, reason] = args.length
-      ? classifyArgv(args)
-      : (['pure', 'assignment only'] as [EffectClass, string]);
+    const args = withoutKeywords(argv(cmd));
+    let [e, reason] =
+      args === null
+        ? (['pure', 'loop or branch syntax'] as [EffectClass, string])
+        : args.length
+          ? classifyArgv(args)
+          : (['pure', 'assignment only'] as [EffectClass, string]);
     const re = redirectEffect(cmd);
     if (re !== 'pure' && maxEffect(e, re) !== e) {
       e = re;
       reason = 'redirects output to a file';
     }
-    commands.push({ argv: args, effect: e, reason });
+    commands.push({ argv: args ?? argv(cmd), effect: e, reason });
     effect = maxEffect(effect, e);
   }
   return { effect, commands, parsed: true };

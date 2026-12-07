@@ -5,6 +5,7 @@
 - Verification no longer passes a check it couldn't actually make. If a recorded run had a step Reflex couldn't reproduce in its sandbox, the result counts as inconclusive, not as a match.
 - Verification never writes outside its sandbox. A recorded command that would change files at an absolute path elsewhere (for example `~/Desktop` or `C:\Windows`) is stopped and not run.
 - Scripts can search like Claude does. `fs.grep` (runtime API 1.2.0) and `fs.glob` steps replay Claude's Grep and Glob calls, and values come from what they find, such as the current version or the next migration number.
+- Bash `for` loops, `if` branches and `while` loops are classified by the commands inside them, so a read-only loop (`for f in migrations/*; do cat "$f"; done`) is a read, not an unknown step that can only be replayed.
 - A command that starts with `cd <subfolder> &&` keeps its `cd`. Before, Reflex could drop it on Windows, so the step looked for files in the wrong folder and the task did not compile.
 - More tasks compile from real Windows sessions:
   - a file Claude read and wrote back sorted (and deduplicated) is sorted at run time;

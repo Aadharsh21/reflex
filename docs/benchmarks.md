@@ -14,13 +14,13 @@ Each task is a chore developers repeat with different values, in its own small f
 | --- | --- | --- |
 | Token reduction, median over tasks Reflex did | 100.0% | 90% or more (met) |
 | Token reduction, median over all 12 tasks (a task Reflex did not do counts as 0%) | 100.0% | (no target; the honest whole-suite number) |
-| Tokens for the held-out runs, whole suite | 137,340 with Reflex vs 966,797 with Claude alone | |
+| Tokens for the held-out runs, whole suite | 148,654 with Reflex vs 991,025 with Claude alone | |
 | Held-out runs done right, of compiled tasks | 10/10 (100.0%) | 95% or more (met) |
 | Held-out runs with zero model tokens | 10 | |
 | Router ran the wrong script | 0 | 0 |
 | Claude Code's own success on the recordings | 100.0% | |
-| Capture hook p95 (in-process) | 3.81 ms | under 50 ms (met) |
-| Routing hook p95 (in-process) | 98.62 ms | under 150 ms (met) |
+| Capture hook p95 (in-process) | 3.54 ms | under 50 ms (met) |
+| Routing hook p95 (in-process) | 85.28 ms | under 150 ms (met) |
 
 ![Tokens per held-out run: Claude from scratch vs Reflex](benchmarks/tokens.svg)
 
@@ -28,22 +28,22 @@ Each task is a chore developers repeat with different values, in its own small f
 
 | Task | Claude from scratch (tokens) | Reflex (tokens) | Saved | Compiled | Held-out | Compile cost (tokens, calls) | Pays back after |
 | --- | ---: | ---: | ---: | --- | --- | ---: | ---: |
-| `release-version` | 80,994 ($0.090) | 0 ($0.000) | 100.0% | release-version-bump, verified 2/2 | right | 1,931, 1 | 1 run |
-| `changelog-section` | 91,496 ($0.083) | 0 ($0.000) | 100.0% | add-changelog-section, verified 2/2 | right | 2,394, 1 | 1 run |
-| `rename-config-key` | 105,659 ($0.107) | 0 ($0.000) | 100.0% | rename-json-key, verified 2/2 | right | 2,102, 1 | 1 run |
-| `scaffold-component` | 80,952 ($0.088) | 0 ($0.000) | 100.0% | scaffold-react-component, verified 2/2 | right | 2,140, 1 | 1 run |
-| `rename-function` | 68,321 ($0.076) | n/a | n/a | no | no | 1,867, 1 | n/a |
-| `commit-report` | 81,605 ($0.090) | 0 ($0.000) | 100.0% | commit-report-since, verified 2/2 | right | 1,859, 1 | 1 run |
-| `sort-dedupe` | 67,825 ($0.072) | 0 ($0.000) | 100.0% | sort-dedupe-lines, verified 2/2 | right | 2,189, 1 | 1 run |
-| `docs-version` | 68,157 ($0.075) | 0 ($0.000) | 100.0% | update-cli-version, verified 2/2 | right | 1,853, 1 | 1 run |
-| `add-api-route` | 93,030 ($0.092) | 0 ($0.000) | 100.0% | add-api-route, verified 2/2 | right | 2,111, 1 | 1 run |
-| `add-env-var` | 68,989 ($0.083) | 0 ($0.000) | 100.0% | add-env-var-docs, verified 2/2 | right | 1,946, 1 | 1 run |
-| `sql-migration` | 90,753 ($0.080) | 0 ($0.000) | 100.0% | sql-migration-creator, verified 2/2 | right | 1,832, 1 | 1 run |
-| `fix-failing-test` (judgment) | 69,019 ($0.080) | n/a | n/a | no | no | 0, 0 | n/a |
+| `release-version` | 105,048 ($0.073) | 0 ($0.000) | 100.0% | release-version-bump, verified 2/2 | right | 1,927, 1 | 1 run |
+| `changelog-section` | 91,324 ($0.074) | 0 ($0.000) | 100.0% | changelog-section-from-tags, verified 2/2 | right | 1,947, 1 | 1 run |
+| `rename-config-key` | 105,357 ($0.077) | 0 ($0.000) | 100.0% | rename-json-key, verified 2/2 | right | 2,173, 1 | 1 run |
+| `scaffold-component` | 92,958 ($0.066) | 0 ($0.000) | 100.0% | scaffold-react-component, verified 2/2 | right | 2,593, 1 | 1 run |
+| `rename-function` | 68,264 ($0.048) | 0 ($0.000) | 100.0% | rename-js-function, verified 2/2 | right | 2,120, 1 | 1 run |
+| `commit-report` | 81,674 ($0.060) | 0 ($0.000) | 100.0% | commit-report-since, verified 2/2 | right | 1,874, 1 | 1 run |
+| `sort-dedupe` | 79,396 ($0.048) | 0 ($0.000) | 100.0% | sort-dedupe-lines, verified 2/2 | right | 2,073, 1 | 1 run |
+| `docs-version` | 67,970 ($0.045) | 0 ($0.000) | 100.0% | update-cli-version, verified 2/2 | right | 1,891, 1 | 1 run |
+| `add-api-route` | 81,384 ($0.063) | 0 ($0.000) | 100.0% | add-api-route, verified 2/2 | right | 2,024, 1 | 1 run |
+| `add-env-var` | 68,999 ($0.055) | 0 ($0.000) | 100.0% | add-env-variable, verified 2/2 | right | 2,210, 1 | 1 run |
+| `sql-migration` | 79,574 ($0.049) | n/a | n/a | no | no | 1,853, 1 | n/a |
+| `fix-failing-test` (judgment) | 69,080 ($0.073) | n/a | n/a | no | no | 0, 0 | n/a |
 
 ## Where Reflex does not help
 
-- `rename-function`: not compiled: Not saved: inconclusive 1/2 episodes, 0 external effects executed, 3971 ms
+- `sql-migration`: not compiled: Not saved: inconclusive 1/2 episodes, 0 external effects executed, 3629 ms
 - `fix-failing-test`: not compiled: Not saved: This task is mostly judgment (most of its output had to be written fresh); a script would not save much.
 
 Structural limits, whatever this run says:

@@ -18,39 +18,39 @@
 <line x1="670" y1="58" x2="670" y2="430" stroke="#e6e6e6" stroke-width="1"/>
 <text x="670" y="446" font-size="11" fill="#666666" text-anchor="middle">125k</text>
 <text x="160" y="79" font-size="12" fill="#191919" text-anchor="end">release-version</text>
-<path d="M170,64 H489.976 Q493.976,64 493.976,68 V69 Q493.976,73 489.976,73 H170 Z" fill="#257de0"><title>release-version: Claude from scratch, 80,994 tokens</title></path>
+<path d="M170,64 H586.19 Q590.19,64 590.19,68 V69 Q590.19,73 586.19,73 H170 Z" fill="#257de0"><title>release-version: Claude from scratch, 105,048 tokens</title></path>
 <text x="176" y="83" font-size="11" fill="#191919">0 tokens</text>
 <text x="160" y="109" font-size="12" fill="#191919" text-anchor="end">changelog-section</text>
-<path d="M170,94 H531.982 Q535.982,94 535.982,98 V99 Q535.982,103 531.982,103 H170 Z" fill="#257de0"><title>changelog-section: Claude from scratch, 91,496 tokens</title></path>
+<path d="M170,94 H531.296 Q535.296,94 535.296,98 V99 Q535.296,103 531.296,103 H170 Z" fill="#257de0"><title>changelog-section: Claude from scratch, 91,324 tokens</title></path>
 <text x="176" y="113" font-size="11" fill="#191919">0 tokens</text>
 <text x="160" y="139" font-size="12" fill="#191919" text-anchor="end">rename-config-key</text>
-<path d="M170,124 H588.636 Q592.636,124 592.636,128 V129 Q592.636,133 588.636,133 H170 Z" fill="#257de0"><title>rename-config-key: Claude from scratch, 105,659 tokens</title></path>
+<path d="M170,124 H587.4259999999999 Q591.4259999999999,124 591.4259999999999,128 V129 Q591.4259999999999,133 587.4259999999999,133 H170 Z" fill="#257de0"><title>rename-config-key: Claude from scratch, 105,357 tokens</title></path>
 <text x="176" y="143" font-size="11" fill="#191919">0 tokens</text>
 <text x="160" y="169" font-size="12" fill="#191919" text-anchor="end">scaffold-component</text>
-<path d="M170,154 H489.806 Q493.806,154 493.806,158 V159 Q493.806,163 489.806,163 H170 Z" fill="#257de0"><title>scaffold-component: Claude from scratch, 80,952 tokens</title></path>
+<path d="M170,154 H537.8299999999999 Q541.8299999999999,154 541.8299999999999,158 V159 Q541.8299999999999,163 537.8299999999999,163 H170 Z" fill="#257de0"><title>scaffold-component: Claude from scratch, 92,958 tokens</title></path>
 <text x="176" y="173" font-size="11" fill="#191919">0 tokens</text>
 <text x="160" y="199" font-size="12" fill="#191919" text-anchor="end">rename-function</text>
-<path d="M170,184 H439.284 Q443.284,184 443.284,188 V189 Q443.284,193 439.284,193 H170 Z" fill="#257de0"><title>rename-function: Claude from scratch, 68,321 tokens</title></path>
-<text x="176" y="203" font-size="11" fill="#666666">Reflex did not run this one; Claude does it</text>
+<path d="M170,184 H439.054 Q443.054,184 443.054,188 V189 Q443.054,193 439.054,193 H170 Z" fill="#257de0"><title>rename-function: Claude from scratch, 68,264 tokens</title></path>
+<text x="176" y="203" font-size="11" fill="#191919">0 tokens</text>
 <text x="160" y="229" font-size="12" fill="#191919" text-anchor="end">commit-report</text>
-<path d="M170,214 H492.418 Q496.418,214 496.418,218 V219 Q496.418,223 492.418,223 H170 Z" fill="#257de0"><title>commit-report: Claude from scratch, 81,605 tokens</title></path>
+<path d="M170,214 H492.696 Q496.696,214 496.696,218 V219 Q496.696,223 492.696,223 H170 Z" fill="#257de0"><title>commit-report: Claude from scratch, 81,674 tokens</title></path>
 <text x="176" y="233" font-size="11" fill="#191919">0 tokens</text>
 <text x="160" y="259" font-size="12" fill="#191919" text-anchor="end">sort-dedupe</text>
-<path d="M170,244 H437.3 Q441.3,244 441.3,248 V249 Q441.3,253 437.3,253 H170 Z" fill="#257de0"><title>sort-dedupe: Claude from scratch, 67,825 tokens</title></path>
+<path d="M170,244 H483.582 Q487.582,244 487.582,248 V249 Q487.582,253 483.582,253 H170 Z" fill="#257de0"><title>sort-dedupe: Claude from scratch, 79,396 tokens</title></path>
 <text x="176" y="263" font-size="11" fill="#191919">0 tokens</text>
 <text x="160" y="289" font-size="12" fill="#191919" text-anchor="end">docs-version</text>
-<path d="M170,274 H438.626 Q442.626,274 442.626,278 V279 Q442.626,283 438.626,283 H170 Z" fill="#257de0"><title>docs-version: Claude from scratch, 68,157 tokens</title></path>
+<path d="M170,274 H437.88 Q441.88,274 441.88,278 V279 Q441.88,283 437.88,283 H170 Z" fill="#257de0"><title>docs-version: Claude from scratch, 67,970 tokens</title></path>
 <text x="176" y="293" font-size="11" fill="#191919">0 tokens</text>
 <text x="160" y="319" font-size="12" fill="#191919" text-anchor="end">add-api-route</text>
-<path d="M170,304 H538.12 Q542.12,304 542.12,308 V309 Q542.12,313 538.12,313 H170 Z" fill="#257de0"><title>add-api-route: Claude from scratch, 93,030 tokens</title></path>
+<path d="M170,304 H491.534 Q495.534,304 495.534,308 V309 Q495.534,313 491.534,313 H170 Z" fill="#257de0"><title>add-api-route: Claude from scratch, 81,384 tokens</title></path>
 <text x="176" y="323" font-size="11" fill="#191919">0 tokens</text>
 <text x="160" y="349" font-size="12" fill="#191919" text-anchor="end">add-env-var</text>
-<path d="M170,334 H441.954 Q445.954,334 445.954,338 V339 Q445.954,343 441.954,343 H170 Z" fill="#257de0"><title>add-env-var: Claude from scratch, 68,989 tokens</title></path>
+<path d="M170,334 H441.994 Q445.994,334 445.994,338 V339 Q445.994,343 441.994,343 H170 Z" fill="#257de0"><title>add-env-var: Claude from scratch, 68,999 tokens</title></path>
 <text x="176" y="353" font-size="11" fill="#191919">0 tokens</text>
 <text x="160" y="379" font-size="12" fill="#191919" text-anchor="end">sql-migration</text>
-<path d="M170,364 H529.012 Q533.012,364 533.012,368 V369 Q533.012,373 529.012,373 H170 Z" fill="#257de0"><title>sql-migration: Claude from scratch, 90,753 tokens</title></path>
-<text x="176" y="383" font-size="11" fill="#191919">0 tokens</text>
+<path d="M170,364 H484.296 Q488.296,364 488.296,368 V369 Q488.296,373 484.296,373 H170 Z" fill="#257de0"><title>sql-migration: Claude from scratch, 79,574 tokens</title></path>
+<text x="176" y="383" font-size="11" fill="#666666">Reflex did not run this one; Claude does it</text>
 <text x="160" y="409" font-size="12" fill="#191919" text-anchor="end">fix-failing-test</text>
-<path d="M170,394 H442.074 Q446.074,394 446.074,398 V399 Q446.074,403 442.074,403 H170 Z" fill="#257de0"><title>fix-failing-test: Claude from scratch, 69,019 tokens</title></path>
+<path d="M170,394 H442.32 Q446.32,394 446.32,398 V399 Q446.32,403 442.32,403 H170 Z" fill="#257de0"><title>fix-failing-test: Claude from scratch, 69,080 tokens</title></path>
 <text x="176" y="413" font-size="11" fill="#666666">Reflex did not run this one; Claude does it</text>
 </svg>

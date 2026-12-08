@@ -2,7 +2,7 @@
   "name": "@reflex/plugin",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "FSL-1.1-ALv2",
   "author": "Aadharsh Arunn",
   "description": "Reflex Claude Code plugin: hooks, skills and the rfx binary (prebuilt bundles in dist/)",
   "type": "module",

@@ -1,8 +1,46 @@
 # Reflex
 
-Reflex turns work Claude Code has already done into verified scripts that replay for near-zero tokens. Claude is only asked about small, budgeted judgment calls.
+> Claude Code does a chore twice. Reflex turns it into a verified script. The third time costs zero tokens.
 
-Status: early development (M0 to M10 of 12, plus a built-in library; the eval's live run is next). See `docs/plan/STATUS.md`.
+Inside Claude Code:
+
+```text
+/plugin marketplace add Aadharsh21/reflex
+/plugin install reflex@reflex
+```
+
+Then keep working as usual. After a task you have done more than once, run `rfx suggest`, or type `/reflex:save` right after the task.
+
+## Numbers
+
+Measured 2026-12-07 with the eval harness in this repo (`pnpm eval`): 12 everyday chores, each in its own fixture repository. Claude Code did each chore twice from scratch, Reflex compiled the two runs into a script, then a third, held-out variant was run.
+
+| What was measured | Result |
+| --- | --- |
+| Tokens for the held-out runs, whole suite | 148,654 with Reflex vs 991,025 with Claude alone (85% fewer) |
+| Held-out runs done right, of compiled tasks | 10 of 10 |
+| Held-out runs that used zero model tokens | 10 of 10 |
+| Times the router ran the wrong script | 0 |
+| Capture hook p95 / routing hook p95 | 3.54 ms / 85.28 ms |
+| Tasks Reflex declined because they need fresh judgment | 2 of 12 |
+
+Full tables, and the two tasks it did not help with: [`docs/benchmarks.md`](docs/benchmarks.md).
+
+## How it works
+
+1. Work in Claude Code as usual. The plugin records what Claude did (commands, edits, outputs), locally, with secrets redacted.
+2. `rfx suggest` (or `/reflex:save`) finds a task you did more than once and compiles it into a readable TypeScript script with typed parameters.
+3. The script is verified by replaying it against the recorded runs before it is saved.
+4. Next time, type `rfx <the task in plain words>` in Claude Code. The router picks the script and runs it with no model call. Small judgment steps get a budgeted `claude -p` call, and pushes or other external steps ask first.
+
+Twenty built-in scripts work from day one (`commit`, `pr`, `changelog`, `release`, `ci-failure`, `affected-tests`, `standup` and more), and `rfx ui` opens a local dashboard of the tokens you saved in your own sessions.
+
+## Where it does not help
+
+- Work that needs fresh judgment each time, such as a new bug or an open-ended review. Reflex declines those and leaves them to Claude.
+- The first two runs of a chore cost full price; savings start from the third, after a one-time compile of about 2,000 tokens.
+
+Status: early (v0.1). See `docs/plan/STATUS.md`. Bug reports and "it compiled the wrong thing" examples are very welcome as issues.
 
 ## Try it from a clone
 
@@ -50,4 +88,6 @@ Inside Claude Code the plugin puts `rfx` on the Bash tool's PATH. Outside it, ad
 
 Node.js 24 or newer. On Windows, Git for Windows (scripts replay Bash commands through Git Bash, as Claude Code does).
 
-Author: Aadharsh Arunn. Private and unlicensed.
+## Licence
+
+[Functional Source License 1.1, Apache 2.0 future licence](LICENSE.md) (FSL-1.1-ALv2). Copyright 2026 Aadharsh Arunn. You can use, modify and share Reflex for any purpose except a competing commercial product. Each release becomes Apache 2.0 two years after it is published.

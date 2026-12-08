@@ -2,7 +2,7 @@
 
 Reflex turns work Claude Code has already done into verified scripts that replay for (almost) zero tokens, and only calls the model at small, budgeted "AI holes" where real judgment is needed.
 
-Owner and author: **Aadharsh Arunn** (GitHub: Aadharsh21). Private repository.
+Owner and author: **Aadharsh Arunn** (GitHub: Aadharsh21). Public repository, licensed FSL-1.1-ALv2.
 
 ## Rules (always loaded)
 

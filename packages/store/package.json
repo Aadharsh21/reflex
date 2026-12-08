@@ -2,7 +2,7 @@
   "name": "@reflex/store",
   "version": "0.1.0",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "FSL-1.1-ALv2",
   "author": "Aadharsh Arunn",
   "type": "module",
   "exports": {

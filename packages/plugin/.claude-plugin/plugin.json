@@ -4,6 +4,6 @@
   "description": "Turns work Claude Code has already done into verified scripts that replay for near-zero tokens.",
   "author": { "name": "Aadharsh Arunn", "url": "https://github.com/Aadharsh21" },
   "repository": "https://github.com/Aadharsh21/Reflex",
-  "license": "UNLICENSED",
+  "license": "FSL-1.1-ALv2",
   "keywords": ["automation", "scripts", "tokens", "replay"]
 }

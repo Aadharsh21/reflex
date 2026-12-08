@@ -38,7 +38,7 @@ Rules for using freedom:
   (`attribution` replaced the deprecated `includeCoAuthoredBy` key; confirm the current key in the settings reference.) If anything still adds a trailer, strip it before committing.
 - Author and creator metadata in every file that has it (package.json, plugin.json, marketplace.json, generated docs, images, PDFs) is **Aadharsh Arunn**, never a tool name.
 - **No AI-use disclaimers or mentions of AI authorship** in the README, docs, code comments, the landing page or any deliverable on your own initiative. If you think one is needed, ask Aadharsh first and let him decide. (Describing what the product does with Claude is fine; that is the product.)
-- The repo is private and the code is not open source: `"license": "UNLICENSED"` and `"private": true`. Do not add an open-source license, do not publish to npm, do not make the repo public.
+- The repo is public and source-available under the Functional Source License (`LICENSE.md`, FSL-1.1-ALv2, copyright Aadharsh Arunn): `"license": "FSL-1.1-ALv2"` and `"private": true` in every package.json. Do not change the licence and do not publish to npm without asking Aadharsh.
 - Use conventional commit messages (`feat(compiler): ...`, `fix(capture): ...`). Small, focused commits. Push to `origin` (Aadharsh21/Reflex) only.
 
 ## 5. Safety rules (never break these)

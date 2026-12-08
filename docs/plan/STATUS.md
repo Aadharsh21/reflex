@@ -13,7 +13,7 @@ Last updated: 2026-12-06
 7. Broken scripts heal by patching, then re-verifying against a regression suite.
 8. A local dashboard and a landing page show measured savings; numbers come only from the eval harness.
 9. Windows is first-class; installs are a folder copy with no native compilation.
-10. Private repo, UNLICENSED, every commit and file authored by Aadharsh Arunn.
+10. Public repo, source-available under FSL-1.1-ALv2, every commit and file authored by Aadharsh Arunn.
 
 Milestone order: M0 to M12 as in PLAN.md section 6, except that M10 (eval harness) now comes before M9 (dashboard), so the dashboard shows measured savings (ADR 0022). Nothing blocks the work.
 

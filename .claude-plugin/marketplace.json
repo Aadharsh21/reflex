@@ -2,7 +2,7 @@
   "name": "reflex",
   "owner": { "name": "Aadharsh Arunn", "url": "https://github.com/Aadharsh21" },
   "metadata": {
-    "description": "Private marketplace for the Reflex Claude Code plugin.",
+    "description": "Marketplace for the Reflex Claude Code plugin.",
     "version": "0.1.0"
   },
   "plugins": [

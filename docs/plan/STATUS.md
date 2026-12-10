@@ -1,6 +1,6 @@
 # Reflex: Status
 
-Last updated: 2026-12-06
+Last updated: 2026-12-10
 
 ## Understanding (10 lines)
 
@@ -19,7 +19,12 @@ Milestone order: M0 to M12 as in PLAN.md section 6, except that M10 (eval harnes
 
 ## Current milestone
 
-M10: the second live run (2026-12-04) got 5 of 6 compiled tasks right on held-out (first run: 1 of 6). Both runs' recordings are fixtures, replayed offline end to end; with the fixes from them (ADR 0027, 0028) both sets give 11 of 11 mechanical tasks compiled with no AI holes and right on held-out. Waiting on Aadharsh to re-run `pnpm eval --yes --restart` on Windows. M9 (dashboard, ADR 0026) waits for a look on Windows with real sessions. Next: M11 landing page, which needs the host and domain from Aadharsh before any deploy.
+M12 (v1.0.0), prepared on branch `claude/project-thread-2x9y7h`: README rewritten around marketplace install and a 10-minute quick start, editor types for scripts (ADR 0032), all versions at 1.0.0, changelog and release notes drafted. Not tagged yet: the tag waits for Aadharsh's Windows marketplace check (below) and green CI. M11 (landing page) still needs the host and domain from Aadharsh; the M10 known weakness and the next live eval stay open.
+
+Plan as written before building M12:
+1. Types: emit runtime and kit declarations with tsc, ship them with zod's declarations in the plugin, copy them next to each script library with a tsconfig that maps the imports. Prove with tsc on compiled, scaffolded, chained and built-in scripts.
+2. README: what it is, measured numbers, install from the marketplace, quick start, how it works (diagram), where it does not help, commands, configuration, FAQ, author. Every command checked against the current Claude Code plugin docs.
+3. Versions to 1.0.0 in every package.json, plugin.json and marketplace.json; changelog and release notes.
 
 ## Done
 
@@ -147,10 +152,26 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 5. `pnpm eval` prints the plan and estimate; `pnpm eval --yes` runs; `pnpm eval:report` rewrites `docs/benchmarks.md` and its SVG charts from `eval/results/latest.json`. Hook latency comes from `bench:hooks`, healing from `eval:heal` results.
 6. Tested offline end to end with a stand-in `claude` that does each task's scripted steps and sends the real plugin hooks.
 
+### M12 Polish and v1.0 (in progress)
+- [x] F12.1 README: install, quick start (first script in under 10 minutes), how it works with a diagram, measured numbers, where it does not help, commands, configuration, FAQ, author. Marketplace commands checked against the Claude Code plugin docs (2026-12-10). No demo GIF yet: it needs a real recording.
+- [x] Editor types (ADR 0032): `packages/plugin/types` built by `pnpm build`; `rfx new/save/accept/eject/chain` copy them next to the library with a tsconfig. tsc passes on a compiled-style script, the `rfx new` template, a chain and all 20 built-ins, and reports a wrong property.
+- [x] Versions 1.0.0 (all package.json, plugin.json, marketplace.json); CHANGELOG 1.0.0; release notes in `docs/releases/v1.0.0.md`.
+- [ ] F12.2 Windows check by Aadharsh: install from the marketplace on Windows and run the quick start (see "Windows checks for v1.0.0").
+- [ ] F12.3 Tag `v1.0.0` and publish the GitHub release once CI is green on the tag.
+- [ ] Demo GIF or short video for the README, recorded from a real session.
+
+## Windows checks for v1.0.0 (Aadharsh)
+
+1. `claude plugin marketplace add Aadharsh21/reflex`, `claude plugin install reflex@reflex`, restart Claude Code, then `rfx doctor` in the prompt: all pass.
+2. In a scratch repo, do one chore twice, `rfx suggest`, `rfx accept <id>`, then `rfx <task>` with a new value: runs with no model turn.
+3. Open `.reflex/scripts/<name>/script.ts` in VS Code: no red squiggles on the imports, hover shows types for `sh`, `step`, `params`. Rename a param use to a wrong name and see it flagged.
+4. `rfx eject commit`, open it in VS Code: types resolve (its `node:` imports need `@types/node` in that repo).
+5. Terminal PATH: add the plugin's `bin` folder (`installPath` in `~/.claude/plugins/installed_plugins.json`) and run `rfx --version` in PowerShell: 1.0.0.
+
 ## Next
 
+- Aadharsh: the Windows checks above, then tag v1.0.0.
 - M11 landing page: ask for the host (Netlify or Vercel) and domain before deploying.
-- M12: README, Windows marketplace install check, v1.0.0.
 
 ## Assumptions made
 
@@ -165,7 +186,7 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - M6 live check passed on Windows (Claude Code 2.1.332, 2026-11-28): `rfx bump the minor version` was blocked by the hook, ran `bump-version-npm` in 0.6 to 0.7 s and showed the result with no model turn. Claude Code labels it "UserPromptSubmit operation blocked by hook"; that prefix is Claude Code's and cannot be changed. `/reflex:run <task>` was blocked by the expansion hook too, and `/cost` stayed at 0 input and 0 output tokens ($0.0000) across four routed prompts. Both M6 live checks for zero tokens passed. Still to measure: how many tokens a nudged prompt saves (M10 eval).
 - Built-ins have not been run live yet; `rfx commit` and `rfx pr` need a live check of their AI call, and `ci-failure` of real `gh` output on Windows.
 - Built-in routing prefers asking to guessing on phrasing it has not seen (20% run on the held-out set, 68% with the one-word offer); more examples from real use will raise it.
-- Scripts in a user's repo do not type-check in their editor yet: the runtime ships no `.d.ts`. They run fine; editor types are planned with M7's runtime hardening.
+- Editor types (ADR 0032) are tested with tsc on Linux; not yet opened in VS Code on Windows.
 - A task that started from uncommitted changes verifies as "inconclusive" (ADR 0009); the draft is kept for review.
 
 - Offline, three task shapes are still refused: sed patterns with an escaped old value, next-number sequences (migrations), bulleted command output. Fixing them waits for the live run, so the compiler is not tuned to guesses about how Claude works.

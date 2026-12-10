@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 1.0.0 (unreleased)
+
+First public release.
+
+- Install from the plugin marketplace: `claude plugin marketplace add Aadharsh21/reflex`, then `claude plugin install reflex@reflex`. The README has a quick start from install to a first zero-token script.
+- Scripts type-check in your editor. When Reflex writes a script it puts the runtime and kit types, and a `tsconfig.json` that points at them, next to your script library (`.reflex/` in a repository). Nothing to install; a `tsconfig.json` you changed is left alone.
 
 - Verification no longer passes a check it couldn't actually make. If a recorded run had a step Reflex couldn't reproduce in its sandbox, the result counts as inconclusive, not as a match.
 - Verification never writes outside its sandbox. A recorded command that would change files at an absolute path elsewhere (for example `~/Desktop` or `C:\Windows`) is stopped and not run.

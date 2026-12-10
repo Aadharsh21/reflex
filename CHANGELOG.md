@@ -7,6 +7,7 @@ First public release.
 - Install from the plugin marketplace: `claude plugin marketplace add Aadharsh21/reflex`, then `claude plugin install reflex@reflex`. The README has a quick start from install to a first zero-token script.
 - Scripts type-check in your editor. When Reflex writes a script it puts the runtime and kit types, and a `tsconfig.json` that points at them, next to your script library (`.reflex/` in a repository). Nothing to install; a `tsconfig.json` you changed is left alone.
 
+- Words Claude wrote the same way in every run (like `ADD COLUMN` in a migration) stay as plain text in the script. Before, Reflex could read them from a file only one run had, so the script failed on the next run.
 - Verification no longer passes a check it couldn't actually make. If a recorded run had a step Reflex couldn't reproduce in its sandbox, the result counts as inconclusive, not as a match.
 - Verification never writes outside its sandbox. A recorded command that would change files at an absolute path elsewhere (for example `~/Desktop` or `C:\Windows`) is stopped and not run.
 - Scripts can search like Claude does. `fs.grep` (runtime API 1.2.0) and `fs.glob` steps replay Claude's Grep and Glob calls, and values come from what they find, such as the current version or the next migration number.

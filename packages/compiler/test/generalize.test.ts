@@ -8,6 +8,7 @@ import {
   buildPlan,
   bumpVersion,
   learnExtraction,
+  ownWords,
   promptCandidates,
   shellTemplate,
   substitute,
@@ -164,6 +165,33 @@ describe('plans and synthesis', () => {
         .join('');
     expect(text(edit.hunks[0]!.old)).toBe('# Changelog\n');
     expect(text(edit.hunks[0]!.new)).toBe('# Changelog\n\n## v0.3.0\n\n- b\n');
+  });
+
+  it('keeps a word every run wrote literal when one run never read it anywhere', () => {
+    // Regression (third live eval, sql-migration): one run read an older migration and the
+    // script pulled COLUMN out of that file, which the other run never had.
+    const run = (s: SessionBuilder) => segment(s.stop().lines, { root: ROOT })[0]!;
+    const withRead = run(
+      new SessionBuilder()
+        .prompt('add a title TEXT column to the posts table')
+        .read('migrations/0002_add_email.sql', 'ALTER TABLE users ADD COLUMN email TEXT;\n')
+        .write('migrations/0003_add_title.sql', 'ALTER TABLE posts ADD COLUMN title TEXT;\n'),
+    );
+    const without = run(
+      new SessionBuilder()
+        .prompt('add a email TEXT column to the users table')
+        .read('migrations/0001_init.sql', 'CREATE TABLE users (id INTEGER PRIMARY KEY);\n')
+        .write('migrations/0002_add_email.sql', 'ALTER TABLE users ADD COLUMN email TEXT;\n'),
+    );
+    const own = ownWords([withRead, without]);
+    expect(own).toContain('COLUMN');
+    expect(own).toContain('ALTER'); // both runs wrote it, the second never read it
+    expect(own).not.toContain('TABLE'); // both runs read it: may still come from a file
+    expect(own).not.toContain('title'); // only one run wrote it
+    const p = buildPlan(withRead, { own });
+    if (!p.ok) throw new Error(p.reason);
+    expect(p.plan.bindings.map((b) => b.value)).not.toContain('COLUMN');
+    expect(p.plan.steps.some((s) => s.kind === 'read')).toBe(false);
   });
 
   it('writes the lines of a file it read sorted and deduplicated, not the recorded text', async () => {

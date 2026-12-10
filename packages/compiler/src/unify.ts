@@ -8,6 +8,7 @@ import {
   buildPlan,
   bumpVersion,
   learnExtractions,
+  ownWords,
   promptCandidates,
   typedIn,
 } from './generalize.ts';
@@ -1026,6 +1027,7 @@ function fromRepresentatives(sorted: Episode[], opts: ClusterCompileOptions): Cl
   // Only for one request typed with different values; other differences stay refused.
   if (!sorted.every((e) => sameRequest(prompt(e), prompt(sorted[0]!)))) return null;
   const candidates: (ClusterCandidate & { weight: number; from: Episode })[] = [];
+  const own = ownWords(sorted);
   for (const rep of sorted) {
     // A value typed the same in every run ("acme-cli", "docs/install.md") is part of the task,
     // not a parameter; making it one also left reads on the literal and edits on the param.
@@ -1041,6 +1043,7 @@ function fromRepresentatives(sorted: Episode[], opts: ClusterCompileOptions): Cl
       state: [...new Set(others.flatMap((e) => varyingValues(prompt(e), prompt(rep))))].filter(
         (v) => !typedIn(rep.prompts, v),
       ),
+      own,
     });
     if (!built.ok) continue;
     const plan = built.plan;

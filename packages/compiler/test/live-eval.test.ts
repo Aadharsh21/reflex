@@ -100,6 +100,17 @@ describe.each(SETS)('live eval runs in %s', (set) => {
     expect(fits.length).toBeGreaterThan(0);
     expect(fits.some((c) => !/1\\?\.4\\?\.0/.test(c.source))).toBe(true);
   });
+
+  it("keeps words every run wrote itself literal instead of reading them from one run's files", () => {
+    if (!tasksOf(set).includes('sql-migration')) return;
+    const sql = compileCluster(pair('sql-migration'));
+    if (!sql.ok) throw new Error(sql.reason);
+    // Only one run had 0002_add_email.sql to read; the other wrote `ADD COLUMN` on its own.
+    for (const c of [sql, ...(sql.alternatives ?? [])]) {
+      expect(c.source).not.toContain("fs.read('migrations/0002_add_email.sql')");
+      expect(c.source).toContain('ADD COLUMN');
+    }
+  });
 });
 
 describe('sameRequest', () => {

@@ -392,6 +392,38 @@ export interface PlanOptions {
    * entry), never kept literal.
    */
   state?: string[];
+  /**
+   * Words every run wrote but some run never read anywhere (`COLUMN` in `ADD COLUMN`): the
+   * agent's own wording, kept literal, never derived from a read only this run made.
+   */
+  own?: string[];
+}
+
+/**
+ * Words written the same in every run (commands, written files, edits) that at least one run
+ * never saw in any output: the agent wrote them itself, so they belong in the script as text,
+ * not pulled out of a file only some runs read.
+ */
+export function ownWords(episodes: Episode[]): string[] {
+  const written = (ep: Episode) =>
+    ep.actions
+      .filter((a) => !a.failed)
+      .flatMap(inputsOf)
+      .join('\n');
+  const seen = (ep: Episode) =>
+    ep.actions
+      .filter((a) => !a.failed && a.kind !== 'write' && a.kind !== 'edit')
+      .map((a) => a.result.output)
+      .join('\n');
+  const [first, ...rest] = episodes.map(written);
+  if (first === undefined || !rest.length) return [];
+  const words = new Set(first.match(/[A-Za-z0-9_][A-Za-z0-9_.-]*/g) ?? []);
+  const outputs = episodes.map(seen);
+  return [...words].filter(
+    (w) =>
+      rest.every((t) => new RegExp(`(?<![\\w.-])${escapeRe(w)}(?![\\w-])`).test(t)) &&
+      outputs.some((o) => !o.includes(w)),
+  );
 }
 
 export type PlanResult =
@@ -575,6 +607,7 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
           // Text the user typed ("# Commits since ...") is the task's own wording, not data to
           // find in a file, even when an earlier file happens to hold it too.
           if (typedIn(ep.prompts, tok)) continue;
+          if (!isState && opts.own?.includes(tok)) continue;
           // The text an edit replaces comes from the file itself: look there first.
           const order = [...Array(idx).keys()].reverse();
           if (a.kind === 'edit')

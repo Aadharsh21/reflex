@@ -2,6 +2,7 @@
 
 ## 0.1.0 (unreleased)
 
+- Words Claude wrote the same way in every run (like `ADD COLUMN` in a migration) stay as plain text in the script. Before, Reflex could read them from a file only one run had, so the script failed on the next run.
 - Verification no longer passes a check it couldn't actually make. If a recorded run had a step Reflex couldn't reproduce in its sandbox, the result counts as inconclusive, not as a match.
 - Verification never writes outside its sandbox. A recorded command that would change files at an absolute path elsewhere (for example `~/Desktop` or `C:\Windows`) is stopped and not run.
 - Scripts can search like Claude does. `fs.grep` (runtime API 1.2.0) and `fs.glob` steps replay Claude's Grep and Glob calls, and values come from what they find, such as the current version or the next migration number.

@@ -19,7 +19,13 @@ import type { Cassette } from '@reflex/runtime/runner';
 import { type Verdict, verifyAll } from '@reflex/verifier';
 import { writeCard } from './cards.ts';
 import type { Ctx } from './env.ts';
-import { libraryRoots, listScripts, type Scope, type ScriptEntry } from './library.ts';
+import {
+  ensureLibraryFiles,
+  libraryRoots,
+  listScripts,
+  type Scope,
+  type ScriptEntry,
+} from './library.ts';
 import { loadScript } from './loader.ts';
 
 /** One recorded run a script must reproduce; stored as its regression test. */
@@ -185,8 +191,7 @@ export async function verifyAndPromote(ctx: Ctx, input: PromoteInput): Promise<P
 
   const dir = input.replace?.dir ?? join(libraryRoots(ctx.cwd, ctx.env)[input.scope], input.name);
   mkdirSync(join(dir, 'tests'), { recursive: true });
-  const pkg = join(dir, '..', '..', 'package.json');
-  if (!existsSync(pkg)) writeFileSync(pkg, '{ "private": true, "type": "module" }\n');
+  ensureLibraryFiles(join(dir, '..', '..'));
   if (input.replace && existsSync(input.replace.file)) {
     mkdirSync(join(dir, 'versions'), { recursive: true });
     const n = existsSync(join(dir, 'versions')) ? readdirSync(join(dir, 'versions')).length + 1 : 1;

@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { builtinEnabled, builtinRoot, builtinSettings } from '@reflex/core/builtins';
 import { homePaths } from '@reflex/core/home';
 import { findRepoRoot } from '@reflex/core/paths';
+import { ensureEditorTypes } from './editor-types.ts';
 
 /** Where scripts are written. */
 export type Scope = 'project' | 'global';
@@ -107,12 +108,17 @@ export default defineReflex({
 }
 
 /** Marks the folder as ESM so Node runs \`script.ts\` files as modules on every OS. */
-function ensurePackageJson(dir: string): void {
+/**
+ * The folder above a library's scripts (`.reflex/` in a repo) gets a package.json that makes
+ * the scripts ES modules, and editor types with a tsconfig.json so they type-check.
+ */
+export function ensureLibraryFiles(dir: string): void {
   const pkg = join(dir, 'package.json');
   if (!existsSync(pkg)) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(pkg, `${JSON.stringify({ private: true, type: 'module' }, null, 2)}\n`);
   }
+  ensureEditorTypes(dir);
 }
 
 export function createScript(
@@ -127,7 +133,7 @@ export function createScript(
   const file = join(dir, 'script.ts');
   if (existsSync(dir))
     throw new Error(`A ${scope} script named "${name}" already exists at ${dir}`);
-  ensurePackageJson(join(root, '..'));
+  ensureLibraryFiles(join(root, '..'));
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, scriptTemplate(name, description));
   return { name, scope, dir, file, description };
@@ -149,7 +155,7 @@ export function ejectScript(
   const dir = join(root, entry.name);
   if (existsSync(dir))
     throw new Error(`A ${scope} script named "${entry.name}" already exists at ${dir}`);
-  ensurePackageJson(join(root, '..'));
+  ensureLibraryFiles(join(root, '..'));
   mkdirSync(dir, { recursive: true });
   const file = join(dir, 'script.ts');
   writeFileSync(file, readFileSync(entry.file));

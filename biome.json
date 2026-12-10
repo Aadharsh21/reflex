@@ -13,7 +13,8 @@
       "!**/node_modules",
       "!**/fixtures/**/*.jsonl",
       "!**/*.md",
-      "!packages/plugin/library/*/card.json"
+      "!packages/plugin/library/*/card.json",
+      "!packages/plugin/types"
     ]
   },
   "formatter": {

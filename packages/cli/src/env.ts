@@ -7,7 +7,7 @@ declare const __REFLEX_VERSION__: string | undefined;
 
 /** Version baked in at bundle time; falls back to the package version in development. */
 export const VERSION: string =
-  typeof __REFLEX_VERSION__ === 'string' ? __REFLEX_VERSION__ : '0.1.0-dev';
+  typeof __REFLEX_VERSION__ === 'string' ? __REFLEX_VERSION__ : '1.0.0-dev';
 
 /** Path to a file shipped next to the CLI bundle (`hook.mjs`, `runtime.mjs`). */
 export function distFile(name: string): string {

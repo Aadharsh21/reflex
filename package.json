@@ -1,6 +1,6 @@
 {
   "name": "reflex-monorepo",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "license": "FSL-1.1-ALv2",
   "author": "Aadharsh Arunn",
@@ -21,7 +21,7 @@
     "coverage": "vitest run --coverage",
     "bench:hooks": "node scripts/bench-hooks.mjs",
     "validate:plugin": "node scripts/validate-plugin.mjs",
-    "check:bundle": "pnpm bundle && git diff --exit-code -- packages/plugin/dist packages/plugin/library",
+    "check:bundle": "pnpm bundle && git diff --exit-code -- packages/plugin/dist packages/plugin/library packages/plugin/types",
     "eval": "node eval/harness/main.ts",
     "eval:report": "node eval/harness/main.ts report",
     "eval:heal": "node scripts/eval-heal.mjs",

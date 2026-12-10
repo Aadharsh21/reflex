@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { EffectClass } from '@reflex/core/effects';
 import type { ParamCard } from '@reflex/router';
@@ -8,7 +8,13 @@ import { type HoleHandler, type RunEvent, runScript } from '@reflex/runtime/runn
 import { paramCards, writeCard } from './cards.ts';
 import type { Ctx } from './env.ts';
 import { c } from './format.ts';
-import { findScript, isValidName, libraryRoots, type Scope } from './library.ts';
+import {
+  ensureLibraryFiles,
+  findScript,
+  isValidName,
+  libraryRoots,
+  type Scope,
+} from './library.ts';
 import { loadScript } from './loader.ts';
 
 /**
@@ -171,8 +177,7 @@ export async function chainCommand(
   const description = opts.description ?? `run ${scripts.join(', then ')}`;
   const dir = join(libraryRoots(ctx.cwd, ctx.env)[scope], name);
   mkdirSync(dir, { recursive: true });
-  const pkg = join(dir, '..', '..', 'package.json');
-  if (!existsSync(pkg)) writeFileSync(pkg, '{ "private": true, "type": "module" }\n');
+  ensureLibraryFiles(join(dir, '..', '..'));
   const file = join(dir, 'script.ts');
   writeFileSync(file, chainSource(name, description, steps, w));
   await writeCard({ name, scope, dir, file, description });

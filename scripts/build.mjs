@@ -57,6 +57,9 @@ for (const e of entries) {
   }
 }
 
+// Editor types for scripts (ADR 0032).
+await import('./build-types.mjs');
+
 // Router cards for the built-in library (loading each script also proves it still imports).
 const { execFileSync } = await import('node:child_process');
 execFileSync(process.execPath, [join(out, 'rfx.mjs'), 'index', '--builtins', '--quiet'], {

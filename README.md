@@ -2,14 +2,7 @@
 
 > Claude Code does a chore twice. Reflex turns it into a verified script. The third time costs zero tokens.
 
-Inside Claude Code:
-
-```text
-/plugin marketplace add Aadharsh21/reflex
-/plugin install reflex@reflex
-```
-
-Then keep working as usual. After a task you have done more than once, run `rfx suggest`, or type `/reflex:save` right after the task.
+Reflex is a Claude Code plugin. It records what Claude does in your repositories, notices when you ask for the same kind of task again, and compiles the recorded runs into a readable TypeScript script with typed parameters. Before a script is saved, Reflex replays it against the recorded runs in a sandbox and keeps it only if it does exactly what Claude did. After that, `rfx <the task in plain words>` runs the script straight from the prompt, with no model call. The few steps that really need judgment get a small, budgeted Claude call; pushes and other outside effects always ask first.
 
 ## Numbers
 
@@ -24,69 +17,151 @@ Measured 2026-12-07 with the eval harness in this repo (`pnpm eval`): 12 everyda
 | Capture hook p95 / routing hook p95 | 3.54 ms / 85.28 ms |
 | Tasks Reflex declined because they need fresh judgment | 2 of 12 |
 
-Full tables, and the two tasks it did not help with: [`docs/benchmarks.md`](docs/benchmarks.md).
+Every task, the two it did not help with, and how to reproduce the run: [`docs/benchmarks.md`](docs/benchmarks.md).
+
+## Install
+
+You need [Claude Code](https://code.claude.com/docs), Node.js 24 or newer, and on Windows [Git for Windows](https://git-scm.com/download/win) (scripts replay Bash commands through Git Bash, as Claude Code does).
+
+In a terminal:
+
+```sh
+claude plugin marketplace add Aadharsh21/reflex
+claude plugin install reflex@reflex
+```
+
+Or inside a Claude Code session, `/plugin marketplace add Aadharsh21/reflex`, then `/plugin install reflex@reflex`. Restart Claude Code so the hooks load, then type this into the Claude Code prompt:
+
+```text
+rfx doctor
+```
+
+Every line should read pass. A warning comes with the fix to apply. Prompts that start with `rfx` are answered by Reflex itself, so they cost no tokens.
+
+To update later: `claude plugin marketplace update reflex`, then restart Claude Code.
+
+## Quick start: your first script in under 10 minutes
+
+1. **Do a chore with Claude, twice.** In any git repository, ask Claude Code for something you do often, for example *"bump the version to 1.4.0 and add a changelog entry"*. Later, ask for the same thing with a different value (*"... to 1.5.0"*). Reflex records both runs in the background.
+2. **Accept the suggestion.** At the end of the second turn Reflex says it found a repeat. Type `rfx suggest` to see it, and `rfx accept <id>` to compile and verify it. To keep a task you did only once, type `/reflex:save` right after it.
+3. **Run it for zero tokens.** Next time, type the request with `rfx` in front:
+
+   ```text
+   rfx bump the version to 1.6.0
+   ```
+
+   The router picks the script, fills the parameters from your words and runs it. Claude is never called. A push or another outside effect stops and shows what it would do; `rfx yes` goes on, `rfx no` stops.
+
+Scripts live in `.reflex/scripts/<name>/script.ts` in the repository (or in your global library with `-g`). They are plain TypeScript you can read and edit, and they type-check in your editor: Reflex writes `.reflex/tsconfig.json` and the runtime types next to them. Scripts that import `node:` modules also need `@types/node` in the repository.
+
+You do not have to wait for repeats. Twenty built-in scripts work from the first minute: type `rfx commit`, `rfx standup`, `rfx why did CI fail` or `rfx affected-tests`.
 
 ## How it works
 
-1. Work in Claude Code as usual. The plugin records what Claude did (commands, edits, outputs), locally, with secrets redacted.
-2. `rfx suggest` (or `/reflex:save`) finds a task you did more than once and compiles it into a readable TypeScript script with typed parameters.
-3. The script is verified by replaying it against the recorded runs before it is saved.
-4. Next time, type `rfx <the task in plain words>` in Claude Code. The router picks the script and runs it with no model call. Small judgment steps get a budgeted `claude -p` call, and pushes or other external steps ask first.
+```mermaid
+flowchart LR
+  A[Claude Code session] -->|hooks, secrets redacted| B[Local journal]
+  B --> C[Episodes of actions]
+  C -->|repeats found| D[Compiler]
+  D --> E[Verifier: replay in a sandbox]
+  E -->|same result as the recorded runs| F[Script library]
+  G["rfx &lt;task&gt;"] --> H[Router]
+  F --> H
+  H -->|no model call| I[Run]
+  I -.->|judgment step| J["Budgeted claude -p call"]
+  I -.->|script broke| K[Heal and re-verify]
+```
 
-Twenty built-in scripts work from day one (`commit`, `pr`, `changelog`, `release`, `ci-failure`, `affected-tests`, `standup` and more), and `rfx ui` opens a local dashboard of the tokens you saved in your own sessions.
+1. **Capture.** Plugin hooks record each tool call (commands, reads, edits, outputs) into a local journal, with secrets redacted before anything is written. Nothing leaves your machine.
+2. **Compile.** Runs of the same task are aligned step by step. What stays the same becomes code; what changes becomes a typed parameter, a value read at run time, or, only when nothing else fits, a small AI step.
+3. **Verify.** The script is replayed against every recorded run in a sandboxed clone with dead remotes. It is saved only if it changes the same files in the same way. External effects are never executed during verification.
+4. **Route.** `rfx <task>` matches your words to a script (BM25 plus phrase matching, no embeddings) and runs it from the prompt hook, so the request never reaches the model.
+5. **Heal.** If a script breaks because the repository changed, Reflex makes one capped repair, checks it against the recorded runs again, and rolls back if it still fails.
 
 ## Where it does not help
 
 - Work that needs fresh judgment each time, such as a new bug or an open-ended review. Reflex declines those and leaves them to Claude.
-- The first two runs of a chore cost full price; savings start from the third, after a one-time compile of about 2,000 tokens.
+- The first two runs of a chore cost full price. Savings start from the third, after a one-time compile of about 2,000 tokens.
+- Tasks that use MCP servers or web tools are not compiled yet.
 
-Status: early (v0.1). See `docs/plan/STATUS.md`. Bug reports and "it compiled the wrong thing" examples are very welcome as issues.
+## Commands
 
-## Try it from a clone
-
-```bash
-pnpm install
-pnpm build            # typecheck and bundle the plugin
-pnpm test
-
-# Record sessions with the plugin loaded
-claude --plugin-dir packages/plugin
-
-# Then, from any repo
-node <path-to-reflex>/packages/plugin/dist/rfx.mjs sessions
-```
-
-Inside Claude Code the plugin puts `rfx` on the Bash tool's PATH. Outside it, add `packages/plugin/bin` to your PATH (it has `rfx`, `rfx.cmd` and `rfx.ps1`).
-
-## Commands so far
+All of these work in a terminal, and the everyday ones also work typed into the Claude Code prompt.
 
 | Command | What it does |
 | --- | --- |
-| `rfx sessions` / `rfx show <id>` | list captured sessions, print one as episodes and actions |
-| `rfx pause` / `rfx resume` / `rfx forget <id>` | control and delete capture |
-| `rfx doctor` | check the setup (`--live` also tests `claude -p`) |
-| `rfx save [task]` or `/reflex:save [name]` | turn the last task you did with Claude into a verified script |
-| `rfx save --merge <script>` / `rfx save --new` | fold a near-duplicate task into an existing script, or keep it separate |
-| `rfx suggest` | list tasks you did more than once that Reflex can turn into one script (also shown once at the end of a turn) |
-| `rfx <task>` typed in Claude Code (or a terminal) | run the script that does the task, with no model call; `rfx yes` confirms a push or other external step |
+| `rfx <task>` | run the script that does the task, with no model call; `rfx yes` confirms a push or other outside step |
 | `/reflex:run <task>` | the same, as a slash command |
+| `rfx suggest` / `rfx accept <id>` / `rfx dismiss <id>` | list repeated tasks Reflex can turn into a script, save one, or never offer it again |
+| `rfx save [task]` or `/reflex:save [name]` | turn the task you just did into a verified script |
+| `rfx save --merge <script>` / `rfx save --new` | fold a near-duplicate task into an existing script, or keep it separate |
+| `rfx import` or `/reflex:import` | read your past Claude Code sessions on this machine (last 30 days) and suggest scripts for tasks you repeated |
 | `rfx tweak <name> "also run the e2e tests"` | change a script in words; checked against its recorded runs and saved as a new version |
-| `rfx chain <name> <a> <b> <c>` | make one script that runs others in order, passing outputs on (type-checked when made) |
+| `rfx chain <name> <a> <b> <c>` | one script that runs others in order, passing outputs on (type-checked when made) |
 | `rfx on git:post-commit run <script>` | run a script on a git hook, a file change (`file:<glob>`), a schedule (`schedule:"0 9 * * 1"`) or when Claude finishes a turn (`claude:stop`); `rfx watch` runs file and schedule triggers |
-| `rfx rollback <name>` | put back a script's previous version (after a repair or merge) |
-| `rfx import` or `/reflex:import` | read past Claude Code sessions on this machine (last 30 days) and suggest scripts for tasks you repeated (`--here`, `--days N`, `--dry-run`) |
-| `rfx accept <id>` / `rfx dismiss <id>` | save a suggested repeat as a verified script, or never offer it again |
-| `rfx commit`, `rfx check`, `rfx release minor` ... | 20 built-in scripts work from day one: `context`, `repo-map`, `catch-up`, `affected-tests`, `check`, `format`, `commit`, `pr`, `sync`, `clean-branches`, `standup`, `changelog`, `release`, `ci-failure`, `rename-symbol`, `env-check`, `log-summary`, `csv-profile`, `dedupe-files`, `organize`. Plain words work too (`rfx why did CI fail`) |
-| `rfx ui` | the dashboard: savings measured from your own sessions, scripts, runs step by step, AI step costs, suggestions and settings (local, opens only from the link it prints) |
-| `rfx builtins [on\|off] [name]` / `rfx eject <name>` | list or switch the built-in scripts; copy one into your library to change it (your own script of the same name always wins) |
-| `rfx new <name>` | scaffold `.reflex/scripts/<name>/script.ts` (`-g` for the global library) |
-| `rfx run <name> --key value` | run a script (`--dry-run`, `--yes` to allow external effects) |
-| `rfx list`, `rfx edit`, `rfx rm`, `rfx runs` | manage scripts and runs |
-| `rfx resume <run-id>` | continue a failed or killed run from its failed step |
+| `rfx rollback <name>` | put back a script's previous version |
+| `rfx ui` | local dashboard: tokens saved in your own sessions, scripts, runs step by step, AI step costs, suggestions and settings |
+| `rfx builtins [on\|off] [name]` / `rfx eject <name>` | list or switch built-in scripts; copy one into your library to change it |
+| `rfx new <name>` / `rfx run <name> --key value` | write a script by hand and run it (`--dry-run`, `--yes` to allow outside effects) |
+| `rfx list`, `rfx edit`, `rfx rm`, `rfx runs`, `rfx resume <run-id>` | manage scripts and runs; resume a failed run from its failed step |
+| `rfx sessions` / `rfx show <id>` / `rfx pause` / `rfx resume` / `rfx forget <id>` | see and control what is recorded |
+| `rfx doctor` | check the setup (`--live` also tests a `claude -p` call) |
 
-## Requirements
+Built-in scripts: `context`, `repo-map`, `catch-up`, `affected-tests`, `check`, `format`, `commit`, `pr`, `sync`, `clean-branches`, `standup`, `changelog`, `release`, `ci-failure`, `rename-symbol`, `env-check`, `log-summary`, `csv-profile`, `dedupe-files`, `organize`. Eighteen never call a model; `commit` and `pr` make one small call on a compressed diff, and skip it when the answer is clear.
 
-Node.js 24 or newer. On Windows, Git for Windows (scripts replay Bash commands through Git Bash, as Claude Code does).
+### `rfx` in a terminal
+
+Inside Claude Code, `rfx` is on the shell's PATH and works in the prompt. To use it in your own terminal as well, add the plugin's `bin` folder to your PATH. Its location is the `installPath` of `reflex@reflex` in `~/.claude/plugins/installed_plugins.json`; the folder has `rfx`, `rfx.cmd` and `rfx.ps1`.
+
+## Configuration
+
+Environment variables, all optional:
+
+| Variable | Effect |
+| --- | --- |
+| `REFLEX_HOME` | where Reflex keeps its journal, database and global scripts (default `~/.reflex`) |
+| `REFLEX_HOLE_BUDGET_USD` | most a single run may spend on AI steps (default `0.50`; each step is capped at `0.05`) |
+| `REFLEX_NO_LLM=1` | never call a model: no AI steps, naming, repairs or tweaks |
+| `REFLEX_NO_HEAL=1` | report broken scripts instead of repairing them |
+| `REFLEX_NO_LEARN=1` | always ask for AI-step answers instead of learning ones that never change |
+| `REFLEX_NO_BUILTINS=1` | hide the built-in scripts |
+| `REFLEX_NUDGE=off` | do not hint at a matching script when a prompt has no `rfx` prefix |
+| `REFLEX_CONTEXT=off` | do not hand Claude the saved project snapshot at session start |
+| `REFLEX_BASH` / `REFLEX_POWERSHELL` | the shell to replay commands with, when it is not found on its own |
+
+Per repository: a `.reflexignore` file (gitignore syntax) keeps paths out of the recordings; one line with `*` turns recording off for that repository. `rfx pause` stops recording everywhere until `rfx resume`.
+
+## FAQ
+
+**Does Reflex send my code anywhere?**
+No. Recordings stay in `~/.reflex` on your machine, with secrets redacted before they are written. The only model calls are your own `claude -p` calls (for AI steps, the optional naming of a new script, and repairs), on your Claude subscription, with the recorded data wrapped as data.
+
+**Do I need an API key?**
+No. Reflex calls Claude through `claude -p`, the Claude Code you are already signed in to.
+
+**What if a script does the wrong thing?**
+It cannot be saved unless it reproduces every recorded run exactly. Pushes, publishes and network writes always stop for a `rfx yes`. `rfx run <name> --dry-run` shows every step without changing anything, and `rfx rollback <name>` puts back the previous version.
+
+**Does it work on Windows?**
+Yes. Windows is a first-class platform: tasks Claude did through PowerShell compile to PowerShell steps, and Bash steps run through Git Bash. CI runs on Windows and Linux on every push, and macOS weekly.
+
+**How do I remove it?**
+`claude plugin uninstall reflex@reflex`. Delete `~/.reflex` to remove the recordings, and `.reflex/` in a repository to remove its scripts.
+
+## Build from source
+
+```sh
+pnpm install
+pnpm build    # type-check, bundle the plugin, editor types and built-in script cards
+pnpm test
+claude --plugin-dir packages/plugin   # run Claude Code with this checkout's plugin
+```
+
+Plans, design and decisions live in [`docs/plan`](docs/plan) and [`docs/decisions`](docs/decisions). Bug reports and "it compiled the wrong thing" examples are very welcome as issues.
+
+## Author
+
+Built by [Aadharsh Arunn](https://github.com/Aadharsh21).
 
 ## Licence
 

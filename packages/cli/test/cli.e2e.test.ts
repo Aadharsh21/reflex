@@ -80,6 +80,9 @@ describe('rfx library and runs', () => {
     const created = rfx(['new', 'hello', '-d', "Say hello and show the tree's status"]);
     expect(created.code, created.err).toBe(0);
     expect(existsSync(join(repo.dir, '.reflex', 'scripts', 'hello', 'script.ts'))).toBe(true);
+    // Editor types come from the bundle's plugin folder (ADR 0032).
+    expect(existsSync(join(repo.dir, '.reflex', 'tsconfig.json'))).toBe(true);
+    expect(existsSync(join(repo.dir, '.reflex', 'types', 'runtime', 'index.d.ts'))).toBe(true);
     expect(rfx(['new', 'hello']).code).toBe(1);
     expect(rfx(['new', 'Bad Name']).code).toBe(1);
 

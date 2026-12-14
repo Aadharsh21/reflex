@@ -138,8 +138,7 @@ const usesGnuOnly = (set: string, name: string) =>
 const usesWindowsPaths = (set: string, name: string) =>
   [0, 1].some((i) =>
     recorded(set, name, i).actions.some(
-      (a) =>
-        a.args.shell === 'powershell' && /[\w.]\\[\w.]/.test(String(a.args.command ?? '')),
+      (a) => a.args.shell === 'powershell' && /[\w.]\\[\w.]/.test(String(a.args.command ?? '')),
     ),
   );
 

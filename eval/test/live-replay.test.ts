@@ -130,6 +130,19 @@ const usesGnuOnly = (set: string, name: string) =>
     ),
   );
 
+/**
+ * A PowerShell step that names a file with a backslash (`docs\\install.md`) only works on
+ * Windows: PowerShell on Linux and macOS treats the backslash as part of the file name. The
+ * Windows CI job and the live eval still replay these.
+ */
+const usesWindowsPaths = (set: string, name: string) =>
+  [0, 1].some((i) =>
+    recorded(set, name, i).actions.some(
+      (a) =>
+        a.args.shell === 'powershell' && /[\w.]\\[\w.]/.test(String(a.args.command ?? '')),
+    ),
+  );
+
 const usesPowerShell = (set: string, name: string) =>
   [0, 1].some((i) => recorded(set, name, i).actions.some((a) => a.args.shell === 'powershell'));
 
@@ -159,6 +172,7 @@ describe.each(SETS)('the live eval recordings in %s, replayed offline', (set) =>
   const tasks = TASKS.filter(
     (t) =>
       (hasPowerShell || !usesPowerShell(set, t.name)) &&
+      (process.platform === 'win32' || !usesWindowsPaths(set, t.name)) &&
       (process.platform !== 'darwin' || !usesGnuOnly(set, t.name)),
   ).map((t) => asRecorded(set, t));
 

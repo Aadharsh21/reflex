@@ -37,7 +37,7 @@ for (const e of entries) {
     bundle: true,
     platform: 'node',
     format: 'esm',
-    target: 'node24',
+    target: 'node22.18',
     minify: true,
     keepNames: true,
     plugins: e.plugins,

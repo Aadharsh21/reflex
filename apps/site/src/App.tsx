@@ -558,7 +558,7 @@ function Install() {
         <div className="after">
           <p>
             Restart Claude Code, then type <code>rfx doctor</code> to check the setup. You need
-            Node.js 24, and Git for Windows if you are on Windows.
+            Node.js 22.18 or newer, and Git for Windows if you are on Windows.
           </p>
           <a href={`${REPO}#quick-start-your-first-script-in-under-10-minutes`}>
             Make your first script

@@ -16,7 +16,7 @@ Priority: **P0** = v1 cannot ship without it. **P1** = should ship in v1. **P2**
 - **Done when:** `pnpm i && pnpm build && pnpm test` passes on a clean clone on Windows, macOS and Linux.
 
 ### F0.2 CI (P0)
-- GitHub Actions matrix: `windows-latest`, `macos-latest`, `ubuntu-latest`, Node 24.
+- GitHub Actions matrix: `windows-latest`, `macos-latest`, `ubuntu-latest`, Node 24, plus Node 22.18 (ADR 0041).
 - Jobs: lint, typecheck, test, build, plugin validate (`claude plugin validate` if the CLI is available in CI, otherwise a schema check of `plugin.json`).
 - **Done when:** a PR shows all checks green on all three OSes.
 

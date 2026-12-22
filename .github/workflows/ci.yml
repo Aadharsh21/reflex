@@ -28,19 +28,21 @@ concurrency:
 
 jobs:
   check:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.os }}${{ matrix.node != '24' && format(', Node {0}', matrix.node) || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         os: ${{ fromJSON((github.event_name == 'schedule' || inputs.macos) && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
+        # The version most people should use, and the oldest one that works (ADR 0041).
+        node: ["24", "22.18.0"]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ matrix.node }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Git identity for fixture repos

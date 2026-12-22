@@ -120,6 +120,7 @@ Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtim
 - [x] F9.1 `rfx ui`: `node:http` on 127.0.0.1, random port, per-launch key traded for a port-named HttpOnly cookie, Host check, Origin plus header key for writes, strict CSP, no traversal. 8 security tests plus an end-to-end test through the bundle.
 - [x] F9.2 Pages: Overview, Library (sortable, filter, inline detail), Runs and Run detail (step waterfall, ops, holes, errors), AI steps, Suggestions (dismiss with optimistic update; accept as a copyable command), Settings (recording, built-ins, triggers, data size). Seeded-database tests for empty, normal and worst-case data (64-character names, 12.9B tokens, 1,250 runs, a script never run). axe: 0 violations on all views, light and dark. Checked at 1360 and 390 px.
 - [x] F9.3 Motion: one authored moment (the collapse bar), press feedback, 150 to 250 ms state transitions, reduced motion honored. Hallmark sloplint 0 FAIL.
+- [x] Restyled to match the landing page (ADR 0038): black, warm white and one orange, Mona Sans, savings on one orange block, black by default with a light theme. Fixed the picked option of segmented controls never being highlighted.
 - [ ] Open it on Windows with real sessions and look at the numbers with Aadharsh.
 
 ### M10 Eval harness (in progress, ADR 0023)

@@ -1348,9 +1348,12 @@ describe('triggers (M8)', () => {
     writeFileSync(join(repo.dir, 'docs', 'guide', 'intro.md'), '# hi');
     writeFileSync(join(repo.dir, 'notes.txt'), 'not a doc');
     expect(await waitFor(() => existsSync(join(repo.dir, 'STAMP.txt'))), log).toBe(true);
+    // The script writes its file before it exits, and the watcher logs only after that.
+    const stamped = 'file:docs/**/*.md → stamp: ok';
+    await waitFor(() => log.includes(stamped));
     watcher.kill();
     expect(log).toContain('schedule:* * * * * → tick: ok');
-    expect(log).toContain('file:docs/**/*.md → stamp: ok');
+    expect(log).toContain(stamped);
   });
 
   it('runs claude:stop triggers from the Stop hook', async () => {

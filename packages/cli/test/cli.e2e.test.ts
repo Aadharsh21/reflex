@@ -1266,6 +1266,8 @@ describe('triggers (M8)', () => {
     writeFileSync(join(repo.dir, 'docs', 'guide', 'intro.md'), '# hi');
     writeFileSync(join(repo.dir, 'notes.txt'), 'not a doc');
     expect(await waitFor(() => existsSync(join(repo.dir, 'STAMP.txt'))), log).toBe(true);
+    // The watcher reports a run just after the script writes its file.
+    await waitFor(() => log.includes('→ stamp:'));
     watcher.kill();
     expect(log).toContain('schedule:* * * * * → tick: ok');
     expect(log).toContain('file:docs/**/*.md → stamp: ok');

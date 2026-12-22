@@ -10,6 +10,13 @@ Safety:
 Repeats:
 
 - "The same with 1.5.0" after a finished task counts as a repeat of it, so Reflex can offer a script.
+- A run in which Claude first looked at an existing tag or branch (`git tag -n v1.3.0`, `git branch --contains main`) can be saved. Verification used to take the look for creating it, removed the tag from its sandbox, and answered "Not saved: inconclusive".
+- A version bump compiles when Claude changed a file without reading it first, or found the old version by searching for it. The old version is read from the file each time; before, it stayed fixed in the script and the save was rejected.
+- On Windows, runs of one task can be saved when one used `sed` and the other edits. The two leave different line endings on disk, which git treats as the same file; verification now does too, only where git is set to (`core.autocrlf`).
+- PowerShell steps end with the same exit code Claude Code records. A command whose last cmdlet had a silenced error (`-ErrorAction SilentlyContinue`) used to count as failed on replay, so the runs could not be saved.
+- Step names no longer keep the version of the recorded run ("tag v1.5.0").
+- `rfx accept` and `rfx save` typed in Claude Code go on in the background when checking takes longer than the prompt may wait. Send the same line again to see the result. Before, they were cut off after 27 seconds and nothing was saved.
+- The reply to `rfx accept` no longer says "no tokens used": naming a new script may take one small Claude call.
 - Compiled scripts that insert text stop with "Already done with these values" when their changes are already there. Scripts saved before 1.0.1 get this when they are compiled again.
 - Typing the same `rfx` request again within 10 minutes of a successful run asks for `rfx yes` first.
 - If a prompt has several `rfx` lines, the first one runs and the reply lists the others as not run.

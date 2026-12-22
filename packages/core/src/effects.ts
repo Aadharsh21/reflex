@@ -100,6 +100,35 @@ function sub(args: string[], skipWithValue: string[] = []): string | undefined {
   return undefined;
 }
 
+/** `git tag` and `git branch` options that make the command a listing, whatever names follow. */
+const LISTS_REFS =
+  /^(?:-l|--list|-n\d*|--(?:no-)?(?:contains|merged)(?:=.*)?|--points-at(?:=.*)?)$/;
+const listsTags = (rest: string[]) =>
+  rest.some((a) => LISTS_REFS.test(a) || a === '-v' || a === '--verify');
+const listsBranches = (rest: string[]) =>
+  rest.some((a) => (LISTS_REFS.test(a) && !a.startsWith('-n')) || a === '--show-current');
+
+/**
+ * The tag or branch that `git tag <args>` or `git branch <args>` makes, if it makes one.
+ * `git tag -n v1.0.0` and `git branch --contains main` only look at refs that already exist.
+ */
+export function createdRef(kind: 'tag' | 'branch', rest: string[]): string | undefined {
+  if (kind === 'tag') {
+    if (listsTags(rest) || has(rest, '-d', '--delete')) return undefined;
+    // `-m <message>`, also as `-am <message>`: the message is not the tag's name.
+    const values = rest.filter(
+      (a) =>
+        /^-[asf]*[mFu]$/.test(a) ||
+        ['--message', '--file', '--local-user', '--cleanup', '--trailer'].includes(a),
+    );
+    return sub(rest, values);
+  }
+  const other =
+    /^-(?:d|D|m|M|-delete|-move|a|r|u|-set-upstream-to(?:=.*)?|-unset-upstream|-edit-description)$/;
+  if (listsBranches(rest) || rest.some((a) => other.test(a))) return undefined;
+  return sub(rest);
+}
+
 const git: Rule = (args) => {
   const s = sub(args, ['-C', '-c', '--git-dir', '--work-tree']) ?? '';
   const rest = args.slice(args.indexOf(s) + 1);
@@ -145,11 +174,12 @@ const git: Rule = (args) => {
         : 'read';
     case 'branch':
       return has(rest, '-d', '-D', '-m', '-M', '--delete', '--move', '-c', '-C') ||
-        rest.some((a) => !a.startsWith('-'))
+        (rest.some((a) => !a.startsWith('-')) && !listsBranches(rest))
         ? 'local-write'
         : 'read';
     case 'tag':
-      return rest.some((a) => !a.startsWith('-')) && !has(rest, '-l', '--list')
+      return has(rest, '-d', '--delete') ||
+        (rest.some((a) => !a.startsWith('-')) && !listsTags(rest))
         ? 'local-write'
         : 'read';
     case 'remote':

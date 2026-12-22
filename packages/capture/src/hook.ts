@@ -126,7 +126,9 @@ function route(text: string, p: Record<string, unknown>, event: string): void {
     `${r.stdout ?? ''}`.trim() ||
     `${r.stderr ?? ''}`.trim() ||
     'Reflex did not answer in time; `rfx runs` shows what ran.';
-  const reason = `Reflex (no tokens used)\n${out}`;
+  // Saving a script may ask Claude for names (one small call), so it does not claim zero tokens.
+  const free = !/^(?:accept|save)\b/i.test(text.trim());
+  const reason = `Reflex${free ? ' (no tokens used)' : ''}\n${out}`;
   const hookSpecificOutput: Record<string, unknown> = { hookEventName: event };
   if (event === 'UserPromptSubmit') hookSpecificOutput.suppressOriginalPrompt = true;
   process.stdout.write(JSON.stringify({ decision: 'block', reason, hookSpecificOutput }));

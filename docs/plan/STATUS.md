@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6, except that M10 (eval harnes
 
 ## Current milestone
 
-1.0.0 is released (tag `v1.0.0` on 2026-12-21, GitHub release on 2026-12-22). 1.0.1 is a fix release from a full audit, merged to main and not tagged yet. M11 (landing page) is live at https://reflex-pi-jade.vercel.app, and pushes to main deploy it.
+1.0.0 is released (tag `v1.0.0` on 2026-12-21, GitHub release on 2026-12-22). 1.0.1 (2026-12-22) is a fix release from a full audit and a new live eval. Notes: `docs/releases/v1.0.1.md`. M11 (landing page) is live at https://reflex-pi-jade.vercel.app, and pushes to main deploy it.
 
 Plan as written before building M12:
 1. Types: emit runtime and kit declarations with tsc, ship them with zod's declarations in the plugin, copy them next to each script library with a tsconfig that maps the imports. Prove with tsc on compiled, scaffolded, chained and built-in scripts.
@@ -170,7 +170,8 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - [x] Windows CI: the runs on 2026-12-14 and 2026-12-21 failed on timeouts only (30 s test, 10 s hook). Limits on Windows are now 90 s and 60 s. The bundle check now covers `packages/plugin/types`.
 - [x] Full suite on Linux: 1,045 passed, 4 skipped. Hook routing p95 29 ms with 100 scripts.
 - [x] Compiled scripts leave Claude's attribution out of commit messages (ADR 0035). Full suite on Linux with PowerShell 7.5: 1,078 passed, none skipped.
-- [ ] CI green on Windows, merge, tag `v1.0.1`.
+- [x] `rename-function` gap from the sixth live eval: file names every run used stay in the script (ADR 0040). Offline replay of the recordings compiles 11 of 11; the live figure is still 10 of 11.
+- [x] Merged with CI green on Linux and Windows. Released as `v1.0.1` (2026-12-22).
 
 ### M11 Landing page (ADR 0037)
 - [x] F11.1 `apps/site`: Vite, React, GSAP ScrollTrigger and Lenis, prerendered. Redesigned on 2026-12-22 in orange and black, phone first, after Aadharsh's feedback. Numbers are read from `docs/benchmarks.md` and the hero art from the live-eval-5 recordings at build time. Lighthouse on the local build: 100 in all four categories on mobile and desktop. Checked at 320, 390, 430, 768, 1024, 1440 and 1920 px, reduced motion, no JavaScript and 150% text.
@@ -187,7 +188,7 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 
 ## Next
 
-- Merge the `rename-function` fix, then tag `v1.0.1` once Aadharsh agrees. After that he updates the plugin and runs `rfx doctor --terminal`.
+- Aadharsh: update the plugin to 1.0.1, then run `rfx doctor --terminal`.
 - Live eval on Windows to confirm 11/11 (about 24 Claude sessions).
 - Pull request descriptions in compiled scripts still copy a "Generated with Claude Code" footer if the recorded run had one (ADR 0035 covers commits only).
 - The Stop hook mentions a repeat one turn late: the search runs in the background after the second run ends, at most once a minute.

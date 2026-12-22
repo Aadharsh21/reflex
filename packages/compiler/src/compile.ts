@@ -1,7 +1,7 @@
 import type { Episode } from '@reflex/core/ir';
 import { asData, type LlmBackend } from '@reflex/llm';
 import { buildPlan, type PlanOptions } from './generalize.ts';
-import { withoutRootCd } from './normalize.ts';
+import { replayable } from './normalize.ts';
 import type { Binding, ScriptPlan } from './plan.ts';
 import { synthesize } from './synth.ts';
 
@@ -215,7 +215,7 @@ export async function compileEpisode(
   recorded: Episode,
   opts: CompileOptions = {},
 ): Promise<CompileResult> {
-  const ep = withoutRootCd(recorded);
+  const ep = replayable(recorded);
   const planOpts: PlanOptions = {};
   if (opts.name) planOpts.name = opts.name;
   if (opts.description) planOpts.description = opts.description;

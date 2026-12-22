@@ -168,6 +168,7 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - [x] A launcher that follows plugin updates, for terminals and git hooks (ADR 0034).
 - [x] Windows CI: the runs on 2026-12-14 and 2026-12-21 failed on timeouts only (30 s test, 10 s hook). Limits on Windows are now 90 s and 60 s. The bundle check now covers `packages/plugin/types`.
 - [x] Full suite on Linux: 1,045 passed, 4 skipped. Hook routing p95 29 ms with 100 scripts.
+- [x] Compiled scripts leave Claude's attribution out of commit messages (ADR 0035). Full suite on Linux with PowerShell 7.5: 1,078 passed, none skipped.
 - [ ] CI green on Windows, merge, tag `v1.0.1`.
 
 ## Windows checks for v1.0.0 (Aadharsh)
@@ -182,7 +183,7 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 
 - Aadharsh: review and merge 1.0.1, update the plugin, then `rfx doctor --terminal`.
 - Live eval on Windows to confirm 11/11 (about 24 Claude sessions).
-- Leave `Co-Authored-By` lines out of commit messages in compiled scripts, or make them a choice: they are copied from the recorded run today.
+- Pull request descriptions in compiled scripts still copy a "Generated with Claude Code" footer if the recorded run had one (ADR 0035 covers commits only).
 - `rfx watch` can leave a file change waiting while a script is still running.
 - `verifyAndPromote` numbers versions by counting files, so a deleted old version could lead to an overwrite.
 - M11 landing page: ask for the host (Netlify or Vercel) and domain before deploying.

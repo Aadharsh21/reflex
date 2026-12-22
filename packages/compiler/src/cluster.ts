@@ -6,7 +6,7 @@ import {
   minhashSimilarity,
   usefulActions,
 } from './fingerprint.ts';
-import { withoutRootCd } from './normalize.ts';
+import { replayable } from './normalize.ts';
 
 /**
  * Repeat detection: episodes whose structure and intent are both similar are linked, and
@@ -95,7 +95,7 @@ export function findRepeats(episodes: Episode[], opts: ClusterOptions = {}): Clu
   const eps = episodes
     .filter(eligible)
     .sort((a, b) => a.startedAt - b.startedAt)
-    .map(withoutRootCd);
+    .map(replayable);
   const fps = eps.map(fingerprint);
   const parent = eps.map((_, i) => i);
   const find = (i: number): number => {

@@ -12,7 +12,7 @@ import {
   promptCandidates,
   typedIn,
 } from './generalize.ts';
-import { withoutRootCd } from './normalize.ts';
+import { replayable } from './normalize.ts';
 import type {
   Binding,
   Condition,
@@ -680,14 +680,14 @@ export function compileCluster(
   // each run on its own as well; the verifier decides which, if any, reproduces every run.
   // When every run had the very same request yet wrote different things (a different bug fixed
   // each time), nothing in the request explains the difference: that is judgment, not a script.
-  const sorted = recorded.map(withoutRootCd).sort((a, b) => b.startedAt - a.startedAt);
+  const sorted = recorded.map(replayable).sort((a, b) => b.startedAt - a.startedAt);
   const asked = new Set(sorted.map((e) => e.prompts.join('\n').trim()));
   const each = sorted.length >= 2 && asked.size > 1 ? fromRepresentatives(sorted, opts) : null;
   return each && holes(each) < holes(aligned) ? each : aligned;
 }
 
 function compileAligned(recorded: Episode[], opts: ClusterCompileOptions): ClusterResult {
-  const episodes = recorded.map(withoutRootCd);
+  const episodes = recorded.map(replayable);
   if (episodes.length < 2)
     return { ok: false, reason: 'A repeat needs at least two recorded runs.' };
   for (const ep of episodes) {

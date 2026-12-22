@@ -101,6 +101,16 @@ describe.each(SETS)('live eval runs in %s', (set) => {
     expect(fits.some((c) => !/1\\?\.4\\?\.0/.test(c.source))).toBe(true);
   });
 
+  it("leaves Claude's co-author line out of commit messages", () => {
+    const release = compileCluster(pair('release-version'));
+    if (!release.ok) throw new Error(release.reason);
+    for (const c of [release, ...(release.alternatives ?? [])]) {
+      expect(c.source).toContain('git commit');
+      for (const text of [c.source, ...c.episodes.map((e) => e.literalSource)])
+        expect(text).not.toMatch(/co-authored-by/i);
+    }
+  });
+
   it("keeps words every run wrote itself literal instead of reading them from one run's files", () => {
     if (!tasksOf(set).includes('sql-migration')) return;
     const sql = compileCluster(pair('sql-migration'));

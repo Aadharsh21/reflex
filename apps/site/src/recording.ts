@@ -1,43 +1,82 @@
 /**
- * One task from the 2026-12-07 live eval, shown step by step. The steps are what Claude did in
- * packages/compiler/test/fixtures/live-eval-5/add-api-route-{0,1}.json, `at` is when each tool
- * call started (seconds), and the script is what the compiler made of those two runs, shortened.
+ * The recordings behind the page: 12 chores from the 2026-12-07 live eval, each done twice by
+ * Claude. They live in packages/compiler/test/fixtures/live-eval-5 and are read at build time.
  */
-export interface Step {
-  tool: string;
-  target: string;
-  /** What the edit put in, split around the value that differs between the runs. */
-  wrote?: [before: string, after: string];
-  at: number;
-}
+export type Kind = 'read' | 'write' | 'run';
 
-export interface Run {
-  route: string;
+export interface Recording {
+  /** Whole run, in seconds. */
   seconds: number;
-  steps: Step[];
+  /** When each tool call started, in seconds, and what kind of call it was. */
+  calls: { at: number; kind: Kind }[];
 }
 
-const steps = (at: [number, number, number, number, number]): Step[] => [
-  { tool: 'Read', target: 'src/routes.js', at: at[0] },
-  { tool: 'Read', target: 'test/routes.test.js', at: at[1] },
-  { tool: 'Edit', target: 'src/routes.js', wrote: ["path: '/", "'"], at: at[2] },
-  { tool: 'Edit', target: 'test/routes.test.js', wrote: ["test('GET /", " answers'"], at: at[3] },
-  { tool: 'PowerShell', target: 'node --test', at: at[4] },
-];
+interface Fixture {
+  startedAt: number;
+  endedAt: number;
+  actions: { tool: string; ts: number }[];
+}
 
-export const RUNS: [Run, Run] = [
-  { route: 'health', seconds: 7.7, steps: steps([1.4, 1.9, 3.9, 5.5, 6.3]) },
-  { route: 'version', seconds: 9.1, steps: steps([1.7, 2.2, 4.1, 5.3, 7.1]) },
-];
+const KINDS: Record<string, Kind> = {
+  Read: 'read',
+  Grep: 'read',
+  Glob: 'read',
+  Edit: 'write',
+  Write: 'write',
+};
 
-/** The third request, which neither recording had. */
-export const HELD_OUT = 'status';
+const seconds = (ms: number) => Math.round(ms / 10) / 100;
 
-/** Median of the two runs above, from that eval's report. */
+export function compactRecording(f: Fixture): Recording {
+  return {
+    seconds: seconds(f.endedAt - f.startedAt),
+    calls: f.actions.map((a) => ({
+      at: seconds(a.ts - f.startedAt),
+      kind: KINDS[a.tool] ?? 'run',
+    })),
+  };
+}
+
+/** What Claude spent on the `add-api-route` chore: the median of its two runs in that eval. */
 export const CLAUDE_TOKENS = 81_384;
 
-export const request = (route: string): [string, string, string] => [
-  'add a GET /',
-  route,
-  ` route to src/routes.js that returns { ok: true, route: '${route}' }, add a test for it to test/routes.test.js, and run the tests with node --test`,
+/** Routes a visitor can pick. Neither recording had them; those added /health and /version. */
+export const ROUTES = ['status', 'metrics', 'orders'];
+
+export const cleanRoute = (typed: string) =>
+  typed
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, '')
+    .slice(0, 16);
+
+/** What the compiled `add-api-route` script prints and writes for a route, in order. */
+export const replay = (route: string): { step: string; adds?: string }[] => [
+  {
+    step: 'edit src/routes.js',
+    adds: `{ method: 'GET', path: '/${route}', handler: () => ({ ok: true, route: '${route}' }) },`,
+  },
+  { step: 'edit test/routes.test.js', adds: `test('GET /${route} answers', () => {` },
+  { step: 'Run the test suite' },
 ];
+
+/** The compiled script, shortened. «» marks what became a parameter. */
+export const SCRIPT = `export default defineReflex({
+  name: 'add-api-route',
+  params: z.object({
+    «route»: z.string().min(1),
+  }),
+  effects: ['read', 'local-write'],
+
+  async run({ params, ps, fs, step }) {
+    await step('edit src/routes.js', () =>
+      fs.edit('src/routes.js', {
+        … path: '/«\${params.route}»' …
+      }));
+    await step('edit test/routes.test.js', () =>
+      fs.edit('test/routes.test.js', {
+        … 'GET /«\${params.route}» answers' …
+      }));
+    await step('Run the test suite',
+      () => ps\`node --test\`);
+  },
+});`;

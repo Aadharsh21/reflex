@@ -1,8 +1,18 @@
-import { Check, Copy } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Check, Copy, Share } from 'lucide-react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { percentFewer } from './bench.ts';
-import { useNumbersMotion, useSceneMotion, useSmoothScroll } from './motion.ts';
-import { CLAUDE_TOKENS, HELD_OUT, RUNS, type Run, request } from './recording.ts';
+import { useNumbersMotion, useRecordMotion, useSmoothScroll, useWallMotion } from './motion.ts';
+import { CLAUDE_TOKENS, cleanRoute, ROUTES, replay, SCRIPT } from './recording.ts';
+import {
+  BarsTile,
+  ClothTile,
+  CodeTile,
+  DiffTile,
+  RecordTile,
+  VerdictTile,
+  WeaveTile,
+  ZeroTile,
+} from './Tiles.tsx';
 import { Wordmark } from './Wordmark.tsx';
 
 const REPO = 'https://github.com/Aadharsh21/reflex';
@@ -37,11 +47,11 @@ export function App() {
       <Header />
       <main id="main">
         <Hero />
-        <Asks />
-        <Scene />
+        <Try />
+        <Steps />
         {DEMO ? <Demo src={DEMO} /> : null}
         <Numbers />
-        <Holds />
+        <Safety />
         <Commands />
         <Install />
       </main>
@@ -51,51 +61,73 @@ export function App() {
 }
 
 function Header() {
+  const [solid, setSolid] = useState(false);
+  useEffect(() => {
+    const look = () => setSolid(scrollY > 24);
+    look();
+    addEventListener('scroll', look, { passive: true });
+    return () => removeEventListener('scroll', look);
+  }, []);
   return (
-    <header className="field">
-      <div className="top wrap">
+    <header className="top" data-solid={solid}>
+      <div className="top-in wrap">
         <a className="brand" href="/" aria-label="Reflex, home">
-          <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
-            <path className="mark-base" d="M6 9h20M6 16h14" />
-            <path className="mark-loud" d="M6 23h8" />
-          </svg>
           Reflex
         </a>
         <nav aria-label="Page">
+          <a className="wide" href="#try">
+            Try it
+          </a>
           <a className="wide" href="#how">
             How it works
           </a>
           <a className="wide" href="#numbers">
             Numbers
           </a>
-          <a className="wide" href="#commands">
-            Commands
-          </a>
           <a href={REPO}>GitHub</a>
         </nav>
+        <a className="button loud small" href="#install">
+          Install
+        </a>
       </div>
     </header>
   );
 }
 
+const WALL = [
+  [RecordTile, CodeTile],
+  [DiffTile, BarsTile],
+  [WeaveTile, VerdictTile],
+  [ZeroTile, ClothTile],
+];
+
 function Hero() {
+  const ref = useRef<HTMLElement>(null);
+  useWallMotion(ref);
   return (
-    <section className="field">
-      <div className="hero wrap">
-        <h1>
-          Claude does it twice. <span>Reflex does it after that.</span>
-        </h1>
-        <div className="hero-side">
+    <section className="hero" ref={ref}>
+      <div className="wall" aria-hidden="true">
+        {WALL.map(([Upper, Lower], i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the wall never changes order
+          <div className="wall-col" key={i}>
+            <div className="tile">{Upper ? <Upper /> : null}</div>
+            <div className="tile">{Lower ? <Lower /> : null}</div>
+          </div>
+        ))}
+      </div>
+      <div className="hero-in wrap">
+        <Wordmark />
+        <div className="intro">
           <p>
-            Reflex is a Claude Code plugin. It compiles the chores you repeat into verified scripts,
-            then runs them from your prompt with no model tokens.
+            Do a chore twice in Claude Code. Reflex turns it into a tested script and runs that from
+            then on, usually for zero tokens.
           </p>
           <div className="actions">
-            <a className="button solid" href="#install">
-              Install the plugin
+            <a className="button loud" href="#try">
+              Try it here
             </a>
-            <a className="button line" href={REPO}>
-              Read the source
+            <a className="button line" href="#install">
+              Install the plugin
             </a>
           </div>
         </div>
@@ -104,161 +136,129 @@ function Hero() {
   );
 }
 
-/** The same request three times: what Claude spent on the first two, and Reflex on the third. */
-function Asks() {
+const STEP_MS = 170;
+
+function Try() {
+  const [typed, setTyped] = useState(ROUTES[0]!);
+  const [route, setRoute] = useState(ROUTES[0]!);
+  // The page is written out finished, so it reads without JavaScript.
+  const lines = replay(route);
+  const end = lines.length + 1;
+  const [shown, setShown] = useState(end);
+  useEffect(() => {
+    if (shown >= end) return;
+    const t = setTimeout(() => setShown(shown + 1), STEP_MS);
+    return () => clearTimeout(t);
+  }, [shown, end]);
+
+  const run = (next: string) => {
+    setTyped(next);
+    setRoute(next);
+    setShown(matchMedia('(prefers-reduced-motion: reduce)').matches ? end : 0);
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (typed) run(typed);
+  };
+
   return (
-    <section className="asks-band" aria-label="One chore, asked three times">
-      <div className="wrap">
-        <div className="asks">
-          {RUNS.map((run, i) => (
-            <Ask key={run.route} run={run} row={i} />
-          ))}
-          <div className="ask third">
-            <p className="ask-text">
-              <b>rfx</b> add a GET /<mark>{HELD_OUT}</mark> route…
-            </p>
-            <div className="strip">
-              <i className="sliver" />
-              <span className="strip-note">The script does the same edits and runs the tests</span>
+    <section className="try wrap" id="try">
+      <div className="try-ask">
+        <h2>Name a route and Reflex adds it</h2>
+        <p>
+          Claude added <code>/health</code>, then <code>/version</code>. Reflex compiled those two
+          runs into one script. Pick the third.
+        </p>
+        <form onSubmit={submit}>
+          <fieldset className="chips">
+            <legend className="sr-only">Routes to try</legend>
+            {ROUTES.map((r) => (
+              <button
+                type="button"
+                className="chip"
+                key={r}
+                aria-pressed={route === r}
+                onClick={() => run(r)}
+              >
+                /{r}
+              </button>
+            ))}
+          </fieldset>
+          <div className="own">
+            <label htmlFor="route">Or type your own</label>
+            <div className="own-row">
+              <span className="own-box">
+                <span aria-hidden="true">/</span>
+                <input
+                  id="route"
+                  value={typed}
+                  onChange={(e) => setTyped(cleanRoute(e.target.value))}
+                  onFocus={(e) => e.target.select()}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  autoComplete="off"
+                  spellCheck={false}
+                  enterKeyHint="go"
+                />
+              </span>
+              <button type="submit" className="button loud" disabled={!typed}>
+                Run it
+              </button>
             </div>
-            <p className="ask-cost">
-              <strong>0</strong> tokens
-            </p>
           </div>
-        </div>
+        </form>
+      </div>
+      <div className="try-out">
+        <p className="prompt">
+          <b>rfx</b> add a GET /<mark>{route}</mark> route…
+        </p>
+        <ol className="log">
+          {lines.map((l, i) => (
+            <li key={l.step} data-on={shown > i}>
+              <Check size={18} aria-hidden="true" />
+              <span>{l.step}</span>
+              {l.adds ? (
+                <code>
+                  +{' '}
+                  {l.adds.split(route).map((part, j) => (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: pieces of one line, in order
+                    <span key={j}>
+                      {j > 0 ? <mark>{route}</mark> : null}
+                      {part}
+                    </span>
+                  ))}
+                </code>
+              ) : null}
+            </li>
+          ))}
+        </ol>
+        <dl className="cost" data-on={shown >= end}>
+          <div>
+            <dt>This run</dt>
+            <dd className="zero">0 tokens</dd>
+          </div>
+          <div>
+            <dt>Claude, each time</dt>
+            <dd>{n(CLAUDE_TOKENS)} tokens</dd>
+          </div>
+        </dl>
+        <p className="sr-only" aria-live="polite">
+          {shown >= end ? `add-api-route done for /${route}, 0 tokens` : ''}
+        </p>
+      </div>
+      <div className="try-foot">
+        <details>
+          <summary>Read the script</summary>
+          <Script />
+        </details>
         <p className="note">
-          A real task from the {day('2026-12-07')} eval. Claude’s figure is the median of its two
-          runs.
+          This is a replay in your browser of a script Reflex compiled on {day('2026-12-07')}.
+          Nothing runs on your machine.
         </p>
       </div>
     </section>
   );
 }
-
-function Ask({ run, row }: { run: Run; row: number }) {
-  return (
-    <div className="ask">
-      <p className="ask-text">
-        add a GET /<mark>{run.route}</mark> route…
-      </p>
-      <div className="strip" aria-hidden="true">
-        {run.steps.map((s, i) => {
-          const end = run.steps[i + 1]?.at ?? run.seconds;
-          const from = i === 0 ? 0 : s.at;
-          return (
-            <i
-              key={`${s.tool}${s.at}`}
-              className="call"
-              style={{ flexGrow: end - from, animationDelay: `${150 + row * 750 + i * 130}ms` }}
-            >
-              <span>{s.tool === 'PowerShell' ? 'Test' : s.tool}</span>
-            </i>
-          );
-        })}
-      </div>
-      <p className="ask-cost">
-        <strong>{n(CLAUDE_TOKENS)}</strong> tokens
-      </p>
-    </div>
-  );
-}
-
-const BEATS = [
-  {
-    name: 'Record',
-    text: 'Plugin hooks write each command, read and edit to a journal on your machine. Secrets are redacted before anything is saved.',
-  },
-  {
-    name: 'Compile',
-    text: 'The two runs are lined up step by step. What stayed the same becomes code, and what changed becomes a parameter.',
-  },
-  {
-    name: 'Verify',
-    text: 'The script replays both recordings in a sandbox that cannot push. If one file comes out different, it is not saved.',
-  },
-  {
-    name: 'Run',
-    text: 'Type rfx in front of the request. A prompt hook runs the script, so the request never reaches the model.',
-  },
-] as const;
-
-function Scene() {
-  const ref = useRef<HTMLElement>(null);
-  useSceneMotion(ref);
-  const figures = [
-    <Recordings key="r" />,
-    <Script key="c" />,
-    <Verdict key="v" />,
-    <Answer key="a" />,
-  ];
-  return (
-    <section className="scene" id="how" ref={ref}>
-      <div className="scene-in wrap">
-        <h2>How two runs become a script</h2>
-        <ol className="beats">
-          {BEATS.map((b, i) => (
-            <li className="beat" key={b.name} data-on={i === 0}>
-              <div className="beat-text">
-                <h3>{b.name}</h3>
-                <p>{b.text}</p>
-              </div>
-              <div className="figure">{figures[i]}</div>
-            </li>
-          ))}
-        </ol>
-      </div>
-    </section>
-  );
-}
-
-function Recordings() {
-  return (
-    <div className="runs">
-      {RUNS.map((run) => (
-        <div className="run" key={run.route}>
-          <p className="run-ask">
-            add a GET /<mark>{run.route}</mark> route…
-          </p>
-          <ol>
-            {run.steps.map((s) => (
-              <li key={s.at}>
-                <b>{s.tool}</b> {s.target}
-                {s.wrote ? (
-                  <code>
-                    + {s.wrote[0]}
-                    <mark>{run.route}</mark>
-                    {s.wrote[1]}
-                  </code>
-                ) : null}
-              </li>
-            ))}
-          </ol>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** The compiled script, shortened. «» marks what became a parameter. */
-const SCRIPT = `export default defineReflex({
-  name: 'add-api-route',
-  params: z.object({
-    «route»: z.string().min(1),
-  }),
-  effects: ['read', 'local-write'],
-
-  async run({ params, ps, fs, step }) {
-    await step('edit src/routes.js', () =>
-      fs.edit('src/routes.js', {
-        … path: '/«\${params.route}»' …
-      }));
-    await step('edit test/routes.test.js', () =>
-      fs.edit('test/routes.test.js', {
-        … 'GET /«\${params.route}» answers' …
-      }));
-    await step('Run the test suite', () => ps\`node --test\`);
-  },
-});`;
 
 const marked = (text: string) =>
   text
@@ -271,93 +271,55 @@ function Script() {
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling region needs keyboard access
     <section className="code" tabIndex={0} aria-label="The compiled script, shortened">
       <pre>
-        <code>
-          {SCRIPT.split(/('[^'\n]*'|\b(?:export default|async|await)\b)/).map((part, i) => {
-            const key = `${i}${part}`;
-            if (i % 2 === 0) return <span key={key}>{marked(part)}</span>;
-            if (part.startsWith("'"))
-              return (
-                <span className="str" key={key}>
-                  {marked(part)}
-                </span>
-              );
-            return (
-              <span className="key" key={key}>
-                {part}
-              </span>
-            );
-          })}
-        </code>
+        <code>{marked(SCRIPT)}</code>
       </pre>
     </section>
   );
 }
 
-function Verdict() {
-  return (
-    <div className="verdict">
-      <table>
-        <thead>
-          <tr>
-            <th scope="col">Replayed against</th>
-            <th scope="col">
-              src/
-              <wbr />
-              routes.js
-            </th>
-            <th scope="col">
-              test/
-              <wbr />
-              routes.test.js
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {RUNS.map((r) => (
-            <tr key={r.route}>
-              <th scope="row">/{r.route}</th>
-              <td>
-                <Same />
-              </td>
-              <td>
-                <Same />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="verdict-line">
-        <strong>add-api-route</strong> verified 2/2, saved to .reflex/scripts
-      </p>
-    </div>
-  );
-}
+const STEPS = [
+  {
+    name: 'Record',
+    Tile: RecordTile,
+    text: 'Reflex keeps a journal of what Claude does, on your machine, with secrets removed. Each groove here is one recorded run.',
+  },
+  {
+    name: 'Compile',
+    Tile: WeaveTile,
+    text: 'Two runs are lined up call by call. What stayed the same becomes code. What changed becomes a parameter.',
+  },
+  {
+    name: 'Verify',
+    Tile: VerdictTile,
+    text: 'The script has to redo both recordings in a sandbox that cannot push. One file off, and it is not saved.',
+  },
+  {
+    name: 'Run',
+    Tile: ZeroTile,
+    text: 'Start a prompt with rfx. The script answers before the request reaches the model.',
+  },
+];
 
-const Same = () => (
-  <span className="same">
-    <Check size={18} aria-hidden="true" /> Same
-  </span>
-);
-
-function Answer() {
-  const [a, route, rest] = request(HELD_OUT);
+function Steps() {
+  const ref = useRef<HTMLElement>(null);
+  useRecordMotion(ref);
   return (
-    <div className="answer">
-      <p className="typed">
-        <b>rfx</b> {a}
-        <mark>{route}</mark>
-        {rest}
-      </p>
-      <pre>
-        <code>{`✓ add-api-route done
-  ✓ edit src/routes.js
-  ✓ edit test/routes.test.js
-  ✓ Run the test suite`}</code>
-      </pre>
-      <p className="spent">
-        <strong>0</strong> model tokens
-      </p>
-    </div>
+    <section className="how wrap" id="how" ref={ref}>
+      <h2>Two runs become one script</h2>
+      <ol className="steps">
+        {STEPS.map(({ name, text, Tile }) => (
+          <li key={name}>
+            <div className="tile">
+              <Tile />
+            </div>
+            <div>
+              <h3>{name}</h3>
+              <p>{text}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -388,166 +350,130 @@ const CHORES: Record<string, string> = {
 
 function Numbers() {
   const ref = useRef<HTMLElement>(null);
-  useNumbersMotion(ref, BENCH.claudeTokens, BENCH.reflexTokens);
-  const most = Math.max(...BENCH.tasks.map((t) => t.claudeTokens));
-  const missed = BENCH.tasks.filter((t) => t.reflexTokens === null);
+  const share = BENCH.reflexTokens / BENCH.claudeTokens;
+  useNumbersMotion(ref, share);
+  const missed = BENCH.tasks.filter((t) => t.reflexTokens === null).length;
   return (
-    <section className="numbers wrap" id="numbers" ref={ref}>
-      <div className="numbers-head">
+    <section className="numbers" id="numbers" ref={ref}>
+      <div className="wrap numbers-in">
         <h2>
-          {percentFewer(BENCH)}% fewer tokens over {BENCH.tasks.length} everyday chores
+          <span className="huge">{percentFewer(BENCH)}%</span> fewer tokens across{' '}
+          {BENCH.tasks.length} everyday chores
         </h2>
-        <p>
-          Claude did each chore twice. Reflex compiled {BENCH.compiled} of them and got{' '}
-          {BENCH.right === BENCH.compiled ? `all ${BENCH.right}` : `${BENCH.right}`} right on a
-          third request it had not seen.{' '}
-          {missed.length > 0 ? `The other ${missed.length} stay with Claude at full price.` : null}
-        </p>
+        <div className="numbers-side">
+          <dl className="bars">
+            <div>
+              <dt>Claude alone</dt>
+              <dd>
+                {n(BENCH.claudeTokens)}
+                <i className="bar bar-claude" />
+              </dd>
+            </div>
+            <div>
+              <dt>With Reflex</dt>
+              <dd>
+                {n(BENCH.reflexTokens)}
+                <i className="bar bar-reflex" style={{ inlineSize: `${share * 100}%` }} />
+              </dd>
+            </div>
+          </dl>
+          <p>
+            Reflex compiled {BENCH.compiled} of the {BENCH.tasks.length} and got{' '}
+            {BENCH.right === BENCH.compiled ? `all ${BENCH.right}` : BENCH.right} right on a request
+            it had not seen.
+            {missed > 0
+              ? ` The other ${missed} stayed with Claude at full price, and that is counted here.`
+              : null}
+          </p>
+          <details>
+            <summary>See all {BENCH.tasks.length} chores</summary>
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Chore</th>
+                  <th scope="col">Claude</th>
+                  <th scope="col">Reflex</th>
+                </tr>
+              </thead>
+              <tbody>
+                {BENCH.tasks.map((t) => (
+                  <tr key={t.name}>
+                    <th scope="row">{CHORES[t.name] ?? t.name}</th>
+                    <td>{n(t.claudeTokens)}</td>
+                    <td>{t.reflexTokens === null ? 'Not compiled' : <b>{n(t.reflexTokens)}</b>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
+          <p className="note">
+            Measured {day(BENCH.date)} with Claude Code {BENCH.claudeVersion}. Compiling costs about{' '}
+            {n(BENCH.compileTokens)} tokens per script, once.{' '}
+            <a href={`${REPO}/blob/main/docs/benchmarks.md`}>Read the report</a>
+          </p>
+        </div>
       </div>
-      <dl className="totals">
-        <div>
-          <dt>Claude alone</dt>
-          <dd>{n(BENCH.claudeTokens)}</dd>
-        </div>
-        <div>
-          <dt>With Reflex</dt>
-          <dd className="with">
-            <span className="sr-only">{n(BENCH.reflexTokens)}</span>
-            <span aria-hidden="true" data-count>
-              {n(BENCH.reflexTokens)}
-            </span>
-          </dd>
-        </div>
-      </dl>
-      <table className="chores">
-        <caption className="sr-only">Tokens for the third request of each chore</caption>
-        <thead className="sr-only">
-          <tr>
-            <th scope="col">Chore</th>
-            <th scope="col">Claude alone</th>
-            <th scope="col">With Reflex</th>
-          </tr>
-        </thead>
-        <tbody>
-          {BENCH.tasks.map((t) => (
-            <tr key={t.name} data-kept={t.reflexTokens === null}>
-              <th scope="row">{CHORES[t.name] ?? t.name}</th>
-              <td className="was">
-                <span className="bar" style={{ inlineSize: `${(t.claudeTokens / most) * 100}%` }}>
-                  {t.reflexTokens === null ? (
-                    <i className="kept" />
-                  ) : (
-                    <>
-                      <i className="fell" />
-                      <i
-                        className="gone"
-                        style={{
-                          transform: `scaleX(${Math.max(0.006, t.reflexTokens / t.claudeTokens)})`,
-                        }}
-                      />
-                    </>
-                  )}
-                </span>
-                <span className="was-n">{n(t.claudeTokens)}</span>
-              </td>
-              <td className="now">
-                {t.reflexTokens === null ? 'Left to Claude' : <b>{n(t.reflexTokens)}</b>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="note">
-        Measured {day(BENCH.date)} on Windows with Claude Code {BENCH.claudeVersion}. Compiling a
-        script costs about {n(BENCH.compileTokens)} tokens, once.{' '}
-        <a href={`${REPO}/blob/main/docs/benchmarks.md`}>See the full report</a>
-      </p>
     </section>
   );
 }
 
-function Holds() {
+function Safety() {
   return (
-    <section className="holds" aria-labelledby="holds-title">
-      <div className="wrap holds-in">
-        <div>
-          <h2 id="holds-title">A script stops before it pushes</h2>
-          <p className="lede">
-            Pushes, publishes and network writes wait for your yes. Everything before them has
-            already run, and nothing is repeated when you answer.
-          </p>
-        </div>
-        <pre className="held">
-          <code>
-            push-main paused before an external effect:{'\n'}
-            {'  '}✓ Run the tests{'\n'}
-            {'  '}next: git push{'\n'}
-            Reply `rfx yes` to run it, or `rfx no` to stop here.{'\n\n'}
-            <b>rfx yes</b>
-          </code>
-        </pre>
-        <ul className="facts">
-          <li>
-            <h3>Recordings stay with you</h3>
-            <p>
-              The journal lives in ~/.reflex. The only model calls are your own Claude Code’s, on
-              your subscription.
-            </p>
-          </li>
-          <li>
-            <h3>Judgment stays with Claude</h3>
-            <p>
-              Reflex refuses to compile work like fixing a new bug. Small decisions inside a script
-              get one capped call, $0.05 at most.
-            </p>
-          </li>
-          <li>
-            <h3>Broken scripts get one repair</h3>
-            <p>
-              The fix has to pass the recorded runs again. If it fails, the old version comes back.
-            </p>
-          </li>
-        </ul>
+    <section className="safety wrap" aria-labelledby="safety-title">
+      <div className="safety-head">
+        <h2 id="safety-title">Scripts ask before they push</h2>
+        <p>
+          Pushes, publishes and network writes wait for your yes. The steps before them are done and
+          will not run again.
+        </p>
       </div>
+      <div className="held">
+        <p>push-main paused before an external effect:</p>
+        <p className="ok">
+          <Check size={18} aria-hidden="true" /> Run the tests
+        </p>
+        <p className="next">next: git push</p>
+        <p>
+          Reply <b>rfx yes</b> to run it, or <b>rfx no</b> to stop here.
+        </p>
+      </div>
+      <ul className="facts">
+        <li>
+          <h3>Recordings stay with you</h3>
+          <p>They live in ~/.reflex. The only model calls are your own Claude Code’s.</p>
+        </li>
+        <li>
+          <h3>Judgment stays with Claude</h3>
+          <p>Reflex will not compile work like fixing a new bug, because the answer changes.</p>
+        </li>
+        <li>
+          <h3>Broken scripts get one repair</h3>
+          <p>The fix must pass the recordings again, or the old version comes back.</p>
+        </li>
+      </ul>
     </section>
   );
 }
 
 const COMMANDS: [string, string][] = [
-  [
-    'rfx standup',
-    'Use one of the 20 scripts that come built in, from your first minute. Others commit, format, or explain why CI failed.',
-  ],
-  [
-    'rfx import',
-    'Read your last 30 days of Claude Code sessions and suggest scripts for what you already repeated.',
-  ],
-  [
-    'rfx tweak add-api-route "also run the linter"',
-    'Change a script in words. The new version is checked against the old recordings.',
-  ],
-  [
-    'rfx chain ship check commit pr',
-    'Join scripts into one. Outputs pass along, and mismatched types are caught when you make it.',
-  ],
-  [
-    'rfx on git:post-commit run affected-tests',
-    'Run a script on a git hook, a file change, a schedule, or when Claude finishes a turn.',
-  ],
-  ['rfx ui', 'Open the local dashboard to see tokens saved in your own sessions, run by run.'],
+  ['standup', 'One of 20 scripts that come built in, ready from your first minute.'],
+  ['import', 'Reads your last 30 days of sessions and suggests scripts for what you repeated.'],
+  ['tweak', 'Changes a script in plain words, then checks it against the old recordings.'],
+  ['chain', 'Joins scripts into one, such as check, commit, then open a pull request.'],
+  ['on', 'Runs a script on a git hook, a file change or a schedule.'],
+  ['ui', 'Opens a local dashboard of the tokens you saved.'],
 ];
 
 function Commands() {
   return (
     <section className="commands wrap" id="commands">
-      <h2>More you can type after rfx</h2>
+      <h2>Six more things to type</h2>
       <dl>
         {COMMANDS.map(([cmd, what]) => (
           <div key={cmd}>
             <dt>
               <code>
-                <b>rfx</b>
-                {cmd.slice(3)}
+                <b>rfx</b> {cmd}
               </code>
             </dt>
             <dd>{what}</dd>
@@ -560,7 +486,12 @@ function Commands() {
 
 function Install() {
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [canSend, setCanSend] = useState(false);
   const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // Claude Code is on a computer, so a phone can pass the commands along.
+    setCanSend('share' in navigator && matchMedia('(pointer: coarse)').matches);
+  }, []);
   useEffect(() => {
     if (state === 'idle') return;
     const t = setTimeout(() => setState('idle'), 2400);
@@ -571,41 +502,57 @@ function Install() {
       await navigator.clipboard.writeText(INSTALL);
       setState('copied');
     } catch {
-      // Clipboard access can be blocked; select the text so Ctrl+C works.
+      // Clipboard access can be blocked; select the text so it can be copied by hand.
       if (box.current) getSelection()?.selectAllChildren(box.current);
       setState('failed');
     }
   };
+  // Closing the share sheet rejects, and there is nothing to do about it.
+  const send = () => navigator.share({ title: 'Install Reflex', text: INSTALL }).catch(() => {});
   return (
-    <section className="install field" id="install">
-      <div className="wrap">
+    <section className="install" id="install">
+      <div className="wrap install-in">
         <h2>Install Reflex in two commands</h2>
         <div className="terminal">
           <pre>
-            <code ref={box}>{INSTALL}</code>
+            <code ref={box}>
+              {INSTALL.split('\n').map((line) => (
+                <span key={line}>{line}</span>
+              ))}
+            </code>
           </pre>
-          <button type="button" className="button solid" onClick={copy}>
-            {state === 'copied' ? (
-              <Check size={18} aria-hidden="true" />
-            ) : (
-              <Copy size={18} aria-hidden="true" />
-            )}
-            <span aria-live="polite">
-              {state === 'copied'
-                ? 'Copied'
-                : state === 'failed'
-                  ? 'Press Ctrl+C'
-                  : 'Copy commands'}
-            </span>
-          </button>
+          <div className="actions">
+            <button type="button" className="button loud" onClick={copy}>
+              {state === 'copied' ? (
+                <Check size={18} aria-hidden="true" />
+              ) : (
+                <Copy size={18} aria-hidden="true" />
+              )}
+              <span aria-live="polite">
+                {state === 'copied'
+                  ? 'Copied'
+                  : state === 'failed'
+                    ? 'Selected, copy it'
+                    : 'Copy commands'}
+              </span>
+            </button>
+            {canSend ? (
+              <button type="button" className="button line" onClick={send}>
+                <Share size={18} aria-hidden="true" />
+                Send to my computer
+              </button>
+            ) : null}
+          </div>
         </div>
-        <p>
-          Restart Claude Code, then type <code>rfx doctor</code> in the prompt to check the setup.
-          You need Node.js 24 or newer, and Git for Windows if you are on Windows.
-        </p>
-        <a href={`${REPO}#quick-start-your-first-script-in-under-10-minutes`}>
-          Make your first script
-        </a>
+        <div className="after">
+          <p>
+            Restart Claude Code, then type <code>rfx doctor</code> to check the setup. You need
+            Node.js 24, and Git for Windows if you are on Windows.
+          </p>
+          <a href={`${REPO}#quick-start-your-first-script-in-under-10-minutes`}>
+            Make your first script
+          </a>
+        </div>
       </div>
     </section>
   );
@@ -613,20 +560,15 @@ function Install() {
 
 function Footer() {
   return (
-    <footer className="foot">
-      <div className="wrap">
-        <div className="foot-row">
-          <p>
-            Built by <a href="https://github.com/Aadharsh21">Aadharsh Arunn</a>
-          </p>
-          <p>
-            <a href={`${REPO}/blob/main/LICENSE.md`}>FSL-1.1-ALv2 licence</a>
-            <a href={`${REPO}/blob/main/CHANGELOG.md`}>Changelog</a>
-            <a href={`${REPO}/issues`}>Report a problem</a>
-          </p>
-        </div>
-        <Wordmark />
-      </div>
+    <footer className="foot wrap">
+      <p>
+        Built by <a href="https://github.com/Aadharsh21">Aadharsh Arunn</a>
+      </p>
+      <p>
+        <a href={`${REPO}/blob/main/LICENSE.md`}>FSL-1.1-ALv2 licence</a>
+        <a href={`${REPO}/blob/main/CHANGELOG.md`}>Changelog</a>
+        <a href={`${REPO}/issues`}>Report a problem</a>
+      </p>
     </footer>
   );
 }

@@ -145,15 +145,30 @@ export function createSandbox(
   }
 }
 
-/** Content hash of every file, ignoring `.git` and `node_modules`. */
+/**
+ * Content hash of every file, ignoring `.git` and `node_modules`. Where git itself stores CRLF text
+ * as LF (`core.autocrlf`, on by default in Git for Windows), so does the hash: there `sed -i` leaves
+ * LF and an edit keeps CRLF, and git sees no difference. Everywhere else every byte counts.
+ */
 export function treeDigest(dir: string): Map<string, string> {
   const out = new Map<string, string>();
+  const autocrlf = existsSync(join(dir, '.git'))
+    ? tryGit(dir, ['config', '--get', 'core.autocrlf'])
+    : null;
+  const gitDropsCr = autocrlf === 'true' || autocrlf === 'input';
+  const content = (p: string) => {
+    const raw = readFileSync(p);
+    // Like git, leave binary files alone: a NUL byte, or a CR that does not end a line.
+    if (!gitDropsCr || !raw.includes('\r\n') || raw.includes(0)) return raw;
+    const text = raw.toString('latin1');
+    return /\r(?!\n)/.test(text) ? raw : Buffer.from(text.replaceAll('\r\n', '\n'), 'latin1');
+  };
   const walk = (d: string) => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       if (e.name === '.git' || e.name === 'node_modules') continue;
       const p = join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else if (e.isFile()) out.set(relative(dir, p).split(sep).join('/'), sha256(readFileSync(p)));
+      else if (e.isFile()) out.set(relative(dir, p).split(sep).join('/'), sha256(content(p)));
     }
   };
   walk(dir);

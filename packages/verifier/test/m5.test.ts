@@ -102,8 +102,14 @@ describe('M5: a task done twice becomes one verified script', () => {
   // with its PowerShell steps written as Bash).
   const bump = (v: string) =>
     `bump the version to ${v}, add a "## ${v}" changelog heading, commit and tag it`;
+  // What Claude writes for the sed at hand: macOS needs a suffix after `-i`, and has no `0,/re/`
+  // and no `\n` in the new text.
+  const sedFiles = (from: string, to: string) =>
+    process.platform === 'darwin'
+      ? `sed -i '' 's/"version": "${from}"/"version": "${to}"/' package.json && sed -i '' 's/^## ${from}$/## ${to}\\\n\\\n## ${from}/' CHANGELOG.md`
+      : `sed -i 's/"version": "${from}"/"version": "${to}"/' package.json && sed -i '0,/^## ${from}$/s//## ${to}\\n\\n## ${from}/' CHANGELOG.md`;
   const sedBump = (from: string, to: string) =>
-    `sed -i 's/"version": "${from}"/"version": "${to}"/' package.json && sed -i '0,/^## ${from}$/s//## ${to}\\n\\n## ${from}/' CHANGELOG.md && git diff && git add package.json CHANGELOG.md && git commit -qm "chore: release ${to}" && git tag v${to} && git log --oneline --decorate -3`;
+    `${sedFiles(from, to)} && git diff && git add package.json CHANGELOG.md && git commit -qm "chore: release ${to}" && git tag v${to} && git log --oneline --decorate -3`;
   const firstRuns: Record<string, RecordedStep[]> = {
     'sed after a cat': [
       {

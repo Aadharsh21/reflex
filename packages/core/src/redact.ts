@@ -47,6 +47,10 @@ const RULES: Rule[] = [
   { id: 'google_api_key', re: /\bAIza[0-9A-Za-z_-]{35}\b/g, group: 0 },
   { id: 'google_oauth_token', re: /\bya29\.[0-9A-Za-z_-]{20,}/g, group: 0 },
   { id: 'google_client_secret', re: /\bGOCSPX-[0-9A-Za-z_-]{20,}/g, group: 0 },
+  { id: 'gitlab_token', re: /\bgl(?:pat|dt|rt|cbt|ptt)-[A-Za-z0-9_-]{20,}/g, group: 0 },
+  { id: 'huggingface_token', re: /\bhf_[A-Za-z0-9]{30,}\b/g, group: 0 },
+  { id: 'digitalocean_token', re: /\bdo[opr]_v1_[a-f0-9]{64}\b/g, group: 0 },
+  { id: 'sendgrid_key', re: /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{32,}/g, group: 0 },
   { id: 'npm_token', re: /\bnpm_[A-Za-z0-9]{36}\b/g, group: 0 },
   {
     id: 'jwt',
@@ -79,6 +83,30 @@ const RULES: Rule[] = [
       'gi',
     ),
     group: 5,
+  },
+  {
+    // `--password hunter2`, `--api-key=abc`: the value of a secret-named flag.
+    id: 'flag_secret',
+    re: new RegExp(
+      String.raw`(?<![\w-])(--(?:[a-z]+-)?(?:${QUOTED_KEY}))(=|\s+)(["']?)([^\s"'\`;&|$<>-][^\s"'\`;&|]{3,})\3`,
+      'gi',
+    ),
+    group: 4,
+  },
+  {
+    // `curl -u name:password`.
+    id: 'basic_auth',
+    re: /\b(curl\b[^\n|;&]*?\s(?:-u|--user)[= ]?\s*["']?)([^\s:"'$]+):([^\s"'$]{3,})/g,
+    group: 3,
+  },
+  {
+    // A YAML or config line that is only `password: value`. Types (`password: string`) are code.
+    id: 'config_secret',
+    re: new RegExp(
+      String.raw`^([ \t]*(?:- )?)(${QUOTED_KEY})(:[ \t]+)(?!(?:string|number|boolean|any|unknown|null|undefined|true|false|none|required|optional)\b)([^\s"'\`$<>{}()[\],;]{6,})[ \t]*$`,
+      'gim',
+    ),
+    group: 4,
   },
 ];
 

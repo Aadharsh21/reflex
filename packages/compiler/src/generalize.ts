@@ -60,6 +60,9 @@ const SEMVER = /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const PROSE_FILE =
   /(?:\.(?:md|mdx|txt|rst|adoc)|(?:^|\/)(?:CHANGELOG|README|NOTES|HISTORY|RELEASE[_-]?NOTES)[^/]*)$/i;
 
+/** `api.js`, `users.test.ts`; not `1.4.0` or `0002_add_email.sql`, whose numbers may move on. */
+const FILE_NAME = /^[A-Za-z_][A-Za-z_.-]*\.[A-Za-z][A-Za-z0-9]{0,4}$/;
+
 function isSpecific(tok: string): boolean {
   return /[0-9A-Z./_@:-]/.test(tok) && tok.length >= 2;
 }
@@ -410,8 +413,8 @@ export interface PlanOptions {
    */
   state?: string[];
   /**
-   * Words every run wrote but some run never read anywhere (`COLUMN` in `ADD COLUMN`): the
-   * agent's own wording, kept literal, never derived from a read only this run made.
+   * Words every run wrote but some run never read anywhere (`COLUMN` in `ADD COLUMN`), and
+   * file names every run wrote: kept literal, never derived from this run's reads.
    */
   own?: string[];
 }
@@ -420,6 +423,10 @@ export interface PlanOptions {
  * Words written the same in every run (commands, written files, edits) that at least one run
  * never saw in any output: the agent wrote them itself, so they belong in the script as text,
  * not pulled out of a file only some runs read.
+ *
+ * A file name written the same in every run is a constant too, even when every run saw it
+ * (`cd src && sed ... api.js` after a search that listed it). Its place in a search result
+ * depends on what was searched for, so a rule learned from one run fails on the next (ADR 0040).
  */
 export function ownWords(episodes: Episode[]): string[] {
   const written = (ep: Episode) =>
@@ -439,7 +446,7 @@ export function ownWords(episodes: Episode[]): string[] {
   return [...words].filter(
     (w) =>
       rest.every((t) => new RegExp(`(?<![\\w.-])${escapeRe(w)}(?![\\w-])`).test(t)) &&
-      outputs.some((o) => !o.includes(w)),
+      (FILE_NAME.test(w) || outputs.some((o) => !o.includes(w))),
   );
 }
 

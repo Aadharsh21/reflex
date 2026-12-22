@@ -121,6 +121,20 @@ describe.each(SETS)('live eval runs in %s', (set) => {
       expect(c.source).toContain('ADD COLUMN');
     }
   });
+
+  it("keeps file names every run used instead of finding them by one run's search result", () => {
+    // Sixth live eval: one run used sed in src/, the other a PowerShell loop. Both named the same
+    // three files, and each draft read some of them from text around the other function's name.
+    if (set !== 'live-eval-6') return;
+    const rename = compileCluster(pair('rename-function'));
+    if (!rename.ok) throw new Error(rename.reason);
+    const all = [rename, ...(rename.alternatives ?? [])];
+    expect(all).toHaveLength(2);
+    for (const c of all) {
+      expect(c.plan.bindings.map((b) => b.kind)).toEqual(['param', 'param']);
+      for (const file of ['api.js', 'cli.js', 'users.js']) expect(c.source).toContain(file);
+    }
+  });
 });
 
 describe('sameRequest', () => {

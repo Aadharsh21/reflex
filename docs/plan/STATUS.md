@@ -1,6 +1,6 @@
 # Reflex: Status
 
-Last updated: 2026-12-10
+Last updated: 2026-12-22
 
 ## Understanding (10 lines)
 
@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6, except that M10 (eval harnes
 
 ## Current milestone
 
-M12 (v1.0.0), prepared on branch `claude/project-thread-2x9y7h`: README rewritten around marketplace install and a 10-minute quick start, editor types for scripts (ADR 0032), all versions at 1.0.0, changelog and release notes drafted. Not tagged yet: the tag waits for Aadharsh's Windows marketplace check (below) and green CI. M11 (landing page) still needs the host and domain from Aadharsh; the M10 known weakness and the next live eval stay open.
+1.0.0 is released (tag `v1.0.0` on 2026-12-21, GitHub release on 2026-12-22). 1.0.1 is a fix release from a full audit, on branch `claude/project-thread-qal7lh`, waiting for review. M11 (landing page) needs the host and domain from Aadharsh.
 
 Plan as written before building M12:
 1. Types: emit runtime and kit declarations with tsc, ship them with zod's declarations in the plugin, copy them next to each script library with a tsconfig that maps the imports. Prove with tsc on compiled, scaffolded, chained and built-in scripts.
@@ -139,7 +139,7 @@ Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtim
 - [x] Third Windows live eval (2026-12-06): 10/11 compiled again, 10/10 right, all zero-token; rename-function now compiles. The miss moved to sql-migration: Claude listed the files with a `for` loop, which was classified `unknown`, so verification could only replay it (inconclusive). Loops and branches are now classified by their body; recordings are fixture set `live-eval-5`.
 - [x] Fixed (2026-12-10): a script built from one run could read a file only that run had (sql-migration's run 2 read `0002_add_email.sql` to find the word COLUMN). Words every run wrote the same way, that some run never saw in any output, now stay literal (`ownWords`); tests cover it on every live-eval set. Offline replay of all five sets passes.
 - [ ] Next live eval to confirm 11/11.
-- [x] CI trimmed to fit the free Actions allowance (ADR 0029): Linux and Windows on every push, macOS weekly or by hand; docs-only changes skip CI. GitHub stopped CI on 2026-12-05 when the month's allowance ran out; it resumes at the next billing cycle, or sooner if Aadharsh adds a budget.
+- [x] CI trimmed to fit the free Actions allowance (ADR 0029): Linux and Windows on every push, macOS weekly or by hand; docs-only changes skip CI. GitHub stopped CI on 2026-12-05 when the month's allowance ran out; it has run again since the repository went public on 2026-12-14.
 
 ## M10 plan (as written before building)
 
@@ -156,9 +156,19 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - [x] F12.1 README: install, quick start (first script in under 10 minutes), how it works with a diagram, measured numbers, where it does not help, commands, configuration, FAQ, author. Marketplace commands checked against the Claude Code plugin docs (2026-12-10). No demo GIF yet: it needs a real recording.
 - [x] Editor types (ADR 0032): `packages/plugin/types` built by `pnpm build`; `rfx new/save/accept/eject/chain` copy them next to the library with a tsconfig. tsc passes on a compiled-style script, the `rfx new` template, a chain and all 20 built-ins, and reports a wrong property.
 - [x] Versions 1.0.0 (all package.json, plugin.json, marketplace.json); CHANGELOG 1.0.0; release notes in `docs/releases/v1.0.0.md`.
-- [ ] F12.2 Windows check by Aadharsh: install from the marketplace on Windows and run the quick start (see "Windows checks for v1.0.0").
-- [ ] F12.3 Tag `v1.0.0` and publish the GitHub release once CI is green on the tag.
+- [x] F12.2 Windows checks: installed from the marketplace and all five checks below passed (2026-12-21).
+- [x] F12.3 Tag `v1.0.0` (2026-12-21) and GitHub release (2026-12-22).
 - [ ] Demo GIF or short video for the README, recorded from a real session.
+
+### 1.0.1 audit fixes (2026-12-22)
+- [x] Effect classification: `find -delete/-exec`, `fd -x`, `awk` and `sed` writes, `sort -o`, `yq -i`, `git --output` and others were reads, so `--dry-run` would have run them. Table tests added.
+- [x] Redaction: 7 more kinds of secret, with normal-text cases.
+- [x] HEAD capture follows worktrees and packed refs.
+- [x] "The same with X" is a repeat; scripts are safe to run twice; several `rfx` lines say which ran (ADR 0033).
+- [x] A launcher that follows plugin updates, for terminals and git hooks (ADR 0034).
+- [x] Windows CI: the runs on 2026-12-14 and 2026-12-21 failed on timeouts only (30 s test, 10 s hook). Limits on Windows are now 90 s and 60 s. The bundle check now covers `packages/plugin/types`.
+- [x] Full suite on Linux: 1,045 passed, 4 skipped. Hook routing p95 29 ms with 100 scripts.
+- [ ] CI green on Windows, merge, tag `v1.0.1`.
 
 ## Windows checks for v1.0.0 (Aadharsh)
 
@@ -170,7 +180,11 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 
 ## Next
 
-- Aadharsh: the Windows checks above, then tag v1.0.0.
+- Aadharsh: review and merge 1.0.1, update the plugin, then `rfx doctor --terminal`.
+- Live eval on Windows to confirm 11/11 (about 24 Claude sessions).
+- Leave `Co-Authored-By` lines out of commit messages in compiled scripts, or make them a choice: they are copied from the recorded run today.
+- `rfx watch` can leave a file change waiting while a script is still running.
+- `verifyAndPromote` numbers versions by counting files, so a deleted old version could lead to an overwrite.
 - M11 landing page: ask for the host (Netlify or Vercel) and domain before deploying.
 
 ## Assumptions made
@@ -186,10 +200,10 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - M6 live check passed on Windows (Claude Code 2.1.332, 2026-11-28): `rfx bump the minor version` was blocked by the hook, ran `bump-version-npm` in 0.6 to 0.7 s and showed the result with no model turn. Claude Code labels it "UserPromptSubmit operation blocked by hook"; that prefix is Claude Code's and cannot be changed. `/reflex:run <task>` was blocked by the expansion hook too, and `/cost` stayed at 0 input and 0 output tokens ($0.0000) across four routed prompts. Both M6 live checks for zero tokens passed. Still to measure: how many tokens a nudged prompt saves (M10 eval).
 - Built-ins have not been run live yet; `rfx commit` and `rfx pr` need a live check of their AI call, and `ci-failure` of real `gh` output on Windows.
 - Built-in routing prefers asking to guessing on phrasing it has not seen (20% run on the held-out set, 68% with the one-word offer); more examples from real use will raise it.
-- Editor types (ADR 0032) are tested with tsc on Linux; not yet opened in VS Code on Windows.
+- Editor types (ADR 0032) are tested with tsc on Linux; checked in VS Code on Windows on 2026-12-21.
 - A task that started from uncommitted changes verifies as "inconclusive" (ADR 0009); the draft is kept for review.
 
-- Offline, three task shapes are still refused: sed patterns with an escaped old value, next-number sequences (migrations), bulleted command output. Fixing them waits for the live run, so the compiler is not tuned to guesses about how Claude works.
+- A script whose recorded run did everything in one shell line (`sed ... && git commit`) has no already-done guard (ADR 0033).
 
 ## Open questions for Aadharsh
 

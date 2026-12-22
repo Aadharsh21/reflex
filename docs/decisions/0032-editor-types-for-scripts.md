@@ -26,4 +26,4 @@ Scripts import `@aadharsh21/reflex/runtime` (and sometimes `@aadharsh21/reflex/k
 - Compiled, scaffolded, chained and built-in scripts type-check with `tsc` against the shipped types (`packages/cli/test/editor-types.test.ts`), and a wrong property is reported.
 - Scripts that import `node:` modules need `@types/node` in the repository (or globally) for full editor types. Compiled scripts do not import them.
 - Libraries made before 1.0.0 get types the next time `rfx` writes a script there.
-- Not yet checked in VS Code on Windows (path mapping with backslash paths should be fine, since the tsconfig uses relative POSIX paths).
+- Checked in VS Code on Windows on 2026-12-21.

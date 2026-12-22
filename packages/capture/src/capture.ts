@@ -11,6 +11,7 @@ import {
   type TruncatedText,
 } from '@reflex/core/journal';
 import { Redactor } from '@reflex/core/redact';
+import { readHead } from './context.ts';
 
 /** Strings longer than this are stored as a digest with head and tail. */
 export const DEFAULT_MAX_TEXT = 16 * 1024;
@@ -106,21 +107,15 @@ function pathsIn(input: Record<string, unknown>): string[] {
   return out;
 }
 
-/** Read `.git/HEAD` without spawning git (hooks must stay fast). */
+/**
+ * The commit checked out in the repository around `cwd`, without spawning git (hooks must stay
+ * fast). Follows worktrees and packed refs: a branch name instead of a commit would later mean
+ * a newer commit, and verification would rebuild the wrong starting point.
+ */
 export function readGitHead(cwd: string): string | null {
   let dir = cwd;
   for (let i = 0; i < 32; i++) {
-    const head = join(dir, '.git', 'HEAD');
-    if (existsSync(head)) {
-      try {
-        const ref = readFileSync(head, 'utf8').trim();
-        if (!ref.startsWith('ref: ')) return ref;
-        const refFile = join(dir, '.git', ref.slice(5));
-        return existsSync(refFile) ? readFileSync(refFile, 'utf8').trim() : ref.slice(5);
-      } catch {
-        return null;
-      }
-    }
+    if (existsSync(join(dir, '.git'))) return readHead(dir).sha;
     const parent = dirname(dir);
     if (parent === dir) return null;
     dir = parent;

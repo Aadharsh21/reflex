@@ -3,6 +3,7 @@ import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir } from '@reflex/core/testing';
 import { afterEach, describe, expect, it } from 'vitest';
+import { readGitHead } from '../src/capture.ts';
 import { readHead, refreshedWithin, refreshScripts, sessionContext } from '../src/context.ts';
 
 const cleanups: (() => void)[] = [];
@@ -117,6 +118,15 @@ describe('session context', () => {
     const plain = tempDir('reflex-ctx-');
     cleanups.push(plain.cleanup);
     expect(readHead(plain.dir)).toEqual({ sha: null, branch: null });
+
+    // What a recorded task starts from is always a commit, never a branch name.
+    git(dir, 'pack-refs', '--all');
+    git(dir, 'commit', '-q', '--allow-empty', '-m', 'main moves on');
+    git(dir, 'pack-refs', '--all');
+    mkdirSync(join(dir, 'wt', 'src'), { recursive: true });
+    expect(readGitHead(join(dir, 'wt', 'src'))).toBe(sha);
+    expect(readGitHead(dir)).toBe(git(dir, 'rev-parse', 'HEAD'));
+    expect(readGitHead(dir)).not.toBe(sha);
   });
 
   it('refreshes at most once in a while, and the repo map only when there is one', () => {

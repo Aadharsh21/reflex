@@ -183,6 +183,7 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - Aadharsh: review and merge 1.0.1, update the plugin, then `rfx doctor --terminal`.
 - Live eval on Windows to confirm 11/11 (about 24 Claude sessions).
 - Leave `Co-Authored-By` lines out of commit messages in compiled scripts, or make them a choice: they are copied from the recorded run today.
+- The Stop hook mentions a repeat one turn late: the search runs in the background after the second run ends, at most once a minute.
 - `rfx watch` can leave a file change waiting while a script is still running.
 - `verifyAndPromote` numbers versions by counting files, so a deleted old version could lead to an overwrite.
 - M11 landing page: ask for the host (Netlify or Vercel) and domain before deploying.

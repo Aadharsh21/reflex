@@ -318,6 +318,61 @@ function passthrough(ctx: Ctx, args: string[]): string {
   return `${r.stdout ?? ''}${r.stderr ?? ''}`.trimEnd() || `rfx ${args.join(' ')} finished.`;
 }
 
+/** Commands that compile and verify recorded runs: they can take longer than the prompt hook may. */
+const SLOW = new Set(['accept', 'save']);
+const SLOW_WAIT_MS = 23_000;
+const JOB_MS = 30 * 60_000;
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/**
+ * Run a slow command in its own process and answer with its output if it ends in time. If not,
+ * it goes on, and the same prompt sent again picks up its answer.
+ */
+async function passthroughSlow(ctx: Ctx, args: string[], waitMs: number): Promise<string> {
+  const dir = join(homePaths(ctx.env).root, 'jobs');
+  const base = join(dir, sha256(`${findRepoRoot(ctx.cwd)}\0${args.join('\0')}`).slice(0, 16));
+  mkdirSync(dir, { recursive: true });
+  let pid: number | undefined;
+  try {
+    const job = JSON.parse(readFileSync(`${base}.json`, 'utf8')) as { pid: number; at: number };
+    if (Date.now() - job.at < JOB_MS) pid = job.pid;
+  } catch {}
+  if (pid === undefined) {
+    const log = openSync(`${base}.log`, 'w');
+    const child = spawn(process.execPath, [distFile('rfx.mjs'), ...args], {
+      cwd: ctx.cwd,
+      detached: true,
+      stdio: ['ignore', log, log],
+      windowsHide: true,
+      env: { ...ctx.env, NO_COLOR: '1', REFLEX_NO_TIPS: '1', REFLEX_PASSTHROUGH: '1' },
+    });
+    closeSync(log);
+    child.on('error', () => {});
+    if (child.pid === undefined) return `Could not start rfx ${args.join(' ')}.`;
+    child.unref();
+    pid = child.pid;
+    writeFileSync(`${base}.json`, JSON.stringify({ pid, at: Date.now() }));
+  }
+  const deadline = Date.now() + waitMs;
+  while (alive(pid)) {
+    if (Date.now() >= deadline)
+      return `Still compiling and checking the recorded runs. This goes on in the background.\nSend \`rfx ${args.join(' ')}\` again to see the result.`;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const out = readFileSync(`${base}.log`, 'utf8').trimEnd();
+  rmSync(`${base}.json`, { force: true });
+  rmSync(`${base}.log`, { force: true });
+  return out || `rfx ${args.join(' ')} finished.`;
+}
+
 function splitArgs(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) out.push(m[1] ?? m[2] ?? m[3]!);
@@ -346,6 +401,14 @@ export async function resolvePrompt(
   if (args.length === 0)
     return say('Type `rfx <task>` to run a script, or `rfx list` to see them.');
   if (args[0] === 'edit') return say(`Open it in your editor from a terminal: rfx ${trimmed}`);
+  if (SLOW.has(args[0]!))
+    return say(
+      await passthroughSlow(
+        ctx,
+        args,
+        opts.waitMs ?? Number(ctx.env.REFLEX_PROMPT_WAIT_MS ?? SLOW_WAIT_MS),
+      ),
+    );
   if (PASSTHROUGH.has(args[0]!)) return say(passthrough(ctx, args));
 
   const cards = await refreshCards(ctx.cwd, ctx.env);

@@ -43,7 +43,7 @@ To update later: `claude plugin marketplace update reflex`, then restart Claude 
 ## Quick start: your first script in under 10 minutes
 
 1. **Do a chore with Claude, twice.** In any git repository, ask Claude Code for something you do often, for example *"bump the version to 1.4.0 and add a changelog entry"*. Later, ask for the same thing with a different value (*"... to 1.5.0"*, or just *"the same with 1.5.0"*). Reflex records both runs in the background.
-2. **Accept the suggestion.** At the end of the second turn Reflex says it found a repeat. Type `rfx suggest` to see it, and `rfx accept <id>` to compile and verify it. To keep a task you did only once, type `/reflex:save` right after it.
+2. **Accept the suggestion.** Reflex looks for repeats in the background and mentions a new one at the end of a later turn. You don't have to wait: type `rfx suggest` to see it, and `rfx accept <id>` to compile and verify it. To keep a task you did only once, type `/reflex:save` right after it.
 3. **Run it for zero tokens.** Next time, type the request with `rfx` in front:
 
    ```text

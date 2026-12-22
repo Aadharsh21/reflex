@@ -4,6 +4,10 @@
 
 Reflex is a Claude Code plugin. It records what Claude does in your repositories, notices when you ask for the same kind of task again, and compiles the recorded runs into a readable TypeScript script with typed parameters. Before a script is saved, Reflex replays it against the recorded runs in a sandbox and keeps it only if it does exactly what Claude did. After that, `rfx <the task in plain words>` runs the script straight from the prompt, with no model call. The few steps that really need judgment get a small, budgeted Claude call; pushes and other outside effects always ask first.
 
+![Claude Code bumps a version twice, Reflex saves the task as a script, and the third version bump runs in 0.6 seconds with zero tokens](docs/demo.gif)
+
+*A real session on Windows. Claude's two runs took 194k and 120k tokens, most of them cached input; the replay took none. Waits are sped up where marked, and the replay is in real time.*
+
 ## Numbers
 
 Measured 2026-12-07 with the eval harness in this repo (`pnpm eval`): 12 everyday chores, each in its own fixture repository. Claude Code did each chore twice from scratch, Reflex compiled the two runs into a script, then a third, held-out variant was run.

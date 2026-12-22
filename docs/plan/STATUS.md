@@ -153,12 +153,12 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 6. Tested offline end to end with a stand-in `claude` that does each task's scripted steps and sends the real plugin hooks.
 
 ### M12 Polish and v1.0 (in progress)
-- [x] F12.1 README: install, quick start (first script in under 10 minutes), how it works with a diagram, measured numbers, where it does not help, commands, configuration, FAQ, author. Marketplace commands checked against the Claude Code plugin docs (2026-12-10). No demo GIF yet: it needs a real recording.
+- [x] F12.1 README: install, quick start (first script in under 10 minutes), how it works with a diagram, measured numbers, where it does not help, commands, configuration, FAQ, author. Marketplace commands checked against the Claude Code plugin docs (2026-12-10). Demo GIF recorded from a real session on Windows (2026-12-22, Claude Code 2.1.353).
 - [x] Editor types (ADR 0032): `packages/plugin/types` built by `pnpm build`; `rfx new/save/accept/eject/chain` copy them next to the library with a tsconfig. tsc passes on a compiled-style script, the `rfx new` template, a chain and all 20 built-ins, and reports a wrong property.
 - [x] Versions 1.0.0 (all package.json, plugin.json, marketplace.json); CHANGELOG 1.0.0; release notes in `docs/releases/v1.0.0.md`.
 - [x] F12.2 Windows checks: installed from the marketplace and all five checks below passed (2026-12-21).
 - [x] F12.3 Tag `v1.0.0` (2026-12-21) and GitHub release (2026-12-22).
-- [ ] Demo GIF or short video for the README, recorded from a real session.
+- [x] Demo GIF for the README (`docs/demo.gif`), recorded from a real session on Windows on 2026-12-22. Waits are sped up where marked; the home folder and Claude Code's account notices are hidden.
 
 ### 1.0.1 audit fixes (2026-12-22)
 - [x] Effect classification: `find -delete/-exec`, `fd -x`, `awk` and `sed` writes, `sort -o`, `yq -i`, `git --output` and others were reads, so `--dry-run` would have run them. Table tests added.

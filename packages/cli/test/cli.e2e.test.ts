@@ -1378,7 +1378,12 @@ describe('triggers (M8)', () => {
     // The script writes its file before it exits, and the watcher logs only after that.
     const stamped = 'file:docs/**/*.md → stamp: ok';
     await waitFor(() => log.includes(stamped));
-    watcher.kill();
+    if (watcher.exitCode === null && watcher.signalCode === null) {
+      // Windows can't delete the repository while the watcher still runs in it.
+      const exited = new Promise((r) => watcher.once('exit', r));
+      watcher.kill();
+      await exited;
+    }
     expect(log).toContain('schedule:* * * * * → tick: ok');
     expect(log).toContain(stamped);
   });

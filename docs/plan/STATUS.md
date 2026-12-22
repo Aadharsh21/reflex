@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6, except that M10 (eval harnes
 
 ## Current milestone
 
-M12 (v1.0.0), prepared on branch `claude/project-thread-2x9y7h`: README rewritten around marketplace install and a 10-minute quick start, editor types for scripts (ADR 0032), all versions at 1.0.0, changelog and release notes drafted. Not tagged yet: the tag waits for Aadharsh's Windows marketplace check (below) and green CI. M11 (landing page) still needs the host and domain from Aadharsh; the M10 known weakness and the next live eval stay open.
+M12 (v1.0.0), prepared on branch `claude/project-thread-2x9y7h`: README rewritten around marketplace install and a 10-minute quick start, editor types for scripts (ADR 0032), all versions at 1.0.0, changelog and release notes drafted. Not tagged yet: the tag waits for Aadharsh's Windows marketplace check (below) and green CI. M11 (landing page) is built and waits for its first deploy to Vercel; the M10 known weakness and the next live eval stay open.
 
 Plan as written before building M12:
 1. Types: emit runtime and kit declarations with tsc, ship them with zod's declarations in the plugin, copy them next to each script library with a tsconfig that maps the imports. Prove with tsc on compiled, scaffolded, chained and built-in scripts.
@@ -160,6 +160,11 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - [ ] F12.3 Tag `v1.0.0` and publish the GitHub release once CI is green on the tag.
 - [ ] Demo GIF or short video for the README, recorded from a real session.
 
+### M11 Landing page (ADR 0035)
+- [x] F11.1 `apps/site`: Vite, React, GSAP ScrollTrigger and Lenis, prerendered. Numbers are read from `docs/benchmarks.md` at build time. Lighthouse on the local build: performance 100, accessibility 100 on mobile and 96 on desktop (axe finds nothing once the opening animation ends). Checked at 1440, 1280, 1024, 768, 390 and 320 px, light and dark, reduced motion and no JavaScript.
+- [ ] F11.2 Deploy: Vercel on a free vercel.app address (Aadharsh, 2026-12-22). A custom domain can be added later.
+- [ ] Demo recording: add `apps/site/src/media/demo.mp4` and the section appears.
+
 ## Windows checks for v1.0.0 (Aadharsh)
 
 1. `claude plugin marketplace add Aadharsh21/reflex`, `claude plugin install reflex@reflex`, restart Claude Code, then `rfx doctor` in the prompt: all pass.
@@ -171,7 +176,7 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 ## Next
 
 - Aadharsh: the Windows checks above, then tag v1.0.0.
-- M11 landing page: ask for the host (Netlify or Vercel) and domain before deploying.
+- M11 landing page: put it live on Vercel, then link it from the README.
 
 ## Assumptions made
 

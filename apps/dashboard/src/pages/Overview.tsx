@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight } from 'lucide-react';
+import type { CSSProperties } from 'react';
 import { api } from '../api.ts';
 import {
   CollapseBar,
@@ -30,12 +31,13 @@ export function OverviewPage() {
   if (o.error) return <ErrorState error={o.error} retry={() => o.refetch()} />;
   const d = o.data;
   const fresh = d && d.runs === 0;
+  const figure = !d ? '' : unit === 'usd' ? f.usd(d.saved.usd) : f.tokens(d.saved.tokens);
 
   return (
     <>
-      <PageHead title="Overview" />
+      <PageHead title="Overview" hidden={!fresh} />
       {!d ? (
-        <Skeleton height={96} />
+        <Skeleton height={340} />
       ) : fresh ? (
         <Empty
           title="No runs yet"
@@ -52,43 +54,38 @@ export function OverviewPage() {
           </p>
         </Empty>
       ) : (
-        <section className="statement" aria-label="Savings so far">
-          <p className="statement-line">
-            Reflex saved{' '}
-            <strong className="num accent-text">
-              {unit === 'usd' ? f.usd(d.saved.usd) : `${f.tokens(d.saved.tokens)} tokens`}
-            </strong>{' '}
-            across {f.plural(d.runs, 'run')}
-            {d.runs > d.okRuns && (
-              <span className="muted">, {f.count(d.runs - d.okRuns)} not finished</span>
-            )}
-            .
-          </p>
-          <p className="statement-sub muted">
-            {unit === 'usd' ? `${f.tokens(d.saved.tokens)} tokens` : f.usd(d.saved.usd)} at API
-            prices. Scripts spent{' '}
-            {unit === 'usd' ? f.usd(d.spent.usd) : `${f.tokens(d.spent.tokens)} tokens`} on AI
-            steps. Measured on {f.plural(d.measuredRuns, 'run')} of scripts built from your own
-            recorded tasks.
-          </p>
-        </section>
-      )}
-
-      {d && !fresh && (
-        <section className="panel" aria-labelledby="days-h">
-          <div className="panel-head">
-            <h2 id="days-h">Last 30 days</h2>
-            <Segmented label="Show" value={unit} options={UNITS} onChange={setUnit} />
+        <section className="claim" aria-label="Savings so far">
+          <div className="claim-say">
+            <p className="claim-line">
+              <strong className="claim-figure" style={{ '--n': figure.length } as CSSProperties}>
+                {figure}
+              </strong>{' '}
+              {unit === 'usd' ? 'saved' : 'tokens saved'} across {f.plural(d.runs, 'run')}
+              {d.runs > d.okRuns && `, ${f.count(d.runs - d.okRuns)} not finished`}
+            </p>
+            <p className="claim-basis muted">
+              {unit === 'usd' ? `${f.tokens(d.saved.tokens)} tokens` : f.usd(d.saved.usd)} at API
+              prices. Scripts spent{' '}
+              {unit === 'usd' ? f.usd(d.spent.usd) : `${f.tokens(d.spent.tokens)} tokens`} on AI
+              steps. Measured on {f.plural(d.measuredRuns, 'run')} of scripts built from your own
+              recorded tasks.
+            </p>
           </div>
-          <DayChart days={d.days} unit={unit} />
-          <p className="legend">
-            <span>
-              <span className="key key-base" aria-hidden="true" /> saved
-            </span>
-            <span>
-              <span className="key key-spent" aria-hidden="true" /> what Reflex spent
-            </span>
-          </p>
+          <div>
+            <div className="panel-head">
+              <h2>Last 30 days</h2>
+              <Segmented label="Show" value={unit} options={UNITS} onChange={setUnit} />
+            </div>
+            <DayChart days={d.days} unit={unit} />
+            <p className="legend">
+              <span>
+                <span className="key key-base" aria-hidden="true" /> saved
+              </span>
+              <span>
+                <span className="key key-spent" aria-hidden="true" /> what Reflex spent
+              </span>
+            </p>
+          </div>
         </section>
       )}
 

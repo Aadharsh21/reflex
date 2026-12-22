@@ -236,7 +236,9 @@ export function execPowerShell(command: string, opts: ExecOptions): Promise<ShRe
     '[Console]::OutputEncoding = [System.Text.Encoding]::UTF8',
     '$global:LASTEXITCODE = 0',
     command,
-    'if ($LASTEXITCODE) { exit $LASTEXITCODE }',
+    // Always explicit, as Claude Code records it: without it, PowerShell exits with 1 when the
+    // last cmdlet reported an error the command had silenced.
+    'exit $LASTEXITCODE',
   ].join('\n');
   const encoded = Buffer.from(wrapped, 'utf16le').toString('base64');
   return new Promise((resolve, reject) => {

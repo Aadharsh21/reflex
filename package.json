@@ -13,7 +13,7 @@
   "scripts": {
     "build": "pnpm typecheck && node scripts/build.mjs",
     "bundle": "node scripts/build.mjs && pnpm --filter @reflex/dashboard build",
-    "typecheck": "tsc -p tsconfig.json && tsc -p apps/dashboard/tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p apps/dashboard/tsconfig.json && tsc -p apps/site/tsconfig.json",
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
@@ -25,6 +25,8 @@
     "eval": "node eval/harness/main.ts",
     "eval:report": "node eval/harness/main.ts report",
     "eval:heal": "node scripts/eval-heal.mjs",
+    "build:site": "pnpm --filter @reflex/site build",
+    "dev:site": "pnpm --filter @reflex/site dev",
     "dev:ui": "pnpm --filter @reflex/dashboard dev",
     "eval:fixtures": "node scripts/eval-fixtures.ts"
   },

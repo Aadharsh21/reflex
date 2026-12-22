@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defineReflex } from '../src/index.ts';
 import { runScript } from '../src/runner.ts';
-import { findPowerShell } from '../src/shell.ts';
+import { execPowerShell, findPowerShell } from '../src/shell.ts';
 import { fixtureRepo, git } from './fixture.ts';
 
 // GitHub's Windows, macOS and Linux runners all ship PowerShell 7, so CI always runs these.
@@ -26,6 +26,18 @@ describe('runtime: ps (PowerShell)', () => {
       const res = await runScript(s, { cwd: r.dir });
       expect(res.status, res.error).toBe('ok');
       expect(res.returned).toEqual([`it's "quoted" $HOME; Remove-Item x`, 3, 'café ✓']);
+    } finally {
+      r.cleanup();
+    }
+  });
+
+  run('exits with the last program code, not with a silenced cmdlet error', async () => {
+    const r = fixtureRepo();
+    try {
+      const code = async (cmd: string) => (await execPowerShell(cmd, { cwd: r.dir })).exitCode;
+      expect(await code('Get-Item nope -ErrorAction SilentlyContinue')).toBe(0);
+      expect(await code('git rev-parse --verify nope')).not.toBe(0);
+      expect(await code('throw "stop"')).toBe(1);
     } finally {
       r.cleanup();
     }

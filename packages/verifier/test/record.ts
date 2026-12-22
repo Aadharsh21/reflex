@@ -45,10 +45,14 @@ export function recordTask(
     if ('powershell' in s) {
       const ps = findPowerShell();
       if (!ps) throw new Error('PowerShell is not installed');
-      const r = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-Command', s.powershell], {
-        cwd: root,
-        encoding: 'utf8',
-      });
+      const r = spawnSync(
+        ps,
+        ['-NoProfile', '-NonInteractive', '-Command', `${s.powershell}\nexit $LASTEXITCODE`],
+        {
+          cwd: root,
+          encoding: 'utf8',
+        },
+      );
       const input: Record<string, unknown> = { command: s.powershell };
       if (s.description) input.description = s.description;
       if (r.status !== 0)

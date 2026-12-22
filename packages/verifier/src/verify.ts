@@ -1,4 +1,5 @@
 import { allCommands, argv, canonicalCommand, tryParseBash } from '@reflex/core/bash';
+import { createdRef } from '@reflex/core/effects';
 import { canonicalPowerShell, parsePowerShell } from '@reflex/core/powershell';
 import type { DefinedReflex } from '@reflex/runtime';
 import { type Cassette, type OpEvent, type RunResult, runScript } from '@reflex/runtime/runner';
@@ -131,19 +132,10 @@ export function refsCreatedBy(
     for (const a of argvs) {
       if (a[0] !== 'git') continue;
       const rest = a.slice(2);
-      const positional = rest.filter((x) => !x.startsWith('-'));
-      if (
-        a[1] === 'tag' &&
-        !rest.some((x) => ['-d', '--delete', '-l', '--list'].includes(x)) &&
-        positional[0]
-      )
-        out.tags.push(positional[0]);
-      if (
-        a[1] === 'branch' &&
-        !rest.some((x) => /^-(?:d|D|m|M|-delete|-move|a|r|-list)$/.test(x)) &&
-        positional[0]
-      )
-        out.branches.push(positional[0]);
+      if (a[1] === 'tag' || a[1] === 'branch') {
+        const name = createdRef(a[1], rest);
+        if (name) (a[1] === 'tag' ? out.tags : out.branches).push(name);
+      }
       const b = rest.findIndex((x) => x === '-b' || x === '-B' || x === '-c' || x === '-C');
       if ((a[1] === 'checkout' || a[1] === 'switch') && b >= 0 && rest[b + 1])
         out.branches.push(rest[b + 1]!);

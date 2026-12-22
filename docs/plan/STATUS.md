@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6, except that M10 (eval harnes
 
 ## Current milestone
 
-1.0.0 is released (tag `v1.0.0` on 2026-12-21, GitHub release on 2026-12-22). 1.0.1 is a fix release from a full audit, on branch `claude/project-thread-qal7lh`, waiting for review. M11 (landing page) needs the host and domain from Aadharsh.
+1.0.0 is released (tag `v1.0.0` on 2026-12-21, GitHub release on 2026-12-22). 1.0.1 is a fix release from a full audit, merged to main and not tagged yet. M11 (landing page) is live at https://reflex-pi-jade.vercel.app, and pushes to main deploy it.
 
 Plan as written before building M12:
 1. Types: emit runtime and kit declarations with tsc, ship them with zod's declarations in the plugin, copy them next to each script library with a tsconfig that maps the imports. Prove with tsc on compiled, scaffolded, chained and built-in scripts.
@@ -120,6 +120,7 @@ Coverage (lines): kit 94.5%, router 100%, compiler 95.0%, verifier 94.8%, runtim
 - [x] F9.1 `rfx ui`: `node:http` on 127.0.0.1, random port, per-launch key traded for a port-named HttpOnly cookie, Host check, Origin plus header key for writes, strict CSP, no traversal. 8 security tests plus an end-to-end test through the bundle.
 - [x] F9.2 Pages: Overview, Library (sortable, filter, inline detail), Runs and Run detail (step waterfall, ops, holes, errors), AI steps, Suggestions (dismiss with optimistic update; accept as a copyable command), Settings (recording, built-ins, triggers, data size). Seeded-database tests for empty, normal and worst-case data (64-character names, 12.9B tokens, 1,250 runs, a script never run). axe: 0 violations on all views, light and dark. Checked at 1360 and 390 px.
 - [x] F9.3 Motion: one authored moment (the collapse bar), press feedback, 150 to 250 ms state transitions, reduced motion honored. Hallmark sloplint 0 FAIL.
+- [x] Restyled to match the landing page (ADR 0038): black, warm white and one orange, Mona Sans, savings on one orange block, black by default with a light theme. Fixed the picked option of segmented controls never being highlighted.
 - [ ] Open it on Windows with real sessions and look at the numbers with Aadharsh.
 
 ### M10 Eval harness (in progress, ADR 0023)
@@ -153,12 +154,12 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 6. Tested offline end to end with a stand-in `claude` that does each task's scripted steps and sends the real plugin hooks.
 
 ### M12 Polish and v1.0 (in progress)
-- [x] F12.1 README: install, quick start (first script in under 10 minutes), how it works with a diagram, measured numbers, where it does not help, commands, configuration, FAQ, author. Marketplace commands checked against the Claude Code plugin docs (2026-12-10). No demo GIF yet: it needs a real recording.
+- [x] F12.1 README: install, quick start (first script in under 10 minutes), how it works with a diagram, measured numbers, where it does not help, commands, configuration, FAQ, author. Marketplace commands checked against the Claude Code plugin docs (2026-12-10). Demo GIF recorded from a real session on Windows (2026-12-22, Claude Code 2.1.353).
 - [x] Editor types (ADR 0032): `packages/plugin/types` built by `pnpm build`; `rfx new/save/accept/eject/chain` copy them next to the library with a tsconfig. tsc passes on a compiled-style script, the `rfx new` template, a chain and all 20 built-ins, and reports a wrong property.
 - [x] Versions 1.0.0 (all package.json, plugin.json, marketplace.json); CHANGELOG 1.0.0; release notes in `docs/releases/v1.0.0.md`.
 - [x] F12.2 Windows checks: installed from the marketplace and all five checks below passed (2026-12-21).
 - [x] F12.3 Tag `v1.0.0` (2026-12-21) and GitHub release (2026-12-22).
-- [ ] Demo GIF or short video for the README, recorded from a real session.
+- [x] Demo GIF for the README (`docs/demo.gif`), recorded from a real session on Windows on 2026-12-22. Waits are sped up where marked; the home folder and Claude Code's account notices are hidden.
 
 ### 1.0.1 audit fixes (2026-12-22)
 - [x] Effect classification: `find -delete/-exec`, `fd -x`, `awk` and `sed` writes, `sort -o`, `yq -i`, `git --output` and others were reads, so `--dry-run` would have run them. Table tests added.
@@ -171,6 +172,11 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - [x] Compiled scripts leave Claude's attribution out of commit messages (ADR 0035). Full suite on Linux with PowerShell 7.5: 1,078 passed, none skipped.
 - [ ] CI green on Windows, merge, tag `v1.0.1`.
 
+### M11 Landing page (ADR 0037)
+- [x] F11.1 `apps/site`: Vite, React, GSAP ScrollTrigger and Lenis, prerendered. Redesigned on 2026-12-22 in orange and black, phone first, after Aadharsh's feedback. Numbers are read from `docs/benchmarks.md` and the hero art from the live-eval-5 recordings at build time. Lighthouse on the local build: 100 in all four categories on mobile and desktop. Checked at 320, 390, 430, 768, 1024, 1440 and 1920 px, reduced motion, no JavaScript and 150% text.
+- [x] F11.2 Deploy: Vercel, https://reflex-pi-jade.vercel.app (Aadharsh chose the free address, 2026-12-22). A custom domain can be added later.
+- [x] Demo recording: a real release done twice by Claude Code and once by Reflex, on Windows.
+
 ## Windows checks for v1.0.0 (Aadharsh)
 
 1. `claude plugin marketplace add Aadharsh21/reflex`, `claude plugin install reflex@reflex`, restart Claude Code, then `rfx doctor` in the prompt: all pass.
@@ -181,12 +187,13 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 
 ## Next
 
-- Aadharsh: review and merge 1.0.1, update the plugin, then `rfx doctor --terminal`.
+- Merge the `rename-function` fix, then tag `v1.0.1` once Aadharsh agrees. After that he updates the plugin and runs `rfx doctor --terminal`.
 - Live eval on Windows to confirm 11/11 (about 24 Claude sessions).
 - Pull request descriptions in compiled scripts still copy a "Generated with Claude Code" footer if the recorded run had one (ADR 0035 covers commits only).
+- The Stop hook mentions a repeat one turn late: the search runs in the background after the second run ends, at most once a minute.
 - `rfx watch` can leave a file change waiting while a script is still running.
 - `verifyAndPromote` numbers versions by counting files, so a deleted old version could lead to an overwrite.
-- M11 landing page: ask for the host (Netlify or Vercel) and domain before deploying.
+- M11 landing page: link it from the README.
 
 ## Assumptions made
 

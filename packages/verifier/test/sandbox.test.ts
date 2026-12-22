@@ -139,6 +139,41 @@ describe('sandbox', () => {
   });
 });
 
+describe('line endings in the tree digest', () => {
+  const differs = (autocrlf: string, a: string, b: string) => {
+    const t = tempDir();
+    try {
+      const [x, y] = ['a', 'b'].map((name) => {
+        const dir = join(t.dir, name);
+        mkdirSync(dir);
+        git(dir, 'init', '-q');
+        // Set in the repository, so the settings of this machine do not matter.
+        git(dir, 'config', 'core.autocrlf', autocrlf);
+        writeFileSync(join(dir, 'f'), name === 'a' ? a : b);
+        return treeDigest(dir);
+      });
+      return diffDigests(x!, y!).length > 0;
+    } finally {
+      t.cleanup();
+    }
+  };
+
+  it('ignores CRLF against LF only where git does', () => {
+    // On Windows `sed -i` writes LF and an edit keeps CRLF; git stores the same file for both.
+    expect(differs('true', 'a\r\nb\r\n', 'a\nb\n')).toBe(false);
+    expect(differs('input', 'a\r\nb\r\n', 'a\nb\n')).toBe(false);
+    expect(differs('false', 'a\r\nb\r\n', 'a\nb\n')).toBe(true);
+  });
+
+  it('still sees every other change', () => {
+    expect(differs('true', 'a\r\nb\r\n', 'a\nc\n')).toBe(true);
+    expect(differs('true', 'a\r\nb\r\n', 'a\nb\n\n')).toBe(true);
+    // Binary files, as git tells them apart: a NUL byte, or a CR inside a line.
+    expect(differs('true', '\0\r\n', '\0\n')).toBe(true);
+    expect(differs('true', 'a\rb\r\n', 'a\rb\n')).toBe(true);
+  });
+});
+
 describe('verify helpers', () => {
   it('finds refs a recording created', () => {
     expect(
@@ -155,6 +190,28 @@ describe('verify helpers', () => {
       tags: ['v1'],
       branches: ['feat', 'x', 'y'],
     });
+  });
+
+  it('does not mistake looking at a tag or branch for creating it', () => {
+    expect(
+      refsCreatedBy([
+        'git tag -n v1',
+        'git tag -n3 v1',
+        'git tag --contains v1',
+        'git tag --points-at v1',
+        'git tag --merged v1',
+        'git tag -v v1',
+        'git branch --contains main',
+        'git branch --merged main',
+        'git branch --set-upstream-to=origin/main main',
+      ]),
+    ).toEqual({ tags: [], branches: [] });
+  });
+
+  it('finds the tag name after a message', () => {
+    expect(
+      refsCreatedBy(['git tag -a -m "first" v1', 'git tag -am "second" v2', 'git tag -a v3 -m x']),
+    ).toEqual({ tags: ['v1', 'v2', 'v3'], branches: [] });
   });
 
   it('compares traces step by step', () => {

@@ -20,5 +20,6 @@ Option 2: `^22.18.0 || >=24`. Node 23 is left out because it no longer gets upda
 ## Consequences
 
 - Code may only use APIs that exist in 22.18. The type definitions are for 24, so CI on 22.18.0 is what catches a mistake.
+- `rmSync` retries less on 22: it does not retry a busy folder, or see files written after it listed one. On Windows that made cleanup fail while a process was still ending, so sandboxes and test folders are removed with `removeDir`, which starts over on each try.
 - CI runs twice as many jobs.
 - Support for 22 can end when the line does.

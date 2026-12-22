@@ -7,12 +7,12 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  rmSync,
   symlinkSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { sha256 } from '@reflex/core/hash';
+import { removeDir } from '@reflex/core/remove-dir';
 
 /**
  * A disposable copy of a repository for verification.
@@ -90,7 +90,10 @@ export function createSandbox(
 ): Sandbox {
   const base = mkdtempSync(join(tmpdir(), 'reflex-verify-'));
   const dir = join(base, 'repo');
-  const cleanup = () => rmSync(base, { recursive: true, force: true, maxRetries: 3 });
+  // A leftover folder in the temp directory must not fail a verification that has its answer.
+  const cleanup = () => {
+    removeDir(base, 3_000);
+  };
   try {
     const isRepo = tryGit(root, ['rev-parse', '--is-inside-work-tree']) === 'true';
     const commit =

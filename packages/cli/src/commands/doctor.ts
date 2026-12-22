@@ -11,7 +11,7 @@ import {
   statSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { homePaths, INTERNAL_ENV } from '@reflex/core/home';
 import {
   claudeCli,
@@ -21,8 +21,9 @@ import {
   resolveClaude,
 } from '@reflex/llm';
 import { findBash } from '@reflex/runtime/shell';
-import { type Ctx, distFile } from '../env.ts';
+import { type Ctx, distFile, VERSION } from '../env.ts';
 import { ago, c, clip, table } from '../format.ts';
+import { launcherDir, pathCommand, rfxOnPath, writeLauncher } from '../launcher.ts';
 
 export type CheckStatus = 'pass' | 'warn' | 'fail';
 export interface Check {
@@ -87,7 +88,7 @@ export function checkPluginEnabled(
     name,
     status: 'warn',
     detail: 'reflex is not in enabledPlugins (fine if you start Claude with --plugin-dir)',
-    fix: 'claude plugin marketplace add Aadharsh21/Reflex, then claude plugin install reflex',
+    fix: 'claude plugin marketplace add Aadharsh21/reflex, then claude plugin install reflex@reflex',
   };
 }
 
@@ -172,6 +173,46 @@ export function checkHome(env: NodeJS.ProcessEnv): Check {
     };
   }
   return { name: 'REFLEX_HOME', status: 'pass', detail: p.root };
+}
+
+/** A terminal can find another `rfx` first: an old clone, or a plugin version since replaced. */
+export function checkTerminal(env: NodeJS.ProcessEnv, version = VERSION): Check {
+  const name = 'rfx in a terminal';
+  const found = rfxOnPath(env);
+  if (!found)
+    return { name, status: 'pass', detail: 'not on PATH (optional: rfx doctor --terminal)' };
+  if (found.dir === resolve(launcherDir(env)))
+    return { name, status: 'pass', detail: `${found.dir} (follows plugin updates)` };
+  if (found.version !== null && found.version !== version)
+    return {
+      name,
+      status: 'warn',
+      detail: `PATH finds ${found.version} in ${found.dir}, but this is ${version}`,
+      fix: `rfx doctor --terminal, then take ${found.dir} off your PATH`,
+    };
+  return { name, status: 'pass', detail: found.dir };
+}
+
+/** `rfx doctor --terminal`: write the launcher and say how to put it on PATH. */
+function setUpTerminal(ctx: Ctx): number {
+  writeLauncher(ctx.env);
+  const dir = launcherDir(ctx.env);
+  const command = pathCommand(dir);
+  if (ctx.json) {
+    ctx.out(JSON.stringify({ dir, command }, null, 2));
+    return 0;
+  }
+  ctx.out(`${c.green('✓')} ${dir} has an rfx that always starts the installed plugin version.`);
+  const found = rfxOnPath(ctx.env);
+  if (found?.dir === resolve(dir)) {
+    ctx.out('It is already first on your PATH.');
+    return 0;
+  }
+  ctx.out(
+    `Put it first on your PATH once, then open a new terminal${process.platform === 'win32' ? ' (PowerShell)' : ''}:\n  ${command}`,
+  );
+  if (found) ctx.out(`Then take ${found.dir} off your PATH, so nothing finds it instead.`);
+  return 0;
 }
 
 function checkDaemon(env: NodeJS.ProcessEnv): Check {
@@ -313,9 +354,10 @@ export async function holeSmoke(ctx: Ctx): Promise<number> {
 
 export async function doctor(
   ctx: Ctx,
-  opts: { live?: boolean; holes?: boolean } = {},
+  opts: { live?: boolean; holes?: boolean; terminal?: boolean } = {},
 ): Promise<number> {
   if (opts.holes) return holeSmoke(ctx);
+  if (opts.terminal) return setUpTerminal(ctx);
   const checks: Check[] = [
     checkNode(),
     checkClaude(),
@@ -323,6 +365,7 @@ export async function doctor(
     checkHooks(ctx.env),
     checkBash(),
     checkHome(ctx.env),
+    checkTerminal(ctx.env),
     checkDaemon(ctx.env),
     await checkHoleBackend(opts.live === true),
   ];

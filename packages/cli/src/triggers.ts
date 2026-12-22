@@ -15,8 +15,9 @@ import { newId } from '@reflex/core/hash';
 import { homePaths } from '@reflex/core/home';
 import { findRepoRoot } from '@reflex/core/paths';
 import { runCommand } from './commands/scripts.ts';
-import { type Ctx, distFile } from './env.ts';
+import type { Ctx } from './env.ts';
 import { c } from './format.ts';
+import { writeLauncher } from './launcher.ts';
 import { findScript } from './library.ts';
 
 /**
@@ -152,13 +153,13 @@ function hooksDir(root: string): string {
 }
 
 /** Install (or refresh) the Reflex block in a git hook, keeping anything else in it. */
-export function installGitHook(root: string, hook: string): string {
+export function installGitHook(root: string, hook: string, rfx: string): string {
   const dir = hooksDir(root);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, hook);
   const q = (s: string) => `"${s.replace(/\\/g, '/').replace(/"/g, '\\"')}"`;
   // Never blocks git: runs in the background and always exits 0.
-  const block = `${BEGIN}\n${q(process.execPath)} ${q(distFile('rfx.mjs'))} trigger git:${hook} >/dev/null 2>&1 &\n${END}`;
+  const block = `${BEGIN}\n${q(process.execPath)} ${q(rfx)} trigger git:${hook} >/dev/null 2>&1 &\n${END}`;
   let text = existsSync(file) ? readFileSync(file, 'utf8') : '#!/bin/sh\n';
   const start = text.indexOf(BEGIN);
   if (start >= 0) {
@@ -211,7 +212,7 @@ export function onCommand(ctx: Ctx, rawEvent: string, words: string[]): number {
   writeTriggers(root, [...triggers, t]);
   let how = '';
   if (event.startsWith('git:')) {
-    const file = installGitHook(root, event.slice(4));
+    const file = installGitHook(root, event.slice(4), writeLauncher(ctx.env));
     how = `installed in ${relative(root, file).replace(/\\/g, '/')}`;
   } else if (event.startsWith('file:') || event.startsWith('schedule:'))
     how = 'fires while `rfx watch` is running in this repo';

@@ -193,7 +193,6 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - The Stop hook mentions a repeat one turn late: the search runs in the background after the second run ends, at most once a minute.
 - `rfx watch` can leave a file change waiting while a script is still running.
 - `verifyAndPromote` numbers versions by counting files, so a deleted old version could lead to an overwrite.
-- M11 landing page: link it from the README.
 
 ## Assumptions made
 

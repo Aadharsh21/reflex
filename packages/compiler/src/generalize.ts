@@ -1046,7 +1046,7 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
     let t = text;
     for (const b of params) {
       const re = new RegExp(
-        `(?<![A-Za-z0-9_.-])(${/^\\d/.test(b.value) ? 'v?' : ''})${b.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`,
+        `(?<![A-Za-z0-9_.-])(${/^\d/.test(b.value) ? 'v?' : ''})${b.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`,
         'g',
       );
       t = t.replace(re, `$1<${b.name}>`);

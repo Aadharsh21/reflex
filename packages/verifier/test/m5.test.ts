@@ -228,6 +228,8 @@ describe('M5: a task done twice becomes one verified script', () => {
             if (v.status === 'verified') {
               expect(Object.keys(cand.episodes[0]!.params)).toHaveLength(1);
               expect(cand.source).not.toMatch(/(?:old: .*|sed .*|tag .*|step\('.*)1\.[34]\.0/);
+              // Step names are for every run, not for the version of the recorded one.
+              expect(cand.source).not.toMatch(/step\('[^']*1\.[345]\.0/);
               return;
             }
           }

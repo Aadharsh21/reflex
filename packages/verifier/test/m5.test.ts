@@ -64,6 +64,39 @@ describe('M5: a task done twice becomes one verified script', () => {
     }
   }, 120_000);
 
+  it('a run that first looks at an existing tag still verifies', async () => {
+    const r = fixtureRepo();
+    try {
+      git(r.dir, 'tag', '-a', 'v1.3.0', '-m', 'v1.3.0');
+      const e1 = recordTask(
+        r.dir,
+        'tag v2.3.0',
+        [{ bash: 'git tag -n v1.3.0 && git cat-file -t v1.3.0' }, { bash: 'git tag v2.3.0' }],
+        'Done.',
+        1_000_000,
+      );
+      const e2 = recordTask(r.dir, 'tag v2.4.1', [{ bash: 'git tag v2.4.1' }], 'Done.', 2_000_000);
+      const [cluster] = findRepeats([e1, e2]);
+      const c = compileCluster(cluster!.episodes);
+      if (!c.ok) throw new Error(c.reason);
+      const v = await verifyAll({
+        candidate: await load(c.source),
+        episodes: await Promise.all(
+          c.episodes.map(async (e) => ({
+            reference: await load(e.literalSource),
+            params: e.params,
+            cassette: e.cassette,
+            root: e.episode.repo.root,
+            head: e.episode.repo.head,
+          })),
+        ),
+      });
+      expect(v.summary, v.mismatches.join('\n')).toMatch(/^verified 2\/2 episodes/);
+    } finally {
+      r.cleanup();
+    }
+  }, 120_000);
+
   it('weekly report written twice: since becomes a param, the text an AI hole', async () => {
     const r = fixtureRepo();
     try {

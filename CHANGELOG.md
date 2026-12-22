@@ -10,6 +10,7 @@ Safety:
 Repeats:
 
 - "The same with 1.5.0" after a finished task counts as a repeat of it, so Reflex can offer a script.
+- A run in which Claude first looked at an existing tag or branch (`git tag -n v1.3.0`, `git branch --contains main`) can be saved. Verification used to take the look for creating it, removed the tag from its sandbox, and answered "Not saved: inconclusive".
 - Compiled scripts that insert text stop with "Already done with these values" when their changes are already there. Scripts saved before 1.0.1 get this when they are compiled again.
 - Typing the same `rfx` request again within 10 minutes of a successful run asks for `rfx yes` first.
 - If a prompt has several `rfx` lines, the first one runs and the reply lists the others as not run.

@@ -49,13 +49,13 @@ export const cleanRoute = (typed: string) =>
     .replace(/[^a-z0-9-]/g, '')
     .slice(0, 16);
 
-/** What the compiled `add-api-route` script prints and writes for a route, in order. */
+/** What the compiled `add-api-route` script prints and writes, in order. «» marks the route. */
 export const replay = (route: string): { step: string; adds?: string }[] => [
   {
     step: 'edit src/routes.js',
-    adds: `{ method: 'GET', path: '/${route}', handler: () => ({ ok: true, route: '${route}' }) },`,
+    adds: `{ method: 'GET', path: '/«${route}»', handler: () => ({ ok: true, route: '«${route}»' }) },`,
   },
-  { step: 'edit test/routes.test.js', adds: `test('GET /${route} answers', () => {` },
+  { step: 'edit test/routes.test.js', adds: `test('GET /«${route}» answers', () => {` },
   { step: 'Run the test suite' },
 ];
 

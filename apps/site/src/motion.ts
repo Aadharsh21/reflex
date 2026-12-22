@@ -44,7 +44,7 @@ export function useWallMotion(ref: RefObject<HTMLElement | null>) {
         q('.wall-col').forEach((col, i) => {
           gsap.to(col, { yPercent: i % 2 ? 9 : -9, ease: 'none', scrollTrigger });
         });
-        gsap.to(q('.spin'), { rotation: 70, ease: 'none', scrollTrigger });
+        gsap.to(q('.spin'), { rotation: 70, svgOrigin: '0 0', ease: 'none', scrollTrigger });
       });
     },
     { scope: ref },
@@ -58,6 +58,7 @@ export function useRecordMotion(ref: RefObject<HTMLElement | null>) {
       gsap.matchMedia().add(MOVES, () => {
         gsap.to(gsap.utils.selector(ref)('.spin'), {
           rotation: 160,
+          svgOrigin: '0 0',
           ease: 'none',
           scrollTrigger: {
             trigger: ref.current,
@@ -82,7 +83,6 @@ export function useNumbersMotion(ref: RefObject<HTMLElement | null>, share: numb
           scaleX: 1 / share,
           duration: 0.9,
           ease: 'expo.inOut',
-          immediateRender: false,
           scrollTrigger: { trigger: q('.bars')[0], start: 'top 80%', once: true },
         });
       });

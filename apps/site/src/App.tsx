@@ -151,14 +151,21 @@ function Try() {
     return () => clearTimeout(t);
   }, [shown, end]);
 
+  const input = useRef<HTMLInputElement>(null);
+  const out = useRef<HTMLDivElement>(null);
   const run = (next: string) => {
     setTyped(next);
     setRoute(next);
     setShown(matchMedia('(prefers-reduced-motion: reduce)').matches ? end : 0);
+    // On a phone the result starts below the screen, so bring all of it into view.
+    out.current?.scrollIntoView({ block: 'nearest' });
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (typed) run(typed);
+    if (!typed) return;
+    // Puts the phone's keyboard away, which would cover the result.
+    input.current?.blur();
+    run(typed);
   };
 
   return (
@@ -191,6 +198,7 @@ function Try() {
                 <span aria-hidden="true">/</span>
                 <input
                   id="route"
+                  ref={input}
                   value={typed}
                   onChange={(e) => setTyped(cleanRoute(e.target.value))}
                   onFocus={(e) => e.target.select()}
@@ -208,7 +216,7 @@ function Try() {
           </div>
         </form>
       </div>
-      <div className="try-out">
+      <div className="try-out" ref={out}>
         <p className="prompt">
           <b>rfx</b> add a GET /<mark>{route}</mark> route…
         </p>
@@ -217,18 +225,7 @@ function Try() {
             <li key={l.step} data-on={shown > i}>
               <Check size={18} aria-hidden="true" />
               <span>{l.step}</span>
-              {l.adds ? (
-                <code>
-                  +{' '}
-                  {l.adds.split(route).map((part, j) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: pieces of one line, in order
-                    <span key={j}>
-                      {j > 0 ? <mark>{route}</mark> : null}
-                      {part}
-                    </span>
-                  ))}
-                </code>
-              ) : null}
+              {l.adds ? <code>+ {marked(l.adds)}</code> : null}
             </li>
           ))}
         </ol>

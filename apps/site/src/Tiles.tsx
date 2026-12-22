@@ -38,7 +38,7 @@ const spans = (run: Recording) =>
 /** Every run is one groove, and one turn of the record is that run from start to finish. */
 export function RecordTile() {
   const groove = (run: Recording, i: number) => {
-    const r = 20 + i * 8.2;
+    const r = 20 + i * 8.6;
     const at = (t: number) => {
       const a = (t / run.seconds) * Math.PI * 2 - Math.PI / 2 + i * 0.09;
       return `${r1(r * Math.cos(a))} ${r1(r * Math.sin(a))}`;

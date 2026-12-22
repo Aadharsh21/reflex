@@ -37,7 +37,7 @@
 }
 html {
   background: var(--ground);
-  scroll-padding-top: var(--bar);
+  scroll-padding: var(--bar) 0 1rem;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
@@ -309,7 +309,7 @@ nav .wide {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(rgb(5 4 3 / 0.9) 2rem, transparent 8rem),
+    linear-gradient(rgb(5 4 3 / 0.92) 3.5rem, transparent 9rem),
     linear-gradient(transparent 58%, rgb(5 4 3 / 0.78) 80%, var(--ground));
   pointer-events: none;
 }
@@ -328,15 +328,15 @@ nav .wide {
 .wordmark {
   position: absolute;
   inset: 42% 0 auto;
-  font-size: min(26.75vw, 40svh);
+  font-size: min(26vw, 40svh);
   font-stretch: 125%;
   font-weight: 700;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.02em;
   line-height: 1;
   text-align: center;
   white-space: nowrap;
   /* The last letter's tracking pushes the word right of center. */
-  transform: translate(-0.018em, -50%);
+  transform: translate(-0.01em, -50%);
 }
 .intro {
   display: grid;
@@ -617,7 +617,7 @@ details[open] > summary::before {
 }
 .huge {
   display: block;
-  margin-left: -0.05em;
+  margin-left: -0.035em;
   font-size: min(41vw, 17rem);
   font-stretch: 116%;
   font-weight: 750;
@@ -823,6 +823,13 @@ thead th {
   align-items: center;
   min-height: 2.75rem;
   color: var(--ink);
+}
+
+/* Lenis does this for a mouse. */
+@media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
 }
 
 @media (hover: hover) and (pointer: fine) {

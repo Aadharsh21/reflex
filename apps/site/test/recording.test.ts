@@ -33,10 +33,15 @@ describe('cleanRoute', () => {
 });
 
 describe('replay', () => {
+  it('marks only the route, even when its letters appear elsewhere in the line', () => {
+    const marks = replay('e').flatMap((l) => l.adds?.match(/«.*?»/g) ?? []);
+    expect(marks).toEqual(['«e»', '«e»', '«e»']);
+  });
+
   it('puts the route everywhere the compiled script does', () => {
     const [source, test] = replay('orders');
-    expect(source!.adds).toContain("path: '/orders'");
-    expect(source!.adds).toContain("route: 'orders'");
-    expect(test!.adds).toContain('GET /orders answers');
+    expect(source!.adds).toContain("path: '/«orders»'");
+    expect(source!.adds).toContain("route: '«orders»'");
+    expect(test!.adds).toContain('GET /«orders» answers');
   });
 });

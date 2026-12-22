@@ -16,7 +16,7 @@ M11 asks for a public page with real numbers, a transcript-to-script motion piec
 ## Decision
 
 - **Numbers come from the report.** `apps/site/vite.config.ts` parses `docs/benchmarks.md` at build time (`src/bench.ts`, tested). If the report changes shape the build fails instead of showing an old result.
-- **Orange and black, dark only.** Aadharsh did not like the first version, which used the dashboard's lagoon blue and pink with a pinned scroll scene. The page is now black and warm white with one orange, and orange fills the two sections that make a claim (numbers, install). The dashboard keeps its own palette for now.
+- **Orange and black, dark only.** Aadharsh did not like the first version, which used the dashboard's lagoon blue and pink with a pinned scroll scene. The page is now black and warm white with one orange, and orange fills the two sections that make a claim (numbers, install). The dashboard follows it (ADR 0038).
 - **The hero is a wall of the product's own material**, after a portfolio he sent as a reference: dimmed tall tiles, one very wide wordmark, a short intro. `src/Tiles.tsx` draws the tiles from the 24 recorded runs in `live-eval-5`, the script compiled from two of them, and the eval's token counts. `vite.config.ts` passes only the timing and kind of each call to the page.
 - **Trying it replaces watching it.** A visitor names a route and the page replays what the compiled `add-api-route` script does with it. It is labelled as a replay. Its one token figure is fixed to the 2026-12-07 eval, because the recording is.
 - **Phone first.** The page is shorter, nothing important depends on scroll position, Install stays in the top bar, and a phone can send the install commands to a computer through its share sheet.

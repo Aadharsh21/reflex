@@ -1,119 +1,66 @@
-/* Hallmark · shape: app shell, rail and work area · genre: modern-minimal · theme: custom · job: try · idea: "what Claude would have spent, collapsed to what Reflex spent" · vibe: "fast, electric, precise, quiet until it counts"
- * paper: oklch(97% 0.008 230) · accent: oklch(62% 0.2 355) · display: Instrument Sans · body: Instrument Sans · hero: a one-sentence statement of measured savings over a 30-day chart · nav: lagoon side rail, a top bar on phones · footer: none (app screen) · imagery: none, the data is the picture · signature: the collapse bar, lagoon from-scratch track with a pink sliver for what Reflex spent
- * axes: cloud/sans/bubblegum · posture: operate · contrast: pass · fold: pass · v2.0.0 */
-/* Hallmark · pre-emit critique: P4 H4 E4 S5 R5 V4 · weakest: H, the statement could read as a hero metric; kept it a sentence with its basis stated beside it instead of a tile row */
-/* Reflex dashboard. Two quiet colors (lagoon blue, cloud white) and one loud (bubblegum pink),
-   which is kept for one job: what Reflex spent, against the lagoon of what Claude would have. */
+/* Reflex dashboard. The landing page's world as a working screen: black, warm white and one orange.
+   Orange marks what you can press and what Reflex spent, and fills one whole block where the page
+   makes its claim (the savings). On that block, as on the site, black is Claude and white is Reflex. */
 
 :root {
-  --font: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font: "Mona Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, "SFMono-Regular", Menlo, monospace;
 
-  --ground: #f3f7f9;
-  --surface: #ffffff;
-  --surface-2: #eaf1f4;
-  --ink: #0f2a36;
-  --ink-2: #355260;
-  --ink-3: #557180;
-  --line: #d8e4ea;
-  --line-strong: #bcd0d9;
+  --ground: #050403;
+  --surface: #14100d;
+  --surface-2: #211a15;
+  --ink: #fbf6f1;
+  --ink-2: #c3b7ad;
+  --ink-3: #a3958a;
+  --line: #2f2721;
+  --line-strong: #6f6056;
 
-  --rail: #0b3b52;
-  --rail-ink: #cfe6ef;
-  --rail-ink-2: #8fb6c6;
-  --rail-hover: #11485f;
-  --rail-active: #165a76;
+  /* The rail stays black in both themes. */
+  --rail: #050403;
+  --rail-line: #2f2721;
+  --rail-ink: #fbf6f1;
+  --rail-ink-2: #c3b7ad;
+  --rail-hover: #211a15;
 
-  --lagoon: #0a7ea4;
-  --lagoon-ink: #075f7d;
-  --base-bar: #a6d6e6;
-  --loud: #ec3d8e;
-  --loud-soft: #fde4f0;
-  --loud-ink: #5b0a32;
+  --loud: #ff6a13;
+  --loud-text: #ff6a13;
+  --on-loud: #0b0705;
+  --on-loud-2: #2b1103;
+  --on-loud-white: #fbf6f1;
+  --base-bar: #75655a;
 
-  --ok: #12704a;
-  --ok-soft: #dff3e9;
-  --bad: #b4283f;
-  --bad-soft: #fbe4e8;
-  --warn: #8f5600;
-  --warn-soft: #fbeed8;
+  --bad: #ff8f9c;
+  --bad-soft: #3b151b;
+  --warn: #f3cf62;
+  --warn-soft: #33290c;
+  --ok: #7ddaa4;
 
-  --focus: #0a7ea4;
-  --on-rail: #f4fbfe;
-  --thumb: #fbfdfe;
-  --rec: #5fd39c;
-  --rec-halo: rgb(95 211 156 / 0.18);
-  --lift: 0 1px 2px rgb(15 42 54 / 0.12);
-  --thumb-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
-  --shadow: 0 1px 2px rgb(15 42 54 / 0.06), 0 4px 16px -6px rgb(15 42 54 / 0.12);
+  --focus: #fbf6f1;
+  --thumb: #fbf6f1;
+  --thumb-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
   --radius: 10px;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --ground: #07161d;
-    --surface: #0c212a;
-    --surface-2: #112b36;
-    --ink: #e4f0f4;
-    --ink-2: #b2cad3;
-    --ink-3: #8eaab5;
-    --line: #1b3640;
-    --line-strong: #29505e;
-    --rail: #04121a;
-    --rail-ink: #cfe6ef;
-    --rail-ink-2: #7ea4b4;
-    --rail-hover: #0a2230;
-    --rail-active: #0f3142;
-    --lagoon: #4cc0e0;
-    --lagoon-ink: #7fd3ea;
-    --base-bar: #24667d;
-    --loud: #ff6db4;
-    --loud-soft: #3a1529;
-    --loud-ink: #2a0517;
-    --ok: #5fd39c;
-    --ok-soft: #0f3326;
-    --bad: #ff8a9b;
-    --bad-soft: #3a141c;
-    --warn: #f2b45c;
-    --warn-soft: #36260b;
-    --focus: #7fd3ea;
-    --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px -8px rgb(0 0 0 / 0.5);
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --ground: #07161d;
-  --surface: #0c212a;
-  --surface-2: #112b36;
-  --ink: #e4f0f4;
-  --ink-2: #b2cad3;
-  --ink-3: #8eaab5;
-  --line: #1b3640;
-  --line-strong: #29505e;
-  --rail: #04121a;
-  --rail-ink: #cfe6ef;
-  --rail-ink-2: #7ea4b4;
-  --rail-hover: #0a2230;
-  --rail-active: #0f3142;
-  --lagoon: #4cc0e0;
-  --lagoon-ink: #7fd3ea;
-  --base-bar: #24667d;
-  --loud: #ff6db4;
-  --loud-soft: #3a1529;
-  --loud-ink: #2a0517;
-  --ok: #5fd39c;
-  --ok-soft: #0f3326;
-  --bad: #ff8a9b;
-  --bad-soft: #3a141c;
-  --warn: #f2b45c;
-  --warn-soft: #36260b;
-  --focus: #7fd3ea;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 6px 20px -8px rgb(0 0 0 / 0.5);
   color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --ground: #fbf6f1;
+  --surface: #f2e9e1;
+  --surface-2: #e8dcd1;
+  --ink: #14100d;
+  --ink-2: #4b3f36;
+  --ink-3: #66574c;
+  --line: #dccec1;
+  --line-strong: #9c8a7c;
+  --loud-text: #a83c00;
+  --base-bar: #917d6e;
+  --bad: #a81e36;
+  --bad-soft: #fadfe2;
+  --warn: #755000;
+  --warn-soft: #f8e7b8;
+  --ok: #116a41;
+  --focus: #14100d;
+  color-scheme: light;
 }
 
 *,
@@ -136,8 +83,8 @@ body {
   font-feature-settings: "liga";
 }
 ::selection {
-  background: var(--loud-soft);
-  color: var(--ink);
+  background: var(--loud);
+  color: var(--on-loud);
 }
 :focus-visible {
   outline: 2px solid var(--focus);
@@ -153,7 +100,7 @@ h2,
 h3 {
   margin: 0;
   text-wrap: balance;
-  font-weight: 600;
+  font-weight: 650;
 }
 p {
   margin: 0;
@@ -179,9 +126,6 @@ button {
 .small {
   font-size: 0.875rem;
 }
-.accent-text {
-  color: var(--loud);
-}
 .bad-text {
   color: var(--bad);
 }
@@ -201,7 +145,7 @@ button {
   background: var(--surface);
   padding: 0.5rem 0.75rem;
   border-radius: 8px;
-  box-shadow: var(--shadow);
+  border: 1px solid var(--line-strong);
 }
 .skip:focus {
   top: 1rem;
@@ -210,10 +154,8 @@ button {
 /* ---- shell ------------------------------------------------------------------------------ */
 .shell {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 14.5rem minmax(0, 1fr);
   min-height: 100dvh;
-  /* The rail's color runs the full height even when the page is longer than the screen. */
-  background: linear-gradient(to right, var(--rail) 232px, transparent 232px);
 }
 .rail {
   position: sticky;
@@ -224,18 +166,19 @@ button {
   gap: 1.5rem;
   padding: 1.25rem 0.75rem 1rem;
   background: var(--rail);
+  border-right: 1px solid var(--rail-line);
   color: var(--rail-ink);
 }
 .brand {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 0.625rem;
-  padding: 0.25rem 0.625rem;
+  min-height: 44px;
+  padding: 0 0.75rem;
   text-decoration: none;
-  font-size: 1.1875rem;
+  font-size: 1.375rem;
+  font-stretch: 122%;
   font-weight: 650;
-  letter-spacing: -0.02em;
-  color: var(--on-rail);
+  letter-spacing: -0.01em;
 }
 .rail nav ul {
   list-style: none;
@@ -245,6 +188,7 @@ button {
   gap: 2px;
 }
 .nav-link {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -263,11 +207,8 @@ button {
   color: var(--rail-ink);
 }
 .nav-link[aria-current="page"] {
-  background: var(--rail-active);
-  color: var(--on-rail);
-}
-.nav-link[aria-current="page"] svg {
-  color: var(--loud);
+  background: var(--rail-ink);
+  color: var(--rail);
 }
 .badge {
   margin-left: auto;
@@ -275,7 +216,7 @@ button {
   padding: 0 0.375rem;
   border-radius: 999px;
   background: var(--loud);
-  color: var(--loud-ink);
+  color: var(--on-loud);
   font-size: 0.75rem;
   font-weight: 700;
   line-height: 1.375rem;
@@ -305,8 +246,7 @@ button {
   background: var(--rail-ink-2);
 }
 .rec-dot[data-on="true"] {
-  background: var(--rec);
-  box-shadow: 0 0 0 3px var(--rec-halo);
+  background: var(--loud);
 }
 .rail .rail-btn {
   color: var(--rail-ink);
@@ -333,9 +273,10 @@ button {
   margin-bottom: 1.5rem;
 }
 .page-head h1 {
-  font-size: 1.75rem;
-  letter-spacing: -0.025em;
-  line-height: 1.15;
+  font-size: 2.25rem;
+  font-stretch: 112%;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
   overflow-wrap: anywhere;
 }
 .page-sub {
@@ -354,19 +295,16 @@ button {
 }
 .panel {
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 1.25rem 1.25rem 1.375rem;
+  padding: 1.25rem 1.5rem 1.5rem;
   margin-bottom: 1.25rem;
 }
 .panel h2 {
-  font-size: 1.0625rem;
+  font-size: 1.1875rem;
   letter-spacing: -0.01em;
   margin-bottom: 0.875rem;
 }
 .panel-bad {
-  border-color: color-mix(in oklab, var(--bad) 40%, var(--line));
-  background: color-mix(in oklab, var(--bad-soft) 60%, var(--surface));
+  background: var(--bad-soft);
 }
 .err-first {
   font-weight: 550;
@@ -404,7 +342,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  color: var(--lagoon-ink);
+  color: var(--loud-text);
   font-weight: 550;
   font-size: 0.9375rem;
   text-decoration: none;
@@ -415,24 +353,78 @@ button {
   text-underline-offset: 3px;
 }
 
-/* ---- the statement -------------------------------------------------------------------------- */
-.statement {
-  margin: 0.25rem 0 1.75rem;
-  max-width: 62ch;
+/* ---- the claim ------------------------------------------------------------------------------ */
+.claim {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 1.5rem clamp(1.5rem, 4vw, 3.5rem);
+  padding: clamp(1.25rem, 2.6vw, 2rem);
+  margin-bottom: 1.25rem;
+  background: var(--loud);
+  color: var(--on-loud);
 }
-.statement-line {
-  font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2.25rem);
-  line-height: 1.2;
-  letter-spacing: -0.03em;
-  font-weight: 500;
+.claim :focus-visible {
+  outline-color: var(--on-loud);
+}
+.claim .muted {
+  color: var(--on-loud-2);
+}
+.claim-say {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  container-type: inline-size;
+}
+/* --n is how many characters the figure has, so $9.12 and $38,914.27 both fill the column. */
+.claim-figure {
+  display: block;
+  margin: 0 0 0.12em -0.04em;
+  font-size: min(7.5rem, calc(100cqi / (var(--n) * 0.67)));
+  font-stretch: 116%;
+  font-weight: 750;
+  letter-spacing: -0.055em;
+  line-height: 0.9;
+  white-space: nowrap;
+}
+.claim-line {
+  font-size: 1.5rem;
+  font-stretch: 112%;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
   text-wrap: balance;
 }
-.statement-line strong {
-  font-weight: 700;
+.claim-basis {
+  max-width: 44ch;
+  margin-top: auto;
+  font-size: 0.9375rem;
 }
-.statement-sub {
-  margin-top: 0.625rem;
-  max-width: 68ch;
+.claim .panel-head {
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+.claim h2 {
+  font-size: 1.0625rem;
+}
+.claim .segmented {
+  background: none;
+  border-color: var(--on-loud);
+}
+.claim .segmented button {
+  color: var(--on-loud);
+}
+.claim .segmented button[aria-pressed="true"] {
+  background: var(--on-loud);
+  color: var(--on-loud-white);
+}
+.claim .key-base {
+  background: var(--on-loud);
+}
+.claim .key-spent {
+  background: var(--on-loud-white);
+}
+.claim .legend {
+  color: var(--on-loud);
 }
 
 /* ---- collapse bar (signature) --------------------------------------------------------------- */
@@ -443,13 +435,12 @@ button {
 }
 .collapse-track {
   position: relative;
-  height: 10px;
-  border-radius: 999px;
+  height: 1.25rem;
   background: var(--base-bar);
   overflow: hidden;
 }
 .collapse-sm .collapse-track {
-  height: 6px;
+  height: 0.5rem;
 }
 .collapse-track.unmeasured {
   background: repeating-linear-gradient(90deg, var(--line-strong) 0 6px, transparent 6px 10px);
@@ -458,7 +449,7 @@ button {
   position: absolute;
   inset: 0;
   background: var(--loud);
-  clip-path: inset(0 calc(100% - var(--w)) 0 0 round 999px);
+  clip-path: inset(0 calc(100% - var(--w)) 0 0);
 }
 /* The one authored moment: on a run or a script's detail, the from-scratch bar collapses to what
    Reflex spent. Table rows (seen many times a day) do not animate. */
@@ -467,7 +458,7 @@ button {
 }
 @keyframes collapse-in {
   from {
-    clip-path: inset(0 0 0 0 round 999px);
+    clip-path: inset(0 0 0 0);
   }
 }
 .collapse-label {
@@ -486,7 +477,6 @@ button {
   display: inline-block;
   width: 10px;
   height: 10px;
-  border-radius: 3px;
   margin-right: 0.375rem;
   vertical-align: -1px;
 }
@@ -530,27 +520,23 @@ button {
   overflow: visible;
 }
 .daychart .axis {
-  stroke: var(--line-strong);
+  stroke: var(--on-loud);
+}
+/* While a day is being read, the others step back. */
+.daychart-svg[data-reading="true"] .day:not([data-active="true"]) {
+  opacity: 0.4;
 }
 .day {
-  cursor: default;
-  outline: none;
-}
-.day-hit {
-  fill: transparent;
+  transition: opacity 120ms;
 }
 .day-base {
-  fill: var(--base-bar);
-  transition: fill 150ms ease;
+  fill: var(--on-loud);
 }
 .day-spent {
-  fill: var(--loud);
+  fill: var(--on-loud-white);
 }
 .day-none {
-  fill: var(--line);
-}
-.day[data-active="true"] .day-base {
-  fill: var(--lagoon);
+  fill: rgb(11 7 5 / 0.35);
 }
 
 .ticks {
@@ -644,8 +630,8 @@ button {
   white-space: nowrap;
 }
 .pill-ok {
-  background: var(--ok-soft);
-  color: var(--ok);
+  padding-inline: 0;
+  color: var(--ink-2);
 }
 .pill-bad {
   background: var(--bad-soft);
@@ -660,17 +646,24 @@ button {
   color: var(--ink-2);
 }
 .pill-accent {
-  background: var(--loud-soft);
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border-radius: 6px;
+  background: var(--surface-2);
   color: var(--ink);
   margin: 0 0.375rem 0.375rem 0;
 }
 .pill-accent svg {
-  color: var(--loud);
+  color: var(--loud-text);
 }
 .effects {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 0.375rem;
+}
+.pill svg {
+  flex: none;
 }
 .effect {
   font-size: 0.8125rem;
@@ -690,12 +683,12 @@ button {
   align-items: center;
   justify-content: center;
   gap: 0.375rem;
-  min-height: 40px;
-  padding: 0 0.875rem;
-  border-radius: 8px;
+  min-height: 44px;
+  padding: 0 1rem;
+  border-radius: var(--radius);
   border: 1px solid var(--line-strong);
-  background: var(--surface);
-  font-weight: 550;
+  background: none;
+  font-weight: 600;
   font-size: 0.9375rem;
   cursor: pointer;
   transition:
@@ -793,13 +786,11 @@ button {
   cursor: pointer;
   transition:
     background-color 150ms ease,
-    color 150ms ease,
-    box-shadow 150ms ease;
+    color 150ms ease;
 }
-.segmented button[aria-checked="true"] {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: var(--lift);
+.segmented button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--ground);
 }
 .switch {
   position: relative;
@@ -818,7 +809,7 @@ button {
   inset: -9px -2px;
 }
 .switch[aria-checked="true"] {
-  background: var(--lagoon);
+  background: var(--ink);
 }
 .switch-thumb {
   position: absolute;
@@ -832,6 +823,7 @@ button {
   transition: transform 200ms var(--ease-out);
 }
 .switch[aria-checked="true"] .switch-thumb {
+  background: var(--ground);
   transform: translateX(18px);
 }
 .switch:active .switch-thumb {
@@ -866,8 +858,8 @@ button {
   color: var(--ink-3);
 }
 .search:focus-within {
-  border-color: var(--lagoon);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--lagoon) 20%, transparent);
+  border-color: var(--ink);
+  outline: 1px solid var(--ink);
 }
 .search input {
   flex: 1;
@@ -893,15 +885,12 @@ button {
 .check input {
   width: 18px;
   height: 18px;
-  accent-color: var(--lagoon);
+  accent-color: var(--loud);
 }
 
 /* ---- tables -------------------------------------------------------------------------------- */
 .table-wrap {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  overflow: hidden;
+  border-block: 1px solid var(--line);
 }
 .table {
   width: 100%;
@@ -915,7 +904,6 @@ button {
   color: var(--ink-3);
   padding: 0.625rem 1rem;
   border-bottom: 1px solid var(--line);
-  background: var(--surface);
   white-space: nowrap;
 }
 .table td {
@@ -1019,14 +1007,11 @@ button {
   transform: rotate(180deg);
 }
 .detail-row > td {
-  background: var(--surface-2);
-  padding: 0 1rem 1.25rem;
+  padding: 0 0 1.25rem;
 }
 .detail {
   padding: 1rem 1.25rem 1.25rem;
-  border-radius: 8px;
   background: var(--surface);
-  border: 1px solid var(--line);
   animation: detail-in 220ms var(--ease-out);
 }
 @keyframes detail-in {
@@ -1097,17 +1082,15 @@ button {
 }
 .waterfall {
   position: relative;
-  height: 6px;
+  height: 0.5rem;
   margin: 0.5rem 0;
-  border-radius: 999px;
   background: var(--surface-2);
 }
 .waterfall span {
   position: absolute;
   top: 0;
   bottom: 0;
-  border-radius: 999px;
-  background: var(--lagoon);
+  background: var(--ink-3);
 }
 .step[data-status="error"] .waterfall span {
   background: var(--bad);
@@ -1132,7 +1115,7 @@ button {
   color: var(--ink-3);
 }
 .op-hole svg {
-  color: var(--loud);
+  color: var(--loud-text);
 }
 .op-detail {
   overflow: hidden;
@@ -1156,7 +1139,7 @@ button {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--lagoon-ink);
+  color: var(--loud-text);
   font-weight: 550;
   cursor: pointer;
   min-height: 32px;
@@ -1177,8 +1160,6 @@ button {
   align-items: center;
   padding: 1rem 1.25rem;
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
 }
 .suggestion-intent {
   font-weight: 600;
@@ -1201,14 +1182,13 @@ button {
 }
 .settings {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.25rem;
   max-width: 760px;
 }
 .setting-group {
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 1.25rem;
+  padding: 1.25rem 1.5rem;
 }
 .setting-group h2 {
   font-size: 1.0625rem;
@@ -1262,7 +1242,7 @@ button {
   animation: shimmer 1.4s linear infinite;
 }
 .sk-block {
-  border-radius: var(--radius);
+  border-radius: 0;
 }
 @keyframes shimmer {
   to {
@@ -1271,15 +1251,17 @@ button {
 }
 .empty {
   padding: 2rem 1.5rem;
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius);
+  background: var(--surface);
   max-width: 640px;
 }
 .h3 {
   font-size: 1.0625rem;
 }
 .empty .h3 {
-  font-size: 1.125rem;
+  font-size: 1.5rem;
+  font-stretch: 112%;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
 }
 .empty-body {
   margin-top: 0.5rem;
@@ -1309,8 +1291,9 @@ button {
 }
 
 /* ---- small screens ------------------------------------------------------------------------- */
-@media (max-width: 900px) {
+@media (max-width: 64em) {
   .split,
+  .claim,
   .detail-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1318,49 +1301,48 @@ button {
     gap: 1rem;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 52em) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 1fr;
-    background: none;
   }
+  /* Two rows: the name scrolls away, the pages stay. */
   .rail {
-    position: sticky;
+    top: -52px;
     z-index: 5;
     height: auto;
-    flex-direction: row;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+    flex-flow: row wrap;
+    justify-content: space-between;
+    gap: 0;
+    padding: 4px 0 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--rail-line);
+  }
+  .brand {
+    min-height: 48px;
+    padding-inline: 1rem;
+  }
+  .rail-foot {
+    margin: 0;
+    padding: 0 0.5rem 0 0;
+  }
+  .rail nav {
+    order: 1;
+    width: 100%;
     overflow-x: auto;
     scrollbar-width: none;
-  }
-  .brand span,
-  .nav-label,
-  .rec {
-    display: none;
+    padding: 4px 0.5rem 8px;
   }
   .rail nav ul {
     grid-auto-flow: column;
+    justify-content: start;
   }
   .nav-link {
-    min-width: 44px;
-    justify-content: center;
-    padding: 0 0.625rem;
-    position: relative;
+    padding: 0 0.75rem;
+    white-space: nowrap;
   }
-  .badge {
-    position: absolute;
-    top: 2px;
-    right: 0;
-    margin: 0;
-    font-size: 0.6875rem;
-    min-width: 1.125rem;
-    line-height: 1.125rem;
-  }
-  .rail-foot {
-    margin: 0 0 0 auto;
-    padding: 0;
+  .nav-link svg {
+    display: none;
   }
   .main {
     padding-top: 1.5rem;
@@ -1409,8 +1391,13 @@ button {
     display: block;
     margin-bottom: 0.375rem;
   }
-  .detail-row > td {
+  .table .detail-row {
+    padding: 0;
+  }
+  .table .detail-row > td {
+    display: block;
     padding: 0 0 0.75rem;
+    text-align: left;
   }
   .suggestion {
     grid-template-columns: minmax(0, 1fr);
@@ -1436,8 +1423,9 @@ button {
   }
 }
 @media (prefers-contrast: more) {
-  :root {
-    --line: #8aa3ae;
-    --ink-3: #2f4b57;
+  :root,
+  :root[data-theme="light"] {
+    --line: var(--line-strong);
+    --ink-3: var(--ink-2);
   }
 }

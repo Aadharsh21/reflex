@@ -1,4 +1,4 @@
-# 0037: Compare line endings the way git stores them
+# 0039: Compare line endings the way git stores them
 
 Date: 2026-12-22. Status: accepted.
 

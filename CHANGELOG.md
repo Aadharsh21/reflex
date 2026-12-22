@@ -29,6 +29,11 @@ Setup:
 - Git hooks made with `rfx on git:...` keep working after a plugin update. Turn older ones off and on once.
 - The recorded commit is right in git worktrees and in repositories with packed refs.
 
+Dashboard:
+
+- `rfx ui` has the look of the landing page: orange and black, with a light theme behind a toggle. It no longer follows the system setting.
+- Long AI step names, Settings and script details fit on a phone, and the chosen Dollars/Tokens and status options are highlighted.
+
 ## 1.0.0 (2026-12-21)
 
 First public release.

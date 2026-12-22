@@ -282,6 +282,29 @@ describe('effect classification', () => {
     expect(classifyShell('echo "oops').parsed).toBe(false);
   });
 
+  it.each([
+    ['find . -name "*.log" -delete', 'local-write'],
+    ['find . -type f -exec rm {} \\;', 'local-write'],
+    ['find . -maxdepth 1 -exec git push \\;', 'external'],
+    ["find . -name '*.ts' -exec grep -l foo {} +", 'read'],
+    ['fd -e tmp -x rm', 'local-write'],
+    ["awk '{print $1}' data.txt", 'read'],
+    ['awk \'$3 > 5 || $1 == 2 {print $1 "->" $2}\' data.txt', 'read'],
+    ['awk \'{print > "out.txt"}\' data.txt', 'local-write'],
+    ['awk \'BEGIN { system("git push") }\'', 'unknown'],
+    ["sed -n '1,5p' a.txt", 'read'],
+    ["sed 's/a/b/w out.txt' a.txt", 'local-write'],
+    ["sed -Ei 's/a/b/' a.txt", 'local-write'],
+    ['sort --output=a.txt a.txt', 'local-write'],
+    ['uniq a.txt b.txt', 'local-write'],
+    ['yq -i .version=2 a.yml', 'local-write'],
+    ['git diff --output=changes.patch', 'local-write'],
+    ['git config --unset user.name', 'local-write'],
+    ['git reflog expire --all', 'local-write'],
+  ])('sees the write or command hidden in a reading tool: %s', (cmd, effect) => {
+    expect(classifyShell(cmd).effect).toBe(effect);
+  });
+
   it('explains each command', () => {
     const r = classifyShell('git status && git push');
     expect(r.commands.map((c) => c.effect)).toEqual(['read', 'external']);

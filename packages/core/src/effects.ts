@@ -103,6 +103,7 @@ function sub(args: string[], skipWithValue: string[] = []): string | undefined {
 const git: Rule = (args) => {
   const s = sub(args, ['-C', '-c', '--git-dir', '--work-tree']) ?? '';
   const rest = args.slice(args.indexOf(s) + 1);
+  if (has(rest, '--output')) return 'local-write'; // git diff, log and show can write a file
   switch (s) {
     case 'push':
       return ['external', 'git push sends commits to a remote'];
@@ -120,7 +121,6 @@ const git: Rule = (args) => {
     case 'ls-remote':
     case 'shortlog':
     case 'grep':
-    case 'reflog':
     case 'rev-list':
     case 'cat-file':
     case 'show-ref':
@@ -156,9 +156,17 @@ const git: Rule = (args) => {
       return ['add', 'remove', 'rm', 'rename', 'set-url'].includes(sub(rest) ?? '')
         ? 'local-write'
         : 'read';
+    case 'reflog':
+      return ['expire', 'delete'].includes(sub(rest) ?? '') ? 'local-write' : 'read';
     case 'stash':
       return ['list', 'show'].includes(sub(rest) ?? '') ? 'read' : 'local-write';
     case 'config':
+      if (
+        rest.some((a) =>
+          /^(?:--(?:unset(?:-all)?|add|replace-all|(?:remove|rename)-section|edit)|-e)$/.test(a),
+        )
+      )
+        return 'local-write';
       return has(rest, '--get', '--list', '-l', '--get-all') ||
         rest.filter((a) => !a.startsWith('-')).length <= 1
         ? 'read'
@@ -432,8 +440,51 @@ const cloudCli: Rule = (args) => {
   return verb ? 'read' : 'external';
 };
 
-const sed: Rule = (args) =>
-  args.some((a) => a === '-i' || a.startsWith('-i') || a === '--in-place') ? 'local-write' : 'read';
+/** sed edits in place with `-i`, and its own `w` and `e` commands write files and run programs. */
+const sed: Rule = (args) => {
+  const scripts = args.filter((a) => !a.startsWith('-') || a.startsWith('-e'));
+  if (scripts.some((a) => /s([/|#,@:!]).*?\1.*?\1[gpiIm0-9]*e[gpiIm0-9]*\s*$/.test(a)))
+    return ['unknown', 'the sed `e` flag runs a command'];
+  const writes = (a: string) =>
+    /^(?:[\d,$~+! ]|\/[^/]*\/)*[wW]\s+\S/.test(a) ||
+    /s([/|#,@:!]).*?\1.*?\1[gpiIm0-9]*w\s+\S/.test(a);
+  return args.some((a) => /^-[nErsuz]*i/.test(a) || /^--in-place(?:=|$)/.test(a)) ||
+    scripts.some(writes)
+    ? 'local-write'
+    : 'read';
+};
+/** awk programs can write files (`print > "f"`) and run commands (`system()`, pipes). */
+const awk: Rule = (args) => {
+  if (args.some((a) => a.startsWith('-f') || a.startsWith('--file')))
+    return ['unknown', 'runs an awk program from a file'];
+  const program = args.join('\n').replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  if (/\bsystem\s*\(|(?<!\|)\|(?!\|)/.test(program))
+    return ['unknown', 'the awk program runs a command'];
+  return has(args, '-i') || /\bprintf?\b[^;}\n]*>/.test(program) ? 'local-write' : 'read';
+};
+/** find reads, except for the actions that delete, write a file or run a command per match. */
+const find: Rule = (args) => {
+  let worst: [EffectClass, string] = args.some((a) => /^-(?:delete|fprint0?|fprintf|fls)$/.test(a))
+    ? ['local-write', 'find changes files']
+    : ['read', 'find'];
+  args.forEach((a, i) => {
+    if (!/^-(?:exec|execdir|ok|okdir)$/.test(a)) return;
+    const rest = args.slice(i + 1);
+    const end = rest.findIndex((x) => x === ';' || x === '\\;' || x === '+');
+    const inner = classifyArgv(end === -1 ? rest : rest.slice(0, end));
+    if (maxEffect(worst[0], inner[0]) !== worst[0]) worst = inner;
+  });
+  return worst;
+};
+const fd: Rule = (args) => {
+  const i = args.findIndex((a) => /^(?:-x|-X|--exec|--exec-batch)$/.test(a));
+  if (i === -1) return args.some((a) => /^--exec/.test(a)) ? 'unknown' : 'read';
+  const inner = classifyArgv(args.slice(i + 1));
+  return inner[0] === 'pure' ? 'read' : inner;
+};
+/** Reads its input, but a second file name is where it writes. */
+const secondFileIsOutput: Rule = (args) =>
+  args.filter((a) => !a.startsWith('-') && !/^\d+$/.test(a)).length > 1 ? 'local-write' : 'read';
 const tsc: Rule = (args) =>
   has(args, '--noEmit', '--version', '-v', '--help', '--showConfig') ? 'read' : 'local-write';
 const formatter: Rule = (args) =>
@@ -661,8 +712,17 @@ const TABLE: Record<string, Rule> = {
   fly: deployer,
   flyctl: deployer,
   timeout: timeoutRule,
-  awk: (a) => (has(a, '-i') ? 'local-write' : 'read'),
-  sort: (a) => (has(a, '-o') ? 'local-write' : 'read'),
+  awk,
+  find,
+  fd,
+  sort: (a) =>
+    a.some((x) => /^-[a-zA-Z]*o/.test(x) || /^--output(?:=|$)/.test(x)) ? 'local-write' : 'read',
+  uniq: secondFileIsOutput,
+  xxd: secondFileIsOutput,
+  yq: (a) => (a.some((x) => /^-[a-zA-Z]*i/.test(x) || x === '--inplace') ? 'local-write' : 'read'),
+  tree: (a) => (has(a, '-o') ? 'local-write' : 'read'),
+  rg: (a) => (has(a, '--pre') ? ['unknown', 'rg --pre runs a command'] : 'read'),
+  date: (a) => (has(a, '-s', '--set') ? ['unknown', 'sets the system clock'] : 'pure'),
   xargs: (a) => {
     const rest = [];
     for (let i = 0; i < a.length; i++) {

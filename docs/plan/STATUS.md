@@ -19,7 +19,7 @@ Milestone order: M0 to M12 as in PLAN.md section 6, except that M10 (eval harnes
 
 ## Current milestone
 
-1.0.0 is released (tag `v1.0.0` on 2026-12-21, GitHub release on 2026-12-22). 1.0.1 is a fix release from a full audit, on branch `claude/project-thread-qal7lh`, waiting for review. M11 (landing page) needs the host and domain from Aadharsh.
+1.0.0 is released (tag `v1.0.0` on 2026-12-21, GitHub release on 2026-12-22). 1.0.1 is a fix release from a full audit, merged to main and not tagged yet. M11 (landing page) is live at https://reflex-pi-jade.vercel.app, and pushes to main deploy it.
 
 Plan as written before building M12:
 1. Types: emit runtime and kit declarations with tsc, ship them with zod's declarations in the plugin, copy them next to each script library with a tsconfig that maps the imports. Prove with tsc on compiled, scaffolded, chained and built-in scripts.
@@ -171,6 +171,11 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - [x] Compiled scripts leave Claude's attribution out of commit messages (ADR 0035). Full suite on Linux with PowerShell 7.5: 1,078 passed, none skipped.
 - [ ] CI green on Windows, merge, tag `v1.0.1`.
 
+### M11 Landing page (ADR 0037)
+- [x] F11.1 `apps/site`: Vite, React, GSAP ScrollTrigger and Lenis, prerendered. Redesigned on 2026-12-22 in orange and black, phone first, after Aadharsh's feedback. Numbers are read from `docs/benchmarks.md` and the hero art from the live-eval-5 recordings at build time. Lighthouse on the local build: 100 in all four categories on mobile and desktop. Checked at 320, 390, 430, 768, 1024, 1440 and 1920 px, reduced motion, no JavaScript and 150% text.
+- [x] F11.2 Deploy: Vercel, https://reflex-pi-jade.vercel.app (Aadharsh chose the free address, 2026-12-22). A custom domain can be added later.
+- [x] Demo recording: a real release done twice by Claude Code and once by Reflex, on Windows.
+
 ## Windows checks for v1.0.0 (Aadharsh)
 
 1. `claude plugin marketplace add Aadharsh21/reflex`, `claude plugin install reflex@reflex`, restart Claude Code, then `rfx doctor` in the prompt: all pass.
@@ -181,13 +186,13 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 
 ## Next
 
-- Aadharsh: review and merge 1.0.1, update the plugin, then `rfx doctor --terminal`.
+- Merge the `rename-function` fix, then tag `v1.0.1` once Aadharsh agrees. After that he updates the plugin and runs `rfx doctor --terminal`.
 - Live eval on Windows to confirm 11/11 (about 24 Claude sessions).
 - Pull request descriptions in compiled scripts still copy a "Generated with Claude Code" footer if the recorded run had one (ADR 0035 covers commits only).
 - The Stop hook mentions a repeat one turn late: the search runs in the background after the second run ends, at most once a minute.
 - `rfx watch` can leave a file change waiting while a script is still running.
 - `verifyAndPromote` numbers versions by counting files, so a deleted old version could lead to an overwrite.
-- M11 landing page: ask for the host (Netlify or Vercel) and domain before deploying.
+- M11 landing page: link it from the README.
 
 ## Assumptions made
 

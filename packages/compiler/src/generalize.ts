@@ -426,7 +426,7 @@ export interface PlanOptions {
  *
  * A file name written the same in every run is a constant too, even when every run saw it
  * (`cd src && sed ... api.js` after a search that listed it). Its place in a search result
- * depends on what was searched for, so a rule learned from one run fails on the next (ADR 0038).
+ * depends on what was searched for, so a rule learned from one run fails on the next (ADR 0040).
  */
 export function ownWords(episodes: Episode[]): string[] {
   const written = (ep: Episode) =>

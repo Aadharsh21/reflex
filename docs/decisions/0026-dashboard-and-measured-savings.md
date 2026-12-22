@@ -1,7 +1,7 @@
 # 0026: The dashboard (`rfx ui`) and savings measured from Claude Code transcripts
 
 - Date: 2026-12-03
-- Status: accepted. Tested on Linux with a seeded home (data, server security, end to end through the bundle, axe on every page in both themes, screenshots at 1360 and 390 px). CI runs the same tests on macOS and Windows. Not yet opened on Aadharsh's machine.
+- Status: accepted; its design (decision 6) is replaced by ADR 0038. Tested on Linux with a seeded home (data, server security, end to end through the bundle, axe on every page in both themes, screenshots at 1360 and 390 px). CI runs the same tests on macOS and Windows. Not yet opened on Aadharsh's machine.
 
 ## Context
 

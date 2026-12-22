@@ -6,7 +6,7 @@ type Day = Overview['days'][number];
 
 /**
  * Thirty days as columns. Each column is what Claude would have spent from scratch on that day's
- * runs; the pink foot is what Reflex actually spent. Hover, or focus and use the arrow keys, to
+ * runs; the white foot is what Reflex actually spent. Hover, or focus and use the arrow keys, to
  * read a day.
  */
 export function DayChart({ days, unit }: { days: Day[]; unit: 'tokens' | 'usd' }) {
@@ -73,12 +73,17 @@ export function DayChart({ days, unit }: { days: Day[]; unit: 'tokens' | 'usd' }
           setActive(clamp(next));
         }}
       >
-        <svg viewBox={`0 0 ${W} ${H + 1}`} className="daychart-svg" aria-hidden="true">
+        <svg
+          viewBox={`0 0 ${W} ${H + 1}`}
+          className="daychart-svg"
+          data-reading={active !== null}
+          aria-hidden="true"
+        >
           <line x1="0" x2={W} y1={H} y2={H} className="axis" />
           {days.map((d, i) => {
             const x = i * (bw + gap);
             const total = scale(totals[i] ?? 0);
-            const spent = Math.min(total, Math.max(val(d.spent) > 0 ? 2 : 0, scale(val(d.spent))));
+            const spent = Math.min(total, Math.max(val(d.spent) > 0 ? 3 : 0, scale(val(d.spent))));
             return (
               <g key={d.day} className="day" data-active={i === shown}>
                 {total > 0 ? (
@@ -88,7 +93,6 @@ export function DayChart({ days, unit }: { days: Day[]; unit: 'tokens' | 'usd' }
                       y={H - total}
                       width={bw}
                       height={total - spent}
-                      rx={Math.min(3, bw / 3)}
                       className="day-base"
                     />
                     {spent > 0 && (

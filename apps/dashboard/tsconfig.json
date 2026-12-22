@@ -6,5 +6,5 @@
     "types": ["node", "vite/client"],
     "paths": {}
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "test", "vite.config.ts"]
 }

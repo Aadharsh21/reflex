@@ -51,7 +51,7 @@
       }
     },
     {
-      "includes": ["apps/dashboard/**/*.css"],
+      "includes": ["apps/dashboard/**/*.css", "apps/site/**/*.css"],
       "linter": {
         "rules": {
           "style": {

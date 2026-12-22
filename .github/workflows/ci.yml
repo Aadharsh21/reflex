@@ -51,6 +51,9 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm bundle
+      - name: Landing page builds
+        if: runner.os == 'Linux'
+        run: pnpm build:site
       - name: Bundles are committed and current
         if: runner.os == 'Linux'
         run: git diff --exit-code -- packages/plugin/dist packages/plugin/library packages/plugin/types

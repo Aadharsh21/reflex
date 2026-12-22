@@ -10,7 +10,7 @@ export interface Money {
 
 /**
  * The signature mark: what Claude spent doing the task from scratch (the full track) against what
- * the script spent replaying it (the pink part). A track with no baseline is drawn dashed.
+ * the script spent replaying it (the orange part). A track with no baseline is drawn dashed.
  */
 export function CollapseBar({
   baseline,
@@ -35,6 +35,8 @@ export function CollapseBar({
       </div>
     );
   const share = Math.min(1, spent.tokens / baseline.tokens);
+  // A sliver stays visible, but a run that spent nothing shows none.
+  const width = spent.tokens > 0 ? `max(3px, ${(share * 100).toFixed(2)}%)` : '0%';
   return (
     <div className={`collapse collapse-${size}`}>
       <div
@@ -42,10 +44,7 @@ export function CollapseBar({
         role="img"
         aria-label={`Claude from scratch ${f.tokens(baseline.tokens)} tokens, Reflex ${f.tokens(spent.tokens)} tokens`}
       >
-        <div
-          className="collapse-spent"
-          style={{ '--w': `max(3px, ${(share * 100).toFixed(2)}%)` } as CSSProperties}
-        />
+        <div className="collapse-spent" style={{ '--w': width } as CSSProperties} />
       </div>
       {label && (
         <div className="collapse-label">
@@ -245,12 +244,21 @@ export function Disclosure({ summary, children }: { summary: ReactNode; children
   );
 }
 
-export function PageHead({ title, children }: { title: string; children?: ReactNode }) {
+export function PageHead({
+  title,
+  children,
+  hidden,
+}: {
+  title: string;
+  children?: ReactNode;
+  /** Keep the heading for screen readers only, when the page opens with something louder. */
+  hidden?: boolean | undefined;
+}) {
   useEffect(() => {
     document.title = `${title} · Reflex`;
   }, [title]);
   return (
-    <header className="page-head">
+    <header className={hidden ? 'sr-only' : 'page-head'}>
       <h1>{title}</h1>
       {children && <div className="page-sub">{children}</div>}
     </header>

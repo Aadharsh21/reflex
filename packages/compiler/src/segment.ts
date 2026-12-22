@@ -8,7 +8,8 @@ import { prune } from './prune.ts';
  *
  * A new user prompt starts a new episode unless it reads as a follow-up to the current task:
  * it opens with a refinement cue ("also", "now run", "that failed", "try again"...), or it
- * restates the same task (high word overlap). Intent shifts by embedding distance arrive with
+ * restates the same task (high word overlap). "The same with 1.5.0" is the task again with
+ * another value, so it starts a new episode with the request written out in full (ADR 0033). Intent shifts by embedding distance arrive with
  * the router's vectors in M6; until then lexical overlap stands in for it (ADR 0004).
  */
 
@@ -40,7 +41,6 @@ export function overlap(a: string, b: string): number {
   return inter / (x.size + y.size - inter);
 }
 
-/** Should `prompt` continue the episode that started with `first`? */
 /** "now X", "then X", "next X": a continuation only when X shares a word with the task. */
 const SEQUENCE = /^(?:now|then|next|after that|afterwards)\b[\s,]*/i;
 /** Verb with a pronoun object: "change it", "group them", "run that". */
@@ -55,9 +55,67 @@ function isSuperset(prompt: string, first: string): boolean {
   return true;
 }
 
+/** "the same with 1.5.0", "now do the same thing for b.ts", "again with v2": what follows is new. */
+const SAME_WITH =
+  /^(?:(?:now|then|and|ok|okay|please|also|next|great|thanks|can you|could you)[,\s]+)*(?:(?:do|run|make|repeat)\s+)?(?:exactly\s+)?(?:(?:the\s+)?same(?:\s+(?:thing|task|again))?|(?:it|that)\s+again|again)\s+(?:with|for|but\s+(?:with|for)|using|to|on|in)\s+(.+)$/i;
+const FILLER = new Set('the a an version file component please now too as well value'.split(' '));
+
+type ValueShape = 'version' | 'date' | 'number' | 'url' | 'path' | 'name';
+
+function valueShape(w: string): ValueShape | null {
+  if (/^\d{4}-\d\d-\d\d$/.test(w)) return 'date';
+  if (/^v?\d+(?:\.\d+)+(?:-[\w.]+)?$/i.test(w)) return 'version';
+  if (/^\d+$/.test(w)) return 'number';
+  if (/^https?:\/\//i.test(w)) return 'url';
+  if (/^[\w@.-]*(?:[\\/][\w@.-]+)+$|^[\w-]+\.[a-z][a-z0-9]{0,4}$/i.test(w)) return 'path';
+  if (/^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)*$/.test(w)) return 'name';
+  return null;
+}
+
+const tokens = (s: string) =>
+  s
+    .split(/\s+/)
+    .map((w) => w.replace(/^["'`(]+|["'`),;:!?]+$|\.+$/g, ''))
+    .filter(Boolean);
+
+/**
+ * "the same with 1.5.0" after "bump the version to 1.4.0 and add a changelog entry" is that
+ * request again with another value. Returns it written out in full ("bump the version to 1.5.0
+ * and ..."), so the run counts as a repeat, or null when it is not clear which value changed.
+ */
+export function sameWithNewValue(prompt: string, first: string): string | null {
+  const m = SAME_WITH.exec(prompt.trim());
+  if (!m) return null;
+  const known = words(first);
+  const given = tokens(m[1]!);
+  const fresh = given.filter((w) => valueShape(w) !== null);
+  const rest = given.filter((w) => valueShape(w) === null).map((w) => w.toLowerCase());
+  if (fresh.length !== 1 || rest.some((w) => !FILLER.has(w) && !known.has(w))) return null;
+  const shape = valueShape(fresh[0]!);
+  // The first word is capitalized because it starts the sentence, not because it is a name.
+  const bare = (w: string) => (shape === 'version' ? w.replace(/^v/i, '') : w);
+  const old = new Set(
+    tokens(first)
+      .filter((w, i) => valueShape(w) === shape && !(shape === 'name' && i === 0))
+      .map(bare),
+  );
+  if (old.size !== 1) return null;
+  const from = [...old][0]!;
+  const to = bare(fresh[0]!);
+  if (from === to) return null;
+  const at = new RegExp(
+    `(?<![A-Za-z0-9_.-]|(?<!v)v)(v?)${from.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?![A-Za-z0-9_-]|\\.\\d)`,
+    'g',
+  );
+  const full = first.replace(at, (_, v: string) => `${v}${to}`);
+  return full === first ? null : full;
+}
+
+/** Should `prompt` continue the episode that started with `first`? */
 export function isFollowUp(prompt: string, first: string, actionsSoFar: number): boolean {
   const p = prompt.trim();
   if (p === '') return true;
+  if (actionsSoFar > 0 && sameWithNewValue(p, first) !== null) return false;
   if (FOLLOW_UP.test(p) || PRONOUN_OBJECT.test(p) || SAME_AGAIN.test(p)) return true;
   if (SEQUENCE.test(p)) return overlap(p.replace(SEQUENCE, ''), first) > 0;
   // Restating or refining the same task (a superset of its words). A restatement with a
@@ -134,7 +192,9 @@ export function segment(lines: JournalLine[], opts: SegmentOptions): Episode[] {
           cur.stopped = false;
         } else {
           if (typeof line.data.gitHead === 'string') head = line.data.gitHead;
-          cur = open(prompt, line.ts);
+          const again =
+            cur?.prompts[0] !== undefined ? sameWithNewValue(prompt, cur.prompts[0]) : null;
+          cur = open(again ?? prompt, line.ts);
         }
         cur.endedAt = line.ts;
         break;

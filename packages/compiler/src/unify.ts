@@ -222,7 +222,15 @@ function paramName(value: string, ep: Episode, act: Action, used: Set<string>): 
   ) {
     return uniqueName(prev, used);
   }
-  if (k >= 0 && /^[a-z]+$/.test(next) && next.length > 2) return uniqueName(`${next}Name`, used);
+  // "a Button component" names a component; "to 1.5.0 and add ..." does not name an "and".
+  if (
+    k >= 0 &&
+    /^[a-z]{3,}$/.test(next) &&
+    !/^(?:and|the|then|with|from|into|for|but|also|that|this|under|using|before|after|across)$/.test(
+      next,
+    )
+  )
+    return uniqueName(`${next}Name`, used);
   if (SEMVER.test(value)) return uniqueName('version', used);
   if (/[/\\]|\.[a-z0-9]{1,5}$/i.test(value))
     return uniqueName(act.kind === 'write' ? 'outputPath' : 'path', used);

@@ -7,7 +7,7 @@ import { type DefinedReflex, isDefinedReflex } from '@reflex/runtime';
 import { describe, expect, it } from 'vitest';
 import { fixtureRepo, git } from '../../runtime/test/fixture.ts';
 import { verifyAll } from '../src/verify.ts';
-import { recordTask } from './record.ts';
+import { type RecordedStep, recordTask } from './record.ts';
 
 const GENERATED = fileURLToPath(new URL('./.generated/', import.meta.url));
 mkdirSync(GENERATED, { recursive: true });
@@ -96,6 +96,100 @@ describe('M5: a task done twice becomes one verified script', () => {
       r.cleanup();
     }
   }, 120_000);
+
+  // Both pairs are what Claude Code did on Windows on 2026-12-22 for this request (the second one
+  // with its PowerShell steps written as Bash).
+  const bump = (v: string) =>
+    `bump the version to ${v}, add a "## ${v}" changelog heading, commit and tag it`;
+  const sedBump = (from: string, to: string) =>
+    `sed -i 's/"version": "${from}"/"version": "${to}"/' package.json && sed -i '0,/^## ${from}$/s//## ${to}\\n\\n## ${from}/' CHANGELOG.md && git diff && git add package.json CHANGELOG.md && git commit -qm "chore: release ${to}" && git tag v${to} && git log --oneline --decorate -3`;
+  const firstRuns: Record<string, RecordedStep[]> = {
+    'sed after a cat': [
+      {
+        bash: "cat package.json CHANGELOG.md && git log --format='%s%n%b' -3 && git tag -n v1.3.0",
+      },
+      { bash: sedBump('1.3.0', '1.4.0') },
+    ],
+    'sed after a search for the old version': [
+      {
+        bash: 'ls -a && git tag && grep -rn "1\\.3\\.0" --exclude-dir=.git . ; head -20 CHANGELOG.md',
+      },
+      { bash: sedBump('1.3.0', '1.4.0') },
+    ],
+    'edits after looking at the tag': [
+      { bash: 'ls -A; git tag' },
+      {
+        bash: 'git log --oneline v1.3.0..HEAD; git show v1.3.0 --stat --format="%H %s"; git cat-file -t v1.3.0',
+      },
+      { read: 'package.json' },
+      { read: 'CHANGELOG.md' },
+      { edit: 'package.json', old: '"version": "1.3.0"', new: '"version": "1.4.0"' },
+      { edit: 'CHANGELOG.md', old: '# Changelog\n', new: '# Changelog\n\n## 1.4.0\n' },
+      {
+        bash: 'git add package.json CHANGELOG.md && git commit -qm "chore: release 1.4.0" && git tag v1.4.0 && git log --oneline --decorate -3; git status --short',
+      },
+    ],
+  };
+  const secondRuns: Record<string, RecordedStep[]> = {
+    'straight to sed': [{ bash: `git status --short && ${sedBump('1.4.0', '1.5.0')}` }],
+    'a search, then sed': [
+      {
+        bash: 'ls -a && git tag && git show --stat HEAD && grep -rn "1\\.4\\.0" --exclude-dir=.git . ; head -20 CHANGELOG.md',
+      },
+      {
+        bash: "git show HEAD && git cat-file -t v1.4.0 && git for-each-ref refs/tags --format='%(refname:short) %(objecttype) %(contents:subject)'",
+      },
+      { bash: sedBump('1.4.0', '1.5.0') },
+    ],
+  };
+  for (const [first, a] of Object.entries(firstRuns))
+    for (const [second, b] of Object.entries(secondRuns))
+      it(`version bump: ${first}, then ${second}`, async () => {
+        const r = fixtureRepo();
+        try {
+          writeFileSync(
+            join(r.dir, 'package.json'),
+            '{\n  "name": "acme-api",\n  "version": "1.3.0",\n  "private": true\n}\n',
+          );
+          writeFileSync(
+            join(r.dir, 'CHANGELOG.md'),
+            '# Changelog\n\n## 1.3.0\n\n- Add the health check.\n',
+          );
+          git(r.dir, 'add', '-A');
+          git(r.dir, 'commit', '-q', '-m', 'chore: first commit');
+          git(r.dir, 'tag', 'v1.3.0');
+          const e1 = recordTask(r.dir, bump('1.4.0'), a, 'Done.', 1_000_000);
+          const e2 = recordTask(r.dir, bump('1.5.0'), b, 'Done.', 2_000_000);
+          const [cluster] = findRepeats([e1, e2]);
+          const c = compileCluster(cluster!.episodes);
+          if (!c.ok) throw new Error(c.reason);
+          const said: string[] = [];
+          for (const cand of [c, ...(c.alternatives ?? [])]) {
+            const v = await verifyAll({
+              candidate: await load(cand.source),
+              episodes: await Promise.all(
+                cand.episodes.map(async (e) => ({
+                  reference: await load(e.literalSource),
+                  params: e.params,
+                  cassette: e.cassette,
+                  root: e.episode.repo.root,
+                  head: e.episode.repo.head,
+                  ...(e.compare ? { compare: e.compare } : {}),
+                })),
+              ),
+            });
+            said.push(v.summary, ...v.mismatches, cand.source);
+            if (v.status === 'verified') {
+              expect(Object.keys(cand.episodes[0]!.params)).toHaveLength(1);
+              expect(cand.source).not.toMatch(/(?:old: .*|sed .*|tag .*)1\.[34]\.0/);
+              return;
+            }
+          }
+          throw new Error(said.join('\n'));
+        } finally {
+          r.cleanup();
+        }
+      }, 120_000);
 
   it('weekly report written twice: since becomes a param, the text an AI hole', async () => {
     const r = fixtureRepo();

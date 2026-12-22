@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findRepeats } from '@reflex/compiler/cluster';
 import { compileCluster } from '@reflex/compiler/unify';
 import { type DefinedReflex, isDefinedReflex } from '@reflex/runtime';
+import { findPowerShell } from '@reflex/runtime/shell';
 import { describe, expect, it } from 'vitest';
 import { fixtureRepo, git } from '../../runtime/test/fixture.ts';
 import { verifyAll } from '../src/verify.ts';
@@ -130,6 +131,44 @@ describe('M5: a task done twice becomes one verified script', () => {
       },
     ],
   };
+  const psCommit = (v: string, n: number) =>
+    `git add package.json CHANGELOG.md; git commit -m "chore: release ${v}"; if ($?) { git tag -a v${v} -m "v${v}"; git log --oneline -n ${n}; git tag }`;
+  const editsTo = (from: string, to: string): RecordedStep[] => [
+    { edit: 'package.json', old: `"version": "${from}"`, new: `"version": "${to}"` },
+    {
+      edit: 'CHANGELOG.md',
+      old: `# Changelog\n\n## ${from}`,
+      new: `# Changelog\n\n## ${to}\n\n## ${from}`,
+    },
+  ];
+  if (findPowerShell()) {
+    // `Select-String -Path *` cannot open the folders it is given; the error is silenced.
+    firstRuns['PowerShell with a silenced error'] = [
+      {
+        powershell:
+          'Get-ChildItem -Force | Select-Object Name; git tag; Select-String -Path * -Pattern "version" -SimpleMatch -ErrorAction SilentlyContinue | Select-Object -First 20',
+      },
+      { read: 'package.json' },
+      { read: 'CHANGELOG.md' },
+      ...editsTo('1.3.0', '1.4.0'),
+      { powershell: `git cat-file -t v1.3.0; ${psCommit('1.4.0', 2)}` },
+    ];
+    firstRuns['PowerShell after looking at the tag'] = [
+      { powershell: 'Get-ChildItem -Force | Select-Object Name; git tag' },
+      {
+        powershell:
+          'git log --oneline v1.3.0..HEAD; git show v1.3.0 --stat --format="%H %s" | Select-Object -First 5; git cat-file -t v1.3.0',
+      },
+      { read: 'package.json' },
+      { read: 'CHANGELOG.md' },
+      { edit: 'package.json', old: '"version": "1.3.0"', new: '"version": "1.4.0"' },
+      { edit: 'CHANGELOG.md', old: '# Changelog\n', new: '# Changelog\n\n## 1.4.0\n' },
+      {
+        powershell:
+          'git add package.json CHANGELOG.md; if ($?) { git commit -m "chore: release 1.4.0" }; if ($?) { git tag v1.4.0 }; git log --oneline --decorate -3; git status --short',
+      },
+    ];
+  }
   const secondRuns: Record<string, RecordedStep[]> = {
     'straight to sed': [{ bash: `git status --short && ${sedBump('1.4.0', '1.5.0')}` }],
     'a search, then sed': [
@@ -142,6 +181,11 @@ describe('M5: a task done twice becomes one verified script', () => {
       { bash: sedBump('1.4.0', '1.5.0') },
     ],
   };
+  if (findPowerShell())
+    secondRuns['edits and a PowerShell commit'] = [
+      ...editsTo('1.4.0', '1.5.0'),
+      { powershell: psCommit('1.5.0', 3), description: 'Commit version bump and tag v1.5.0' },
+    ];
   for (const [first, a] of Object.entries(firstRuns))
     for (const [second, b] of Object.entries(secondRuns))
       it(`version bump: ${first}, then ${second}`, async () => {
@@ -155,6 +199,8 @@ describe('M5: a task done twice becomes one verified script', () => {
             join(r.dir, 'CHANGELOG.md'),
             '# Changelog\n\n## 1.3.0\n\n- Add the health check.\n',
           );
+          mkdirSync(join(r.dir, 'src'), { recursive: true });
+          writeFileSync(join(r.dir, 'src', 'index.js'), 'export const hello = 1;\n');
           git(r.dir, 'add', '-A');
           git(r.dir, 'commit', '-q', '-m', 'chore: first commit');
           git(r.dir, 'tag', 'v1.3.0');
@@ -181,7 +227,7 @@ describe('M5: a task done twice becomes one verified script', () => {
             said.push(v.summary, ...v.mismatches, cand.source);
             if (v.status === 'verified') {
               expect(Object.keys(cand.episodes[0]!.params)).toHaveLength(1);
-              expect(cand.source).not.toMatch(/(?:old: .*|sed .*|tag .*)1\.[34]\.0/);
+              expect(cand.source).not.toMatch(/(?:old: .*|sed .*|tag .*|step\('.*)1\.[34]\.0/);
               return;
             }
           }

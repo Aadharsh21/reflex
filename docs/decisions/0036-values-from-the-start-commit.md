@@ -5,11 +5,13 @@
 
 ## Context
 
-Recording the README demo ran the quick start for real three times (Windows, Claude Code 2.1.353, Opus 5.5): bump a version, bump it again, `rfx accept`. The save failed each time:
+Recording the README demo ran the quick start for real four times (Windows, Claude Code 2.1.353, Opus 5.5): bump a version, bump it again, `rfx accept`. The save failed each time, first for these reasons:
 
 1. Claude ran `git tag -n v1.3.0`. The verifier took that for creating the tag, deleted it from the sandbox, and the next recorded command failed.
 2. Claude knew the current version and went straight to `sed -i 's/"version": "1.4.0"/.../' package.json`. No output showed `1.4.0`, so the script kept it as text and failed on the other run. The other run's script looked for the old version in the output of a `grep` for that same version.
 3. `v1.3.0`, read from `git tag`, hid the bare `1.3.0` of package.json from the compiler. `rfx accept` was also killed by the prompt hook after 27 seconds, with no result.
+
+A fourth take failed on Windows only: `Select-String -Path * ... -ErrorAction SilentlyContinue` was recorded with exit code 0 and replayed with 1, because the replay left the code to PowerShell.
 
 ## Options considered
 
@@ -23,6 +25,7 @@ Recording the README demo ran the quick start for real three times (Windows, Cla
 - A version found in a JSON file that was read or changed is taken from there first, bare; `v1.4.0` is then `v` plus that value.
 - A search for the value itself (`grep "1\.4\.0"`) is never its source.
 - `git tag -n`, `--contains`, `--points-at`, `--merged`, `-v` and the matching `git branch` forms are reads.
+- PowerShell steps always end with `exit $LASTEXITCODE`: a native program's code, or 1 after a terminating error. Cmdlet errors that don't stop the command don't fail the step, in replay or in live runs, as in Claude Code.
 - `rfx accept` and `rfx save` typed as prompts run in their own process. The reply waits up to 23 seconds; after that the same prompt picks up the result.
 
 ## Consequences

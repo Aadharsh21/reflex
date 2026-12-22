@@ -1,4 +1,8 @@
 node_modules/
+
+# landing page build (Vercel builds it)
+apps/site/dist/
+apps/site/dist-ssr/
 coverage/
 *.log
 .DS_Store

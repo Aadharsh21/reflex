@@ -465,6 +465,31 @@ describe('repeats: suggestions, accept, dismiss and merge', () => {
     expect(rfx(['list']).out.match(/tag-push/g)).toHaveLength(1);
   });
 
+  it('accept typed as a prompt goes on in the background when it takes longer than the hook may', async () => {
+    tagRun('v2.3.0', 'tag v2.3.0 and push it');
+    tagRun('v2.4.1', 'create tag v2.4.1 and push the tag');
+    const [s] = JSON.parse(rfx(['--json', 'suggest']).out) as { id: string }[];
+    const ask = (wait: string) => {
+      const r = spawnSync(process.execPath, [HOOK, 'user-prompt-submit'], {
+        input: JSON.stringify({
+          session_id: 'slow',
+          cwd: repo.dir,
+          prompt: `rfx accept ${s!.id} --no-llm`,
+        }),
+        env: env({ REFLEX_PROMPT_WAIT_MS: wait }),
+        encoding: 'utf8',
+      });
+      return (JSON.parse(r.stdout) as { reason: string }).reason;
+    };
+    const first = ask('1');
+    expect(first).toContain('goes on in the background');
+    expect(first).toContain(`rfx accept ${s!.id} --no-llm`);
+    const second = ask('20000');
+    expect(second).toMatch(/Saved tag-push \(project\): verified 2\/2 episodes/);
+    expect(second).not.toContain('no tokens used');
+    expect(readdirSync(join(home.dir, 'jobs'))).toEqual([]);
+  });
+
   it('does not suggest a task an existing script already does, even one with no recorded runs', () => {
     // Like a script saved before Reflex kept recorded runs: a card, but no tests/ folder.
     writeScript(
@@ -1348,9 +1373,12 @@ describe('triggers (M8)', () => {
     writeFileSync(join(repo.dir, 'docs', 'guide', 'intro.md'), '# hi');
     writeFileSync(join(repo.dir, 'notes.txt'), 'not a doc');
     expect(await waitFor(() => existsSync(join(repo.dir, 'STAMP.txt'))), log).toBe(true);
+    // The script writes its file before it exits, and the watcher logs only after that.
+    const stamped = 'file:docs/**/*.md → stamp: ok';
+    await waitFor(() => log.includes(stamped));
     watcher.kill();
     expect(log).toContain('schedule:* * * * * → tick: ok');
-    expect(log).toContain('file:docs/**/*.md → stamp: ok');
+    expect(log).toContain(stamped);
   });
 
   it('runs claude:stop triggers from the Stop hook', async () => {

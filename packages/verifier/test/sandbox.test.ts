@@ -157,6 +157,28 @@ describe('verify helpers', () => {
     });
   });
 
+  it('does not mistake looking at a tag or branch for creating it', () => {
+    expect(
+      refsCreatedBy([
+        'git tag -n v1',
+        'git tag -n3 v1',
+        'git tag --contains v1',
+        'git tag --points-at v1',
+        'git tag --merged v1',
+        'git tag -v v1',
+        'git branch --contains main',
+        'git branch --merged main',
+        'git branch --set-upstream-to=origin/main main',
+      ]),
+    ).toEqual({ tags: [], branches: [] });
+  });
+
+  it('finds the tag name after a message', () => {
+    expect(
+      refsCreatedBy(['git tag -a -m "first" v1', 'git tag -am "second" v2', 'git tag -a v3 -m x']),
+    ).toEqual({ tags: ['v1', 'v2', 'v3'], branches: [] });
+  });
+
   it('compares traces step by step', () => {
     expect(compareTraces(['sh [1]', 'fs write a'], ['sh [1]', 'fs write a', 'fs write b'])).toEqual(
       ['extra step: fs write b'],

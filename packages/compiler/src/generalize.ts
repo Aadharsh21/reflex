@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseBash, quoteArg, tryParseBash } from '@reflex/core/bash';
@@ -260,6 +261,22 @@ function applyTransform(t: Transform, v: string): string {
   }
 }
 
+/** True when `value` still stands on its own in `text` once every known value is replaced. */
+function leftOver(text: string, value: string, bindings: Binding[]): boolean {
+  return substitute(text, bindings).some((p) => {
+    if (!('lit' in p)) return false;
+    for (let i = p.lit.indexOf(value); i !== -1; i = p.lit.indexOf(value, i + 1))
+      if (boundaryOk(p.lit, i, value)) return true;
+    return false;
+  });
+}
+
+/** A search for the value itself (`grep -rn "1\\.4\\.0" .`) finds it only when it is known. */
+function searchesFor(a: Action, value: string): boolean {
+  const pattern = applyTransform('regex-escape', value);
+  return pattern !== value && inputsOf(a).some((t) => t.includes(pattern));
+}
+
 /** Where each action's text inputs live, for scanning. */
 function inputsOf(a: Action): string[] {
   switch (a.kind) {
@@ -409,7 +426,7 @@ export interface PlanOptions {
  *
  * A file name written the same in every run is a constant too, even when every run saw it
  * (`cd src && sed ... api.js` after a search that listed it). Its place in a search result
- * depends on what was searched for, so a rule learned from one run fails on the next (ADR 0036).
+ * depends on what was searched for, so a rule learned from one run fails on the next (ADR 0037).
  */
 export function ownWords(episodes: Episode[]): string[] {
   const written = (ep: Episode) =>
@@ -443,9 +460,60 @@ const UNSUPPORTED: Record<string, string> = {
   other: 'a tool scripts cannot replay',
 };
 
+/** Files looked up at the start commit for one run, at most. */
+const START_FILES = 8;
+
+/**
+ * The files a run changed without reading them first, as they were when it started. Claude often
+ * knows the current version from earlier in the conversation and goes straight to
+ * `sed -i 's/1.4.0/1.5.0/' package.json`; nothing it ran shows where 1.4.0 comes from, but the
+ * file at the start commit does. They act as reads that happened before the first step.
+ */
+function startReads(ep: Episode, kept: Action[]): Action[] {
+  const head = ep.repo.head;
+  if (!head) return [];
+  const read = new Set<string>();
+  const paths = new Set<string>();
+  for (const a of kept) {
+    if (a.kind === 'read' && !a.failed) read.add(String(a.args.path ?? ''));
+    const named =
+      a.kind === 'edit'
+        ? [String(a.args.path ?? '')]
+        : a.kind === 'shell' && a.effect !== 'read' && a.effect !== 'pure'
+          ? argvLists(a).flatMap((args) => args.slice(1))
+          : [];
+    for (const w of named)
+      if (!read.has(w) && /^(?!\/|-|\.\.)[\w.@/-]*\w$/.test(w) && existsSync(join(ep.repo.root, w)))
+        paths.add(w);
+  }
+  return [...paths].slice(0, START_FILES).flatMap((path, i): Action[] => {
+    const r = spawnSync('git', ['cat-file', 'blob', `${head}:${path}`], {
+      cwd: ep.repo.root,
+      encoding: 'utf8',
+      windowsHide: true,
+      maxBuffer: 1024 * 1024,
+    });
+    if (r.status !== 0 || r.stdout.includes('\0')) return [];
+    return [
+      {
+        ...kept[0]!,
+        // Before every recorded step; the numbers only have to be distinct.
+        seq: i - START_FILES,
+        kind: 'read',
+        tool: 'Read',
+        args: { path },
+        effect: 'read',
+        failed: false,
+        pruned: null,
+        result: { ...kept[0]!.result, output: r.stdout, changedFiles: [], truncated: false },
+      },
+    ];
+  });
+}
+
 export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
   const warnings: string[] = [];
-  const kept = asInsertions(
+  const recorded = asInsertions(
     ep.actions.filter(
       (a) =>
         a.pruned === null &&
@@ -453,13 +521,13 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
         !(a.kind === 'other' && a.effect === 'pure'),
     ),
   );
-  const blocker = kept.find((a) => a.kind in UNSUPPORTED);
+  const blocker = recorded.find((a) => a.kind in UNSUPPORTED);
   if (blocker)
     return {
       ok: false,
       reason: `This task uses ${UNSUPPORTED[blocker.kind]} (${blocker.tool}), which Reflex cannot turn into a script yet.`,
     };
-  const changes = kept.filter(
+  const changes = recorded.filter(
     (a) =>
       a.kind === 'write' ||
       a.kind === 'edit' ||
@@ -472,7 +540,7 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
         'This task is mostly judgment (the result was an answer, not changes); a script would not save much.',
     };
   }
-  if (kept.length === 0)
+  if (recorded.length === 0)
     return {
       ok: false,
       reason: 'Nothing in this task changed anything or produced output worth replaying.',
@@ -490,6 +558,8 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
   };
   const outputOf = (a: Action) => a.result.output;
   const literal = opts.literal === true;
+  const before = literal || preset ? [] : startReads(ep, recorded);
+  const kept = [...before, ...recorded];
 
   if (!literal && !preset) {
     // 1. Parameters: literals the user typed that show up in what Claude did.
@@ -568,6 +638,30 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
       add({ value: today, kind: 'env', name: 'today', env: 'env.today()' });
 
     // 4. Derived: specific tokens produced by an earlier step's output.
+    // First the version the run moved away from, bare ("1.4.0", also for "v1.4.0"): a manifest
+    // it read, or changed, is a steadier source than whatever a command happened to print.
+    kept.forEach((a, idx) => {
+      for (const m of inputsOf(a)
+        .join('\n')
+        .matchAll(/(?<![\w.-])v?(\d+(?:\\?\.\d+){2})(?![\w-]|\.\d)/g)) {
+        const tok = m[1]!.replace(/\\/g, '');
+        if (bindings.some((b) => b.value === tok) || typedIn(ep.prompts, tok)) continue;
+        for (let j = idx - 1; j >= 0; j--) {
+          const src = kept[j]!;
+          if (src.failed || src.kind !== 'read') continue;
+          const how = learnExtraction(outputOf(src), tok);
+          if (how?.type !== 'json' || applyExtraction(how, outputOf(src)) !== tok) continue;
+          add({
+            value: tok,
+            kind: 'derived',
+            name: nameFromValue(tok, a, prompts, used),
+            derived: { from: src.seq, how },
+          });
+          break;
+        }
+      }
+    });
+
     // Values written regex-escaped in a command (`sed 's/acme-cli@1\.4\.0/...'`): the plain
     // value is a parameter, or found in an earlier output; the escaped one follows it.
     kept.forEach((a, idx) => {
@@ -580,6 +674,7 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
         for (let j = idx - 1; !base && j >= 0; j--) {
           const src = kept[j]!;
           if (src.failed || src.kind === 'edit' || src.kind === 'write') continue;
+          if (searchesFor(src, plain)) continue;
           const out = outputOf(src);
           const how = out.includes(plain) ? learnExtraction(out, plain) : null;
           if (how && applyExtraction(how, out) === plain)
@@ -605,9 +700,12 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
         const fromState = (opts.state ?? []).filter((v) => text.includes(v));
         for (const tok of new Set([...salientTokens(text), ...fromState])) {
           const isState = fromState.includes(tok);
+          if (!isSpecific(tok) && !isState) continue;
+          // `v1.4.0` is a `v` before a value already known: substitution writes it that way.
+          if (/^v\d/.test(tok) && bindings.some((b) => b.value === tok.slice(1))) continue;
           if (
-            (!isSpecific(tok) && !isState) ||
-            bindings.some((b) => b.value === tok || b.value.includes(tok))
+            bindings.some((b) => b.value === tok) ||
+            (bindings.some((b) => b.value.includes(tok)) && !leftOver(text, tok, bindings))
           )
             continue;
           if (existsSync(join(ep.repo.root, tok))) continue; // a path in the repo is a constant
@@ -628,6 +726,9 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
             // An edit's or write's result echoes what was written (Claude Code's Edit returns
             // oldString and newString): a value found there came from the agent, not the repo.
             if (src.failed || src.kind === 'edit' || src.kind === 'write') continue;
+            if (searchesFor(src, tok)) continue;
+            // The start files explain versions and what other runs left, not every word.
+            if (before.includes(src) && !isState && !SEMVER.test(tok)) continue;
             const out = outputOf(src);
             // Another run's value is the newest entry it left: prefer the last match.
             const at = text.indexOf(tok);
@@ -952,10 +1053,10 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
     let t = text;
     for (const b of params) {
       const re = new RegExp(
-        `(?<![A-Za-z0-9_.-])${b.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`,
+        `(?<![A-Za-z0-9_.-])(${/^\d/.test(b.value) ? 'v?' : ''})${b.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_-])`,
         'g',
       );
-      t = t.replace(re, `<${b.name}>`);
+      t = t.replace(re, `$1<${b.name}>`);
     }
     return t;
   };

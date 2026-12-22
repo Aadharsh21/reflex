@@ -160,7 +160,7 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - [ ] F12.3 Tag `v1.0.0` and publish the GitHub release once CI is green on the tag.
 - [ ] Demo GIF or short video for the README, recorded from a real session.
 
-### M11 Landing page (ADR 0036)
+### M11 Landing page (ADR 0037)
 - [x] F11.1 `apps/site`: Vite, React, GSAP ScrollTrigger and Lenis, prerendered. Redesigned on 2026-12-22 in orange and black, phone first, after Aadharsh's feedback. Numbers are read from `docs/benchmarks.md` and the hero art from the live-eval-5 recordings at build time. Lighthouse on the local build: 100 in all four categories on mobile and desktop. Checked at 320, 390, 430, 768, 1024, 1440 and 1920 px, reduced motion, no JavaScript and 150% text.
 - [x] F11.2 Deploy: Vercel, https://reflex-pi-jade.vercel.app (Aadharsh chose the free address, 2026-12-22). A custom domain can be added later.
 - [x] Demo recording: a real release done twice by Claude Code and once by Reflex, on Windows.

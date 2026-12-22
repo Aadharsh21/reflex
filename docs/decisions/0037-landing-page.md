@@ -1,4 +1,4 @@
-# 0036: Landing page
+# 0037: Landing page
 
 - Date: 2026-12-22
 - Status: accepted

@@ -14,6 +14,7 @@ Repeats:
 - Typing the same `rfx` request again within 10 minutes of a successful run asks for `rfx yes` first.
 - If a prompt has several `rfx` lines, the first one runs and the reply lists the others as not run.
 - Compiled scripts no longer copy Claude's co-author line, "Generated with Claude Code" footer or session link from the recorded commit into yours. Co-authors who are people stay. Scripts saved before 1.0.1 keep the lines until they are compiled again.
+- File names Claude used in every recorded run stay as they are in the script. Before, Reflex could look them up in a search result in a way that only worked for one run's values, so a repeat done with `sed` once and PowerShell once was not saved.
 - A version you type is always the `--version` parameter, never `--version2` or `--andName`.
 
 Setup:

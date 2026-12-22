@@ -1,6 +1,8 @@
 import { Check, Copy, Share } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { percentFewer } from './bench.ts';
+import demoPoster from './media/demo.jpg';
+import demoVideo from './media/demo.mp4';
 import { useNumbersMotion, useRecordMotion, useSmoothScroll, useWallMotion } from './motion.ts';
 import { CLAUDE_TOKENS, cleanRoute, ROUTES, replay, SCRIPT } from './recording.ts';
 import {
@@ -28,15 +30,6 @@ const day = (iso: string) =>
     timeZone: 'UTC',
   });
 
-/** Add `demo.mp4` or `demo.webm` to src/media and the recording section appears. */
-const DEMO = Object.values(
-  import.meta.glob<string>('./media/demo.{mp4,webm}', {
-    eager: true,
-    query: '?url',
-    import: 'default',
-  }),
-)[0];
-
 export function App() {
   useSmoothScroll();
   return (
@@ -49,7 +42,7 @@ export function App() {
         <Hero />
         <Try />
         <Steps />
-        {DEMO ? <Demo src={DEMO} /> : null}
+        <Demo />
         <Numbers />
         <Safety />
         <Commands />
@@ -320,11 +313,32 @@ function Steps() {
   );
 }
 
-function Demo({ src }: { src: string }) {
+function Demo() {
   return (
     <section className="demo wrap" aria-labelledby="demo-title">
-      <h2 id="demo-title">Watch a chore become a script</h2>
-      <video src={src} controls muted playsInline preload="metadata" />
+      <div className="demo-head">
+        <h2 id="demo-title">Watch a release become a script</h2>
+        <p>
+          Claude releases a version twice, for 194k and then 120k tokens, most of them cached input.
+          The third release takes 0 tokens and 0.6 seconds.
+        </p>
+      </div>
+      <video
+        src={demoVideo}
+        poster={demoPoster}
+        width={1800}
+        height={1212}
+        controls
+        muted
+        playsInline
+        preload="none"
+        aria-label="Screen recording of a release done by Claude Code twice, then by Reflex"
+        aria-describedby="demo-note"
+      />
+      <p className="note" id="demo-note">
+        A real Claude Code session on Windows, 35 seconds, no sound. Waits are sped up where the
+        header says so. The step labels and token counts at the top were added.
+      </p>
     </section>
   );
 }

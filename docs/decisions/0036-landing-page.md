@@ -27,5 +27,5 @@ M11 asks for a public page with real numbers, a transcript-to-script motion piec
 ## Consequences
 
 - A new eval result reaches the page on the next build with no edit.
-- A demo recording appears when `apps/site/src/media/demo.mp4` (or `.webm`) exists. It has to be a video, not a GIF, so that people can pause it.
+- The demo recording (`apps/site/src/media/demo.mp4`) is a video, not a GIF, so that people can pause it and nothing downloads until they press play.
 - `public/og.png` is a picture of the hero and has to be retaken if the hero changes.

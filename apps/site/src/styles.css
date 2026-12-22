@@ -588,12 +588,22 @@ details[open] > summary::before {
 
 .demo {
   display: grid;
-  gap: 2rem;
+  gap: 1.5rem;
   padding-bottom: var(--band);
+}
+.demo-head {
+  align-content: start;
+  display: grid;
+  gap: 1.25rem;
+}
+.demo-head p {
+  max-width: 36rem;
+  color: var(--ink-2);
 }
 .demo video {
   display: block;
   width: 100%;
+  height: auto;
   background: var(--surface);
 }
 
@@ -923,6 +933,20 @@ thead th {
     grid-column: 2;
   }
   .try-foot {
+    align-self: end;
+  }
+  .demo {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+    column-gap: var(--gap);
+  }
+  .demo h2 {
+    font-size: clamp(2.125rem, 3.4vw, 3.25rem);
+  }
+  .demo video {
+    grid-row: 1 / span 2;
+    grid-column: 2;
+  }
+  .demo .note {
     align-self: end;
   }
   .facts {

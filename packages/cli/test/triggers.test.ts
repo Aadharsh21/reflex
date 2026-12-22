@@ -49,8 +49,8 @@ describe('git hooks', () => {
     try {
       const file = join(repo.dir, '.git', 'hooks', 'post-commit');
       writeFileSync(file, '#!/bin/sh\necho mine\n');
-      installGitHook(repo.dir, 'post-commit');
-      installGitHook(repo.dir, 'post-commit');
+      installGitHook(repo.dir, 'post-commit', '/opt/rfx.mjs');
+      installGitHook(repo.dir, 'post-commit', '/opt/rfx.mjs');
       const text = readFileSync(file, 'utf8');
       expect(text.startsWith('#!/bin/sh\necho mine\n')).toBe(true);
       expect(text.match(/>>> reflex/g)).toHaveLength(1);

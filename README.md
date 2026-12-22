@@ -42,7 +42,7 @@ To update later: `claude plugin marketplace update reflex`, then restart Claude 
 
 ## Quick start: your first script in under 10 minutes
 
-1. **Do a chore with Claude, twice.** In any git repository, ask Claude Code for something you do often, for example *"bump the version to 1.4.0 and add a changelog entry"*. Later, ask for the same thing with a different value (*"... to 1.5.0"*). Reflex records both runs in the background.
+1. **Do a chore with Claude, twice.** In any git repository, ask Claude Code for something you do often, for example *"bump the version to 1.4.0 and add a changelog entry"*. Later, ask for the same thing with a different value (*"... to 1.5.0"*, or just *"the same with 1.5.0"*). Reflex records both runs in the background.
 2. **Accept the suggestion.** At the end of the second turn Reflex says it found a repeat. Type `rfx suggest` to see it, and `rfx accept <id>` to compile and verify it. To keep a task you did only once, type `/reflex:save` right after it.
 3. **Run it for zero tokens.** Next time, type the request with `rfx` in front:
 
@@ -105,13 +105,19 @@ All of these work in a terminal, and the everyday ones also work typed into the 
 | `rfx new <name>` / `rfx run <name> --key value` | write a script by hand and run it (`--dry-run`, `--yes` to allow outside effects) |
 | `rfx list`, `rfx edit`, `rfx rm`, `rfx runs`, `rfx resume <run-id>` | manage scripts and runs; resume a failed run from its failed step |
 | `rfx sessions` / `rfx show <id>` / `rfx pause` / `rfx resume` / `rfx forget <id>` | see and control what is recorded |
-| `rfx doctor` | check the setup (`--live` also tests a `claude -p` call) |
+| `rfx doctor` | check the setup (`--live` also tests a `claude -p` call, `--terminal` sets up `rfx` outside Claude Code) |
 
 Built-in scripts: `context`, `repo-map`, `catch-up`, `affected-tests`, `check`, `format`, `commit`, `pr`, `sync`, `clean-branches`, `standup`, `changelog`, `release`, `ci-failure`, `rename-symbol`, `env-check`, `log-summary`, `csv-profile`, `dedupe-files`, `organize`. Eighteen never call a model; `commit` and `pr` make one small call on a compressed diff, and skip it when the answer is clear.
 
 ### `rfx` in a terminal
 
-Inside Claude Code, `rfx` is on the shell's PATH and works in the prompt. To use it in your own terminal as well, add the plugin's `bin` folder to your PATH. Its location is the `installPath` of `reflex@reflex` in `~/.claude/plugins/installed_plugins.json`; the folder has `rfx`, `rfx.cmd` and `rfx.ps1`.
+Inside Claude Code, `rfx` is on the shell's PATH and works in the prompt. To use it in your own terminal as well, type this once into the Claude Code prompt:
+
+```
+rfx doctor --terminal
+```
+
+It creates `~/.reflex/bin` and prints the command that adds it to your PATH. That folder always starts the installed version, so plugin updates need nothing more. If you added the plugin's own `bin` folder to PATH before, remove it.
 
 ## Configuration
 

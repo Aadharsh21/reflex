@@ -546,6 +546,63 @@ export default defineReflex({
   });
 });
 
+describe('running a compiled script twice with the same values', () => {
+  /** A version bump with Edit calls, as Claude does it, sent through the hooks. */
+  function bumpRun(prompt: string, from: string, to: string) {
+    const send = (event: string, payload: Record<string, unknown>) =>
+      spawnSync(process.execPath, [HOOK, event], {
+        input: JSON.stringify({ session_id: 'sess-bump', cwd: repo.dir, ...payload }),
+        env: env(),
+      });
+    const edit = (path: string, old_string: string, new_string: string) => {
+      const file = join(repo.dir, path);
+      const text = readFileSync(file, 'utf8');
+      send('post-tool-use', {
+        tool_name: 'Read',
+        tool_input: { file_path: file },
+        tool_response: { type: 'text', file: { filePath: file, content: text } },
+      });
+      writeFileSync(
+        file,
+        text.replace(old_string, () => new_string),
+      );
+      send('post-tool-use', {
+        tool_name: 'Edit',
+        tool_input: { file_path: file, old_string, new_string },
+        tool_response: { filePath: file, oldString: old_string, newString: new_string },
+      });
+    };
+    send('user-prompt-submit', { prompt });
+    edit('package.json', `"version": "${from}"`, `"version": "${to}"`);
+    edit('CHANGELOG.md', '# Changelog\n', `# Changelog\n\n## ${to}\n\n- Release ${to}\n`);
+    send('stop', { last_assistant_message: `Bumped to ${to}.` });
+    git(repo.dir, 'commit', '-qam', to);
+  }
+
+  it('learns from "the same with X", then changes nothing the second time', () => {
+    writeFileSync(join(repo.dir, 'package.json'), '{\n  "name": "app",\n  "version": "1.3.0"\n}\n');
+    writeFileSync(join(repo.dir, 'CHANGELOG.md'), '# Changelog\n\n## 1.3.0\n\n- First\n');
+    git(repo.dir, 'add', '-A');
+    git(repo.dir, 'commit', '-qm', 'start');
+    bumpRun('bump the version to 1.4.0 and add a changelog entry', '1.3.0', '1.4.0');
+    bumpRun('the same with 1.5.0', '1.4.0', '1.5.0');
+    const [s] = JSON.parse(rfx(['--json', 'suggest']).out) as { id: string }[];
+    const saved = rfx(['accept', s!.id, '--no-llm', '--name', 'bump']);
+    expect(saved.code, saved.out + saved.err).toBe(0);
+    expect(saved.out).toContain('verified 2/2 episodes');
+
+    const run = () => rfx(['run', 'bump', '--version', '1.6.0']);
+    const first = run();
+    expect(first.code, first.err).toBe(0);
+    const after = readFileSync(join(repo.dir, 'CHANGELOG.md'), 'utf8');
+    expect(after.match(/^## 1\.6\.0$/gm)).toHaveLength(1);
+    const second = run();
+    expect(second.code).toBe(2);
+    expect(second.err).toContain('Already done with these values');
+    expect(readFileSync(join(repo.dir, 'CHANGELOG.md'), 'utf8')).toBe(after);
+  });
+});
+
 describe('rfx import: repeats from past Claude Code sessions', () => {
   // Writes a transcript the way Claude Code 2.1.332 does, for a tag-and-push task that really
   // ran in the fixture repo, then dates the file an hour back so it counts as finished.
@@ -691,6 +748,27 @@ export default defineReflex({
     expect(out.reason).toContain('Hello Ada');
     // Exact names and flags work too.
     expect(prompt('rfx say-hello --name "Ada Lovelace"')!.reason).toContain('Hello Ada Lovelace');
+  });
+
+  it('does not repeat a run by accident when the same prompt is sent twice', () => {
+    setup();
+    expect(prompt('rfx say hello to Ada')!.reason).toContain('✓ say-hello done');
+    const again = prompt('rfx say hello to Ada')!.reason;
+    expect(again).toContain('already ran less than a minute ago with the same values');
+    expect(again).not.toContain('Hello Ada');
+    expect(prompt('rfx yes')!.reason).toContain('Hello Ada');
+    expect(prompt('rfx say hello to Grace')!.reason).toContain('Hello Grace');
+  });
+
+  it('says which line it used when a prompt has several rfx lines', () => {
+    setup();
+    const out = prompt('rfx say hello to Ada\nrfx say hello to Grace\n  rfx list')!.reason;
+    expect(out).toContain('had 3 rfx lines. Only the first was used: rfx say hello to Ada');
+    expect(out).toContain('Hello Ada');
+    expect(out).not.toContain('Hello Grace');
+    expect(out).toContain(
+      'Not run (send them one at a time):\n  rfx say hello to Grace\n  rfx list',
+    );
   });
 
   it('previews an external effect and runs it only after "rfx yes"', () => {
@@ -1235,6 +1313,10 @@ describe('triggers (M8)', () => {
     const on = rfx(['on', 'git:post-commit', 'run', 'stamp']);
     expect(on.code, on.err).toBe(0);
     expect(on.out).toContain('installed in .git/hooks/post-commit');
+    // Through the launcher, so the hook survives a plugin update (ADR 0034).
+    expect(readFileSync(join(repo.dir, '.git', 'hooks', 'post-commit'), 'utf8')).toContain(
+      `${home.dir.replace(/\\/g, '/')}/bin/rfx.mjs`,
+    );
     commit('hello from git');
     expect(await waitFor(() => existsSync(join(repo.dir, 'STAMP.txt')))).toBe(true);
     expect(readFileSync(join(repo.dir, 'STAMP.txt'), 'utf8')).toBe('hello from git');
@@ -1266,9 +1348,12 @@ describe('triggers (M8)', () => {
     writeFileSync(join(repo.dir, 'docs', 'guide', 'intro.md'), '# hi');
     writeFileSync(join(repo.dir, 'notes.txt'), 'not a doc');
     expect(await waitFor(() => existsSync(join(repo.dir, 'STAMP.txt'))), log).toBe(true);
+    // The script writes its file before it exits, and the watcher logs only after that.
+    const stamped = 'file:docs/**/*.md → stamp: ok';
+    await waitFor(() => log.includes(stamped));
     watcher.kill();
     expect(log).toContain('schedule:* * * * * → tick: ok');
-    expect(log).toContain('file:docs/**/*.md → stamp: ok');
+    expect(log).toContain(stamped);
   });
 
   it('runs claude:stop triggers from the Stop hook', async () => {

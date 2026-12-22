@@ -107,7 +107,10 @@ export function buildProgram(
     .description('check that Reflex is set up correctly')
     .option('--live', 'also make one tiny claude -p call to test AI holes')
     .option('--holes', 'live test of every AI hole type: 5 small calls, with tokens and cost')
-    .action(wrap((ctx, o: { live?: boolean; holes?: boolean }) => doctor(ctx, o)));
+    .option('--terminal', 'set up `rfx` for your own terminal so it follows plugin updates')
+    .action(
+      wrap((ctx, o: { live?: boolean; holes?: boolean; terminal?: boolean }) => doctor(ctx, o)),
+    );
 
   program
     .command('new <name>')

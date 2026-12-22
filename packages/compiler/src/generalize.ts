@@ -889,6 +889,13 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
     }
   }
   const live = bindings.filter((b) => referenced.has(b.id));
+  // The user types parameter names, so a parameter gets "version" and the value read from a file
+  // gets "version2", whichever was found first.
+  for (const b of live.filter((x) => x.kind === 'param')) {
+    const base = /^(.*\D)\d+$/.exec(b.name)?.[1];
+    const holder = base && bindings.find((x) => x.name === base);
+    if (holder && holder.kind !== 'param') [b.name, holder.name] = [holder.name, b.name];
+  }
   const liveFrom = new Set(
     live.flatMap((b) => (b.derived && 'from' in b.derived ? [b.derived.from] : [])),
   );

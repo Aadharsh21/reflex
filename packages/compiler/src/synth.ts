@@ -1,4 +1,6 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: this file writes TypeScript source that contains template literals
+import { classifyShell } from '@reflex/core/effects';
+import { classifyPowerShell } from '@reflex/core/powershell';
 import { substitute } from './generalize.ts';
 import type { Binding, Extraction, ScriptPlan, StepPlan, Template } from './plan.ts';
 
@@ -187,6 +189,101 @@ function header(plan: ScriptPlan): string {
   return `/**\n${lines.map((l) => ` *${l ? ` ${l.replace(/\*\//g, '*\\/')}` : ''}`).join('\n')}\n */`;
 }
 
+const changes = (s: StepPlan): boolean => {
+  if (s.kind === 'write' || s.kind === 'edit') return true;
+  if (s.kind !== 'sh') return false;
+  const { effect } = (s.shell === 'powershell' ? classifyPowerShell : classifyShell)(s.command);
+  return effect !== 'pure' && effect !== 'read';
+};
+
+/**
+ * Conditions that all hold when the task was already done with these parameters: a replacement
+ * whose old and new text are now the same, an inserted line that is already in its file. Running
+ * the steps again would repeat the insertion (a second `## 1.8.0` in the changelog).
+ */
+function alreadyDone(plan: ScriptPlan, ctx: Ctx): string[] {
+  const first = plan.steps.findIndex(changes);
+  if (first === -1) return [];
+  const before = new Set(
+    plan.steps.slice(0, first).flatMap((s) => (s.when || s.kind === 'write' ? [] : [s.seq])),
+  );
+  /** Known before the first change: a parameter, a date, or read by an earlier step. */
+  const known = (id: string): boolean => {
+    const b = ctx.byId.get(id);
+    if (!b || b.kind === 'judgment') return false;
+    if (b.kind !== 'derived') return true;
+    return 'from' in b.derived! ? before.has(b.derived.from) : known(b.derived!.of);
+  };
+  const fromParam = (id: string): boolean => {
+    const b = ctx.byId.get(id);
+    if (b?.kind === 'param') return true;
+    return b?.kind === 'derived' && 'of' in b.derived! && fromParam(b.derived.of);
+  };
+  const refs = (t: Template) => t.flatMap((p) => ('ref' in p ? [p.ref] : []));
+  const out = new Set<string>();
+  let inserts = false;
+  for (const s of plan.steps) {
+    if (s.kind !== 'edit' || s.when) continue;
+    for (const h of s.hunks) {
+      if (!refs(s.path).every(known)) continue;
+      const at = insertedLine(h.old, h.new, fromParam);
+      if (at) {
+        inserts = true;
+        const text = `(await fs.read(${jsString(s.path, ctx)}).catch(() => '')).split(/\\r?\\n/)`;
+        const line = jsString(at.line, ctx);
+        out.add(
+          at.whole
+            ? `${text}.includes(${at.line.length === 1 ? `String(${line})` : line})`
+            : `${text}.some((l) => l.startsWith(${line}))`,
+        );
+      } else if (
+        [...refs(h.old), ...refs(h.new)].every(known) &&
+        refs(h.new).some(fromParam) &&
+        refs(h.old).some((r) => !fromParam(r))
+      )
+        out.add(`${jsString(h.old, ctx)} === ${jsString(h.new, ctx)}`);
+    }
+  }
+  // Replacing a value with itself is harmless; only an insertion does damage the second time.
+  return inserts ? [...out] : [];
+}
+
+/**
+ * The first line an edit adds that names a parameter (`## ${params.version}`), up to anything
+ * only known at run time (a date, a value read from a file); null when the edit adds no such line.
+ */
+function insertedLine(
+  old: Template,
+  next: Template,
+  fromParam: (id: string) => boolean,
+): { line: Template; whole: boolean } | null {
+  const lines = (t: Template): Template[] => {
+    const out: Template[] = [[]];
+    for (const p of t) {
+      if ('ref' in p) {
+        out.at(-1)!.push(p);
+        continue;
+      }
+      p.lit.split(/\r?\n/).forEach((text, i) => {
+        if (i > 0) out.push([]);
+        if (text) out.at(-1)!.push({ lit: text });
+      });
+    }
+    return out;
+  };
+  const had = new Set(lines(old).map((l) => JSON.stringify(l)));
+  const all = lines(next);
+  // An insertion keeps every whole line it was anchored on.
+  if (![...had].every((l) => all.some((x) => JSON.stringify(x) === l))) return null;
+  for (const l of all) {
+    if (had.has(JSON.stringify(l))) continue;
+    const cut = l.findIndex((p) => 'ref' in p && !fromParam(p.ref));
+    const line = cut === -1 ? l : l.slice(0, cut);
+    if (line.some((p) => 'ref' in p)) return { line, whole: cut === -1 };
+  }
+  return null;
+}
+
 export function synthesize(plan: ScriptPlan): string {
   const ctx: Ctx = {
     byId: new Map(plan.bindings.map((b) => [b.id, b])),
@@ -247,6 +344,8 @@ export function synthesize(plan: ScriptPlan): string {
   };
 
   let openWhen: string | null = null;
+  const done = alreadyDone(plan, ctx);
+  const firstChange = plan.steps.find(changes);
   for (const s of plan.steps) {
     const whenKey = s.when ? JSON.stringify(s.when) : null;
     if (openWhen !== null && whenKey !== openWhen) {
@@ -254,6 +353,17 @@ export function synthesize(plan: ScriptPlan): string {
       openWhen = null;
     }
     if (body.length > 0) body.push('');
+    if (s === firstChange && done.length > 0) {
+      for (const k of ['fs', 'step', 'abort']) ctx.uses.add(k);
+      body.push(
+        '    // Run again with the same values, the steps below would add everything twice.',
+      );
+      body.push("    await step('check that this is not done yet', async () => {");
+      body.push(`      if (${done.join(' && ')})`);
+      body.push("        abort('Already done with these values, so nothing was changed.');");
+      body.push('    });');
+      body.push('');
+    }
     const start = body.length;
     declareHoles(s);
     switch (s.kind) {
@@ -342,7 +452,7 @@ export function synthesize(plan: ScriptPlan): string {
   if (openWhen !== null) body.push('    }');
 
   const params = plan.bindings.filter((b) => b.kind === 'param');
-  const order = ['params', 'sh', 'ps', 'fs', 'hole', 'step', 'env', 'log'];
+  const order = ['params', 'sh', 'ps', 'fs', 'hole', 'step', 'env', 'log', 'abort'];
   const destructure = order.filter((k) => ctx.uses.has(k));
   const helpers: string[] = [];
   if (ctx.helpers.has('pick')) {

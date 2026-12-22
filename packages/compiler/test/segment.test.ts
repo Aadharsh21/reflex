@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { isFollowUp, overlap, segment } from '../src/segment.ts';
+import { findRepeats } from '../src/cluster.ts';
+import { isFollowUp, overlap, sameWithNewValue, segment } from '../src/segment.ts';
 import { ROOT, SessionBuilder } from './helpers.ts';
 
 /**
@@ -108,7 +109,8 @@ const LABELED: [string, Label][][] = [
     ['convert utils.js to TypeScript', 'N'],
     ['and the tests too', 'C'],
     ['convert helpers.js to TypeScript', 'N'],
-    ['same for format.js', 'C'],
+    // Relabeled from C (ADR 0033): the task again for another file is a repeat, not a refinement.
+    ['same for format.js', 'N'],
   ],
 ];
 
@@ -185,6 +187,64 @@ describe('segmentation', () => {
     );
     expect(recovered[0]!.outcome).toBe('success');
     expect(recovered[0]!.actions[0]!.pruned).toBe('retried');
+  });
+
+  it.each([
+    ['the same with 1.5.0', 'bump the version to 1.4.0 and add a changelog entry', '1.5.0'],
+    [
+      'now do the same thing for v1.5.0 please',
+      'bump the version to 1.4.0 and add a changelog entry',
+      '1.5.0',
+    ],
+    ['again with version 1.5.0.', 'bump the version to 1.4.0 and add a changelog entry', '1.5.0'],
+  ])('writes "%s" out in full', (prompt, first, v) => {
+    expect(sameWithNewValue(prompt, first)).toBe(first.replace('1.4.0', v));
+  });
+
+  it('replaces every use of the value and keeps its v prefix', () => {
+    expect(
+      sameWithNewValue('same with 1.3.0', 'release 1.2.0: add "## 1.2.0", tag it v1.2.0'),
+    ).toBe('release 1.3.0: add "## 1.3.0", tag it v1.3.0');
+    expect(sameWithNewValue('same for Card', 'Scaffold a Button component')).toBe(
+      'Scaffold a Card component',
+    );
+  });
+
+  it.each([
+    ['do the same for timeout', 'migrate config key apiUrl to api.baseUrl'],
+    ['the same with 1.5.0 and push it', 'bump the version to 1.4.0'],
+    ['the same with 1.5.0', 'move from 1.3.0 to 1.4.0'],
+    ['the same with 1.4.0', 'bump the version to 1.4.0'],
+    ['the same again', 'bump the version to 1.4.0'],
+    ['same for src/b.ts', 'bump the version to 1.4.0'],
+  ])('keeps "%s" a follow-up when the changed value is unclear', (prompt, first) => {
+    expect(sameWithNewValue(prompt, first)).toBeNull();
+    expect(isFollowUp(prompt, first, 1)).toBe(true);
+  });
+
+  it('counts "the same with X" as a repeat of the request before it', () => {
+    const b = new SessionBuilder().start('aaa');
+    const bump = (from: string, to: string) =>
+      b
+        .read('package.json', `{"version": "${from}"}`)
+        .edit('package.json', `"version": "${from}"`, `"version": "${to}"`)
+        .edit('CHANGELOG.md', '# Changelog\n', `# Changelog\n\n## ${to}\n`)
+        .stop();
+    b.prompt('bump the version to 1.4.0 and add a changelog entry');
+    bump('1.3.0', '1.4.0');
+    b.prompt('the same with 1.5.0');
+    bump('1.4.0', '1.5.0');
+    b.prompt('the same with 1.6.0');
+    bump('1.5.0', '1.6.0');
+    const eps = segment(b.lines, { root: ROOT });
+    expect(eps.map((e) => e.prompts)).toEqual([
+      ['bump the version to 1.4.0 and add a changelog entry'],
+      ['bump the version to 1.5.0 and add a changelog entry'],
+      ['bump the version to 1.6.0 and add a changelog entry'],
+    ]);
+    const clusters = findRepeats(eps);
+    expect(clusters).toHaveLength(1);
+    expect(clusters[0]!.episodes).toHaveLength(3);
   });
 
   it('scores word overlap', () => {

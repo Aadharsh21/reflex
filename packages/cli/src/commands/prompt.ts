@@ -392,12 +392,73 @@ export async function resolvePrompt(
   return { kind: 'run', card, params: e.params };
 }
 
+/**
+ * Several `rfx` lines pasted as one prompt: the first is answered, the others are listed as not
+ * run. Text after the first line that is not an `rfx` line belongs to it.
+ */
+export function splitRfxLines(text: string): { first: string; rest: string[] } {
+  const lines = text.split(/\r?\n/);
+  const isRfx = (l: string) => /^\s*(?:rfx|\/reflex:run)\s+\S/i.test(l);
+  const next = lines.findIndex((l, i) => i > 0 && isRfx(l));
+  if (next === -1) return { first: text, rest: [] };
+  return {
+    first: lines.slice(0, next).join('\n').trim(),
+    rest: lines
+      .slice(next)
+      .filter(isRfx)
+      .map((l) => l.trim()),
+  };
+}
+
+const JUST_RAN_MS = 10 * 60_000;
+
+/**
+ * How long ago this script finished here with the same values, if that was in the last few
+ * minutes: most likely the prompt was sent twice. Only for scripts that take a value and change
+ * something; `rfx check` or `rfx commit` twice in a row is normal.
+ */
+function justRan(ctx: Ctx, card: ScriptCard, params: Record<string, unknown>): number | null {
+  const required = card.params.filter((p) => p.required).map((p) => p.name);
+  const writes = card.effects.some((e) => e !== 'read' && e !== 'pure');
+  if (card.scope === 'builtin' || required.length === 0 || !writes) return null;
+  const root = findRepoRoot(ctx.cwd);
+  const last = ctx
+    .store()
+    .listRuns(50)
+    .find((r) => {
+      if (r.script !== card.name || r.mode !== 'live') return false;
+      try {
+        const start = parseRunJournal(readFileSync(r.journal, 'utf8')).find((e) => e.t === 'start');
+        return start?.t === 'start' && findRepoRoot(start.cwd) === root;
+      } catch {
+        return false;
+      }
+    });
+  if (last?.status !== 'ok') return null;
+  const ago = Date.now() - (last.endedAt ?? last.startedAt);
+  const same = card.params.every(
+    ({ name }) =>
+      (!required.includes(name) && !(name in params && name in last.params)) ||
+      String(params[name]) === String(last.params[name]),
+  );
+  return same && ago < JUST_RAN_MS ? ago : null;
+}
+
 /** The prompt hook's answer: resolve, run in the background, and report within the wait. */
 export async function routePrompt(
   ctx: Ctx,
   text: string,
   opts: PromptOptions = {},
 ): Promise<string> {
+  const { first, rest } = splitRfxLines(text);
+  if (rest.length > 0) {
+    const answer = await routePrompt(ctx, first, opts);
+    return [
+      `Your prompt had ${rest.length + 1} rfx lines. Only the first was used: rfx ${first}`,
+      answer,
+      `Not run (send ${rest.length === 1 ? 'it' : 'them one at a time'}):\n${rest.map((l) => `  ${l}`).join('\n')}`,
+    ].join('\n\n');
+  }
   const session = opts.session ?? 'terminal';
   const waitMs = opts.waitMs ?? Number(ctx.env.REFLEX_PROMPT_WAIT_MS ?? 20_000);
   const word = text.trim().toLowerCase();
@@ -432,7 +493,8 @@ export async function routePrompt(
   }
   const r = await resolvePrompt(ctx, text, opts);
   if (r.kind === 'text') return r.text;
-  if (r.kind === 'suggest') {
+  const ago = r.kind === 'run' ? justRan(ctx, r.card, r.params) : null;
+  if (r.kind === 'suggest' || ago !== null) {
     const file = pendingFile(ctx, session);
     mkdirSync(dirname(file), { recursive: true });
     const p: Pending = {
@@ -445,6 +507,8 @@ export async function routePrompt(
       params: r.params,
     };
     writeFileSync(file, JSON.stringify(p));
+    if (r.kind === 'run')
+      return `${usage(r.card, r.params)} already ran ${ago! < 60_000 ? 'less than a minute' : `${Math.round(ago! / 60_000)} min`} ago with the same values, so it was not run again.\nReply \`rfx yes\` to run it anyway.`;
     return suggestionText(r, 'Reply `rfx yes` to run it.');
   }
   const runId = newId('run_');

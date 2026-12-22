@@ -1,6 +1,27 @@
 # Changelog
 
-## 1.0.0 (unreleased)
+## 1.0.1 (unreleased)
+
+Safety:
+
+- `rfx --dry-run` no longer runs some commands that change things. `find -delete`, `find -exec <command>`, `fd -x`, `awk` and `sed` that write files or run commands, `sort -o`, `yq -i`, `git diff --output`, `git config --unset` and `git reflog expire` were treated as reads; they are now classified by what they do. A push hidden in `find -exec` asks first, like any other push.
+- More secrets are removed from recordings: GitLab, Hugging Face, DigitalOcean and SendGrid tokens, `--password <value>` flags, `curl -u user:password`, and `password: <value>` lines in config files.
+
+Repeats:
+
+- "The same with 1.5.0" after a finished task counts as a repeat of it, so Reflex can offer a script.
+- Compiled scripts that insert text stop with "Already done with these values" when their changes are already there. Scripts saved before 1.0.1 get this when they are compiled again.
+- Typing the same `rfx` request again within 10 minutes of a successful run asks for `rfx yes` first.
+- If a prompt has several `rfx` lines, the first one runs and the reply lists the others as not run.
+- A version you type is always the `--version` parameter, never `--version2` or `--andName`.
+
+Setup:
+
+- `rfx doctor --terminal` sets up `rfx` for your own terminal in a folder that stays the same across plugin updates. `rfx doctor` warns when a terminal would start a different version.
+- Git hooks made with `rfx on git:...` keep working after a plugin update. Turn older ones off and on once.
+- The recorded commit is right in git worktrees and in repositories with packed refs.
+
+## 1.0.0 (2026-12-21)
 
 First public release.
 

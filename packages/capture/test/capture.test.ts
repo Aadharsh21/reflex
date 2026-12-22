@@ -180,11 +180,12 @@ describe('capture', () => {
   it('reads git HEAD without spawning git', () => {
     mkdirSync(join(repo.dir, '.git', 'refs', 'heads'), { recursive: true });
     writeFileSync(join(repo.dir, '.git', 'HEAD'), 'ref: refs/heads/main\n');
-    expect(readGitHead(repo.dir)).toBe('refs/heads/main');
-    writeFileSync(join(repo.dir, '.git', 'refs', 'heads', 'main'), 'abc123\n');
-    expect(readGitHead(join(repo.dir))).toBe('abc123');
-    writeFileSync(join(repo.dir, '.git', 'HEAD'), 'deadbeef\n');
-    expect(readGitHead(repo.dir)).toBe('deadbeef');
+    expect(readGitHead(repo.dir)).toBeNull(); // no commit yet
+    const [a, b] = ['a1'.repeat(20), 'b2'.repeat(20)];
+    writeFileSync(join(repo.dir, '.git', 'refs', 'heads', 'main'), `${a}\n`);
+    expect(readGitHead(repo.dir)).toBe(a);
+    writeFileSync(join(repo.dir, '.git', 'HEAD'), `${b}\n`);
+    expect(readGitHead(repo.dir)).toBe(b);
   });
 });
 

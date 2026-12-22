@@ -161,7 +161,7 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - [ ] Demo GIF or short video for the README, recorded from a real session.
 
 ### M11 Landing page (ADR 0036)
-- [x] F11.1 `apps/site`: Vite, React, GSAP ScrollTrigger and Lenis, prerendered. Redesigned on 2026-12-22 in orange and black, phone first, after Aadharsh's feedback. Numbers are read from `docs/benchmarks.md` and the hero art from the live-eval-5 recordings at build time. Lighthouse on the local build: 100 in all four categories on mobile and desktop. Checked at 320, 390, 430, 768, 1024, 1440 and 1920 px, reduced motion, no JavaScript and 200% text.
+- [x] F11.1 `apps/site`: Vite, React, GSAP ScrollTrigger and Lenis, prerendered. Redesigned on 2026-12-22 in orange and black, phone first, after Aadharsh's feedback. Numbers are read from `docs/benchmarks.md` and the hero art from the live-eval-5 recordings at build time. Lighthouse on the local build: 100 in all four categories on mobile and desktop. Checked at 320, 390, 430, 768, 1024, 1440 and 1920 px, reduced motion, no JavaScript and 150% text.
 - [ ] F11.2 Deploy: Vercel on a free vercel.app address (Aadharsh, 2026-12-22). A custom domain can be added later.
 - [ ] Demo recording: add `apps/site/src/media/demo.mp4` and the section appears.
 

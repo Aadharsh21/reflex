@@ -16,7 +16,9 @@ export default defineConfig({
   test: {
     include: ['packages/*/test/**/*.test.ts', 'eval/test/**/*.test.ts'],
     globalSetup: ['./test/global-setup.ts'],
-    testTimeout: 30_000,
+    // End-to-end tests start many processes, which Windows CI runners do several times slower.
+    testTimeout: process.platform === 'win32' ? 90_000 : 30_000,
+    hookTimeout: process.platform === 'win32' ? 60_000 : 20_000,
     coverage: {
       provider: 'v8',
       include: ['packages/*/src/**/*.ts'],

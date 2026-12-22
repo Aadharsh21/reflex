@@ -5,6 +5,7 @@ import type { Action, ActionKind, EditHunk, Episode, ResultSummary } from '@refl
 import { isTruncated, type JournalLine, textOf } from '@reflex/core/journal';
 import { folderAliases, relativize } from '@reflex/core/paths';
 import { classifyPowerShell } from '@reflex/core/powershell';
+import { withoutAttribution } from './attribution.ts';
 
 /**
  * Turns captured tool calls into IR actions: repo-relative POSIX paths, parsed shell commands
@@ -179,6 +180,33 @@ export function withoutRootCd(ep: Episode): Episode {
         )
       : a.args.commands;
     return { ...a, args: { ...a.args, command, commands } };
+  });
+  return changed ? { ...ep, actions } : ep;
+}
+
+/**
+ * The episode as a script should repeat it: no `cd` to the recorded folder, and no attribution to
+ * Claude in commit messages. The stored recording keeps both.
+ */
+export function replayable(recorded: Episode): Episode {
+  const ep = withoutRootCd(recorded);
+  let changed = false;
+  const actions = ep.actions.map((a) => {
+    if (a.kind !== 'shell' || typeof a.args.command !== 'string') return a;
+    const command = withoutAttribution(a.args.command);
+    if (command === a.args.command) return a;
+    changed = true;
+    const { commands } = (a.args.shell === 'powershell' ? classifyPowerShell : classifyShell)(
+      command,
+    );
+    return {
+      ...a,
+      args: {
+        ...a.args,
+        command,
+        commands: commands.map((c) => ({ argv: c.argv, effect: c.effect })),
+      },
+    };
   });
   return changed ? { ...ep, actions } : ep;
 }

@@ -111,6 +111,13 @@ function asRecorded(set: string, task: Task): Task {
   const runs = [recorded(set, task.name, 0), recorded(set, task.name, 1)];
   return {
     ...task,
+    check: (dir, p) => {
+      const wrong = task.check(dir, p);
+      if (wrong || task.name !== 'release-version' || p !== task.variants[2]) return wrong;
+      // Both recorded runs signed their commit as Claude's; the script's own commit must not.
+      const body = spawnSync('git', ['log', '-1', '--format=%B'], { cwd: dir, encoding: 'utf8' });
+      return /co-authored-by/i.test(body.stdout) ? "the commit has Claude's co-author line" : null;
+    },
     demo: (dir, p) => {
       const i = task.variants.indexOf(p);
       if (i < 0 || i > 1) throw new Error(`${task.name}: no recording for ${JSON.stringify(p)}`);

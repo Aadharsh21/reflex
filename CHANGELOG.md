@@ -13,6 +13,7 @@ Repeats:
 - Compiled scripts that insert text stop with "Already done with these values" when their changes are already there. Scripts saved before 1.0.1 get this when they are compiled again.
 - Typing the same `rfx` request again within 10 minutes of a successful run asks for `rfx yes` first.
 - If a prompt has several `rfx` lines, the first one runs and the reply lists the others as not run.
+- Compiled scripts no longer copy Claude's co-author line, "Generated with Claude Code" footer or session link from the recorded commit into yours. Co-authors who are people stay. Scripts saved before 1.0.1 keep the lines until they are compiled again.
 - A version you type is always the `--version` parameter, never `--version2` or `--andName`.
 
 Setup:

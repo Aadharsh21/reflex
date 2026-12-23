@@ -81,7 +81,7 @@ Package boundaries matter: `runtime` must stay small and stable (scripts depend 
 
 | Concern | Default | Why |
 | --- | --- | --- |
-| Runtime | Node.js 24 LTS+ | Built-in `node:sqlite` (release candidate in 24.15+), native fetch, test runner fallback |
+| Runtime | Node.js 24 LTS+, or 22.18+ (ADR 0041) | Built-in `node:sqlite` (release candidate in 24.15+), native fetch, test runner fallback |
 | Language | TypeScript strict, ESM | Owner's stack; types make the IR and runtime safe |
 | Package manager | pnpm workspaces | Fast, works well on Windows |
 | Build | tsdown or tsup (esbuild based) | Bundle hook entrypoint into one file for fast cold start |

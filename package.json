@@ -8,7 +8,7 @@
   "type": "module",
   "packageManager": "pnpm@10.28.0",
   "engines": {
-    "node": ">=24"
+    "node": "^22.18.0 || >=24"
   },
   "scripts": {
     "build": "pnpm typecheck && node scripts/build.mjs",

@@ -44,15 +44,16 @@ function run(args: string[], env?: NodeJS.ProcessEnv): { ok: boolean; out: strin
   return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() };
 }
 
+/** Node 22.18 is the first 22.x that runs TypeScript scripts without a flag (ADR 0041). */
 export function checkNode(version = process.versions.node): Check {
-  const major = Number(version.split('.')[0]);
-  return major >= 24
+  const [major = 0, minor = 0] = version.split('.').map(Number);
+  return major >= 24 || (major === 22 && minor >= 18)
     ? { name: 'Node.js', status: 'pass', detail: `v${version}` }
     : {
         name: 'Node.js',
         status: 'fail',
-        detail: `v${version} is too old`,
-        fix: 'Install Node.js 24 LTS or newer.',
+        detail: `v${version} is not supported`,
+        fix: 'Install Node.js 24 LTS (22.18 or newer in the 22 line also works).',
       };
 }
 

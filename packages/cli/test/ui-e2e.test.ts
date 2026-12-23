@@ -27,8 +27,13 @@ beforeAll(async () => {
     setTimeout(() => fail(new Error(`no URL in: ${out}`)), 15_000);
   });
 });
-afterAll(() => {
-  child?.kill();
+afterAll(async () => {
+  // Windows can't delete a folder that a running process still has as its working directory.
+  if (child && child.exitCode === null && child.signalCode === null) {
+    const exited = new Promise((r) => child.once('exit', r));
+    child.kill();
+    await exited;
+  }
   home.cleanup();
 });
 

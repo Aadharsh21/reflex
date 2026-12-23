@@ -21,7 +21,7 @@ Only AGENT.md is imported above, so the other plan files do not cost context on 
 ## Quick facts
 
 - Brand: Reflex. CLI command: `rfx`. npm package: `@aadharsh21/reflex`. Claude Code plugin name: `reflex`.
-- Language: TypeScript (strict), Node.js 24 LTS or newer, pnpm workspaces.
+- Language: TypeScript (strict), Node.js 22.18 or newer (24 LTS recommended, ADR 0041), pnpm workspaces.
 - AI holes call Claude through `claude -p` on the owner's Claude subscription (no API key required).
 - Must work on Windows (owner's main machine), macOS and Linux.
 - Deliverables: CLI, Claude Code plugin, runtime SDK, local dashboard, public landing page.

@@ -1343,8 +1343,10 @@ describe('triggers (M8)', () => {
       `${home.dir.replace(/\\/g, '/')}/bin/rfx.mjs`,
     );
     commit('hello from git');
-    expect(await waitFor(() => existsSync(join(repo.dir, 'STAMP.txt')))).toBe(true);
-    expect(readFileSync(join(repo.dir, 'STAMP.txt'), 'utf8')).toBe('hello from git');
+    // The file exists for a moment before its text is in it, so wait for the text.
+    const stamp = join(repo.dir, 'STAMP.txt');
+    await waitFor(() => existsSync(stamp) && readFileSync(stamp, 'utf8') !== '');
+    expect(readFileSync(stamp, 'utf8')).toBe('hello from git');
     const id = (JSON.parse(rfx(['--json', 'triggers']).out) as { triggers: { id: string }[] })
       .triggers[0]!.id;
     rfx(['off', id]);
@@ -1376,7 +1378,12 @@ describe('triggers (M8)', () => {
     // The script writes its file before it exits, and the watcher logs only after that.
     const stamped = 'file:docs/**/*.md → stamp: ok';
     await waitFor(() => log.includes(stamped));
-    watcher.kill();
+    if (watcher.exitCode === null && watcher.signalCode === null) {
+      // Windows can't delete the repository while the watcher still runs in it.
+      const exited = new Promise((r) => watcher.once('exit', r));
+      watcher.kill();
+      await exited;
+    }
     expect(log).toContain('schedule:* * * * * → tick: ok');
     expect(log).toContain(stamped);
   });

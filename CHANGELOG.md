@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Reflex runs on Node.js 22.18 and newer 22.x versions as well as on 24. `rfx doctor` no longer fails there.
+- The README starts with `rfx import`, which finds the tasks you already repeat.
+
 ## 1.0.1 (2026-12-22)
 
 Safety:

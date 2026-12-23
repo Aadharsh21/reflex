@@ -4,6 +4,8 @@
 
 Reflex is a Claude Code plugin. It records what Claude does in your repositories, notices when you ask for the same kind of task again, and compiles the recorded runs into a readable TypeScript script with typed parameters. Before a script is saved, Reflex replays it against the recorded runs in a sandbox and keeps it only if it does exactly what Claude did. After that, `rfx <the task in plain words>` runs the script straight from the prompt, with no model call. The few steps that really need judgment get a small, budgeted Claude call; pushes and other outside effects always ask first.
 
+Already use Claude Code? Install Reflex and type `rfx import`. It looks through your last 30 days of sessions, on your machine and with no model call, and lists the chores you already repeat.
+
 **[Try it in your browser](https://reflex-pi-jade.vercel.app)**, or [install it](#install).
 
 ![Claude Code bumps a version twice, Reflex saves the task as a script, and the third version bump runs in 0.6 seconds with zero tokens](docs/demo.gif)
@@ -27,7 +29,7 @@ Every task, the two it did not help with, and how to reproduce the run: [`docs/b
 
 ## Install
 
-You need [Claude Code](https://code.claude.com/docs), Node.js 24 or newer, and on Windows [Git for Windows](https://git-scm.com/download/win) (scripts replay Bash commands through Git Bash, as Claude Code does).
+You need [Claude Code](https://code.claude.com/docs), Node.js 24 (22.18 or newer in the 22 line also works), and on Windows [Git for Windows](https://git-scm.com/download/win) (scripts replay Bash commands through Git Bash, as Claude Code does).
 
 In a terminal:
 
@@ -48,8 +50,14 @@ To update later: `claude plugin marketplace update reflex`, then restart Claude 
 
 ## Quick start: your first script in under 10 minutes
 
-1. **Do a chore with Claude, twice.** In any git repository, ask Claude Code for something you do often, for example *"bump the version to 1.4.0 and add a changelog entry"*. Later, ask for the same thing with a different value (*"... to 1.5.0"*, or just *"the same with 1.5.0"*). Reflex records both runs in the background.
-2. **Accept the suggestion.** Reflex looks for repeats in the background and mentions a new one at the end of a later turn. You don't have to wait: type `rfx suggest` to see it, and `rfx accept <id>` to compile and verify it. To keep a task you did only once, type `/reflex:save` right after it.
+1. **Find what you already repeat.** Type this into the Claude Code prompt:
+
+   ```text
+   rfx import
+   ```
+
+   Reflex reads your Claude Code sessions from the last 30 days and lists the tasks you did more than once, each with an id. Nothing leaves your machine and no model is called.
+2. **Save one.** Type `rfx accept <id>`. Reflex compiles the recorded runs into a script and replays it in a sandbox. It saves the script only if it does what Claude did, and tells you why if it can't.
 3. **Run it for zero tokens.** Next time, type the request with `rfx` in front:
 
    ```text
@@ -58,9 +66,11 @@ To update later: `claude plugin marketplace update reflex`, then restart Claude 
 
    The router picks the script, fills the parameters from your words and runs it. Claude is never called. A push or another outside effect stops and shows what it would do; `rfx yes` goes on, `rfx no` stops.
 
+**Nothing found?** Reflex also records from now on. Ask Claude Code for something you do often, for example *"bump the version to 1.4.0 and add a changelog entry"*, and later for the same thing with a different value (*"the same with 1.5.0"* is enough). Reflex mentions the repeat at the end of a later turn; `rfx suggest` shows it right away. To keep a task you did only once, type `/reflex:save` right after it.
+
 Scripts live in `.reflex/scripts/<name>/script.ts` in the repository (or in your global library with `-g`). They are plain TypeScript you can read and edit, and they type-check in your editor: Reflex writes `.reflex/tsconfig.json` and the runtime types next to them. Scripts that import `node:` modules also need `@types/node` in the repository.
 
-You do not have to wait for repeats. Twenty built-in scripts work from the first minute: type `rfx commit`, `rfx standup`, `rfx why did CI fail` or `rfx affected-tests`.
+Twenty built-in scripts also work from the first minute: type `rfx commit`, `rfx standup`, `rfx why did CI fail` or `rfx affected-tests`.
 
 ## How it works
 

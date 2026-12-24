@@ -1,10 +1,1549 @@
 import { createRequire as __reflexCreateRequire } from 'node:module'; const require = __reflexCreateRequire(import.meta.url);
-var ae=Object.defineProperty;var c=(e,t)=>ae(e,"name",{value:t,configurable:!0});import{spawn as et,spawnSync as Nn}from"node:child_process";import{appendFileSync as $n,existsSync as nt,mkdirSync as ne,readFileSync as Cn,statSync as On,writeFileSync as re}from"node:fs";import{join as dt}from"node:path";import{fileURLToPath as gt}from"node:url";import{homedir as ce}from"node:os";import{join as k}from"node:path";var ue="REFLEX_INTERNAL";function H(e=process.env){let t=e[ue];return t!==void 0&&t!==""&&t!=="0"}c(H,"isInternal");function rt(e=process.env){let t=e.REFLEX_HOME;return t&&t.trim()!==""?t:k(ce(),".reflex")}c(rt,"reflexHome");function _(e=process.env){let t=rt(e);return{root:t,journal:k(t,"journal"),db:k(t,"reflex.db"),library:k(t,"library"),globalScripts:k(t,"library","global"),cache:k(t,"cache"),runs:k(t,"runs"),pausedFlag:k(t,"paused"),daemon:k(t,"daemon.json")}}c(_,"homePaths");function wt(e){let t=e.replace(/[^A-Za-z0-9._-]/g,"_").slice(0,128);return t===""||t==="."||t===".."?"_":t}c(wt,"safeFileName");import{existsSync as fe,realpathSync as Xn}from"node:fs";import{dirname as le,join as pe}from"node:path";function R(e){let t=e;for(let n=0;n<64;n++){if(fe(pe(t,".git")))return t;let r=le(t);if(r===t)break;t=r}return e}c(R,"findRepoRoot");import{createHash as xe}from"node:crypto";import{existsSync as kt,readdirSync as Se,readFileSync as Et,statSync as _e}from"node:fs";import{join as D}from"node:path";import{existsSync as T,mkdirSync as Yn,readdirSync as de,readFileSync as ge,statSync as me,writeFileSync as Qn}from"node:fs";import{delimiter as he,dirname as er,join as P}from"node:path";import{fileURLToPath as we}from"node:url";function yt(e=process.env){if(e.REFLEX_NO_BUILTINS==="1")return null;if(e.REFLEX_LIBRARY_DIR)return T(e.REFLEX_LIBRARY_DIR)?e.REFLEX_LIBRARY_DIR:null;for(let t of["../library","../../plugin/library"]){let n=we(new URL(t,import.meta.url));if(T(n))return n}return null}c(yt,"builtinRoot");function be(e){return P(rt(e),"builtins.json")}c(be,"settingsFile");function xt(e=process.env){try{let t=JSON.parse(ge(be(e),"utf8"));return{off:t.off===!0,disabled:Array.isArray(t.disabled)?t.disabled.filter(n=>typeof n=="string"):[]}}catch{return{off:!1,disabled:[]}}}c(xt,"builtinSettings");function St(e,t){return!t.off&&!t.disabled.includes(e)}c(St,"builtinEnabled");var bt=new Map;function ye(e,t=process.env){let n=`${e}\0${t.PATH??t.Path??""}`,r=bt.get(n);if(r!==void 0)return r;let s=(t.PATH??t.Path??"").split(he).filter(Boolean),i=process.platform==="win32"?["",...(t.PATHEXT??".EXE;.CMD;.BAT;.COM").split(";").map(o=>o.toLowerCase())]:[""],a=!1;t:for(let o of s)for(let f of i)try{if(me(P(o,e+f)).isFile()){a=!0;break t}}catch{}return bt.set(n,a),a}c(ye,"onPath");function _t(e,t,n=process.env){if(!e?.length)return[];let r=R(t),s=c(i=>{let[a,...o]=i.split(":"),f=o.join(":");if(a==="git")return T(P(r,".git"));if(a==="file"){if(!f.includes("*"))return T(P(r,f))||T(P(t,f));let u=new RegExp(`^${f.replace(/[.+^${}()[\]\\]/g,"\\$&").replace(/\*/g,".*")}$`,"i");try{return de(r).some(l=>u.test(l))}catch{return!1}}return a==="bin"?ye(f,n):!0},"one");return e.filter(i=>!i.split("|").some(a=>s(a.trim())))}c(_t,"unmetRequirements");var ke="card.json",Ee=["script.ts","script.mts","script.mjs","script.js"],Re=/^[a-z0-9][a-z0-9-]*$/;function ve(e){return xe("sha256").update(e).digest("hex")}c(ve,"sourceHash");function Ae(e){let t=/description:\s*(['"`])((?:\\.|(?!\1).)*)\1/s.exec(e);return t?t[2].replace(/\\(.)/g,"$1"):""}c(Ae,"staticDescription");function st(e,t,n,r){if(kt(e))for(let s of Se(e)){if(!Re.test(s)||r.has(s))continue;let i=D(e,s),a=Ee.map(p=>D(i,p)).find(p=>kt(p));if(!a)continue;r.add(s);let o=null;try{o=JSON.parse(Et(D(i,ke),"utf8"))}catch{}let f=_e(a);if(o?.v===1&&o.sourceSize===f.size&&o.sourceMtimeMs===f.mtimeMs){n.cards.push({...o,name:s,scope:t});continue}let u=Et(a),l=ve(u);if(o?.v===1&&o.sourceHash===l){n.cards.push({...o,name:s,scope:t});continue}n.stale.push(i),n.cards.push({v:1,name:s,scope:t,description:Ae(u.toString("utf8")),effects:o?.effects??[],params:o?.params??[],examples:o?.examples??[],aliases:o?.aliases??[],sourceHash:l})}}c(st,"scan");function Rt(e,t=process.env){let n={cards:[],stale:[]},r=new Set;st(D(R(e),".reflex","scripts"),"project",n,r),st(_(t).globalScripts,"global",n,r);let s=yt(t);if(s){let i=xt(t),a=n.cards.length;st(s,"builtin",n,r),n.stale=n.stale.filter(o=>!o.startsWith(s)),n.cards=[...n.cards.slice(0,a),...n.cards.slice(a).filter(o=>St(o.name,i))]}return n.cards=n.cards.filter(i=>_t(i.requires,e,t).length===0),n}c(Rt,"readCards");var J=new Set("a an the and or but to of in on at for with from by into it its this that these those my your our me you we us please can could would should will just then now also again do does did make get set use run some all any new one are was were been being have has had there here what which who when where why how about than too very out over each every off yet".split(" ")),vt={upgrade:"update",bump:"update",increment:"update",create:"add",make:"add",scaffold:"add",generate:"add",build:"build",ship:"push",publish:"push",summarize:"report",summary:"report",delete:"remove",drop:"remove",prune:"remove",erase:"remove",prettify:"format",reformat:"format",autoformat:"format",autoformatter:"format",formatter:"format",linter:"lint",linting:"lint",pipeline:"ci",workflow:"ci",raise:"open"};function Z(e){let t=e.length>4?e.replace(/(?:ing|ed|es|s)$/,""):e;return vt[e]??vt[t]??t}c(Z,"canonicalWord");function U(e){let t=[];for(let n of e.toLowerCase().matchAll(/[a-z][a-z'-]*/g)){let r=n[0].replace(/'s$/,"").replace(/-+$/,"");r.length<3||J.has(r)||t.push(Z(r))}return t}c(U,"contentWords");var Nt={run:.64,margin:.15,candidate:.3};function A(e){return e.split(/\s+/).map(t=>t.replace(/^[("'`[]+|[)"'`\],.;:!?]+$/g,"")).filter(Boolean)}c(A,"rawTokens");function Ne(e){return Object.values(e).flatMap(t=>Array.isArray(t)?t:[t]).filter(t=>typeof t=="string"||typeof t=="number").map(t=>String(t).toLowerCase()).filter(t=>t.length>0)}c(Ne,"valueStrings");var $e=/^(v?\d+(\.\d+)+([-+][\w.]+)?|-?\d+(\.\d+)?(px|ms|s|kb|mb)?|https?:\/\/\S+|(\.{0,2}\/|~\/)?[\w.-]+([/\\][\w.@-]+)+\/?)$/i,Ce=/^(?:[\w-]+\.(?:[a-z]{1,4}\d?|gz|json|yaml|toml|lock)|[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*|[a-z][a-z0-9]*_[a-z0-9_]+)$/;function W(e){let t=e.replace(/"[^"]*"|'[^']{2,}'|`[^`]*`/g," ");return U(A(t).filter(n=>!$e.test(n)&&!Ce.test(n)&&!n.startsWith("-")).join(" "))}c(W,"intentOf");function Oe(e,t){let n=new Set(Ne(t));return A(e).filter(r=>!n.has(r.toLowerCase())).join(" ")}c(Oe,"withoutValues");function z(e){return e.split("-").filter(t=>t.length>=2&&!/^\d+$/.test(t)).map(Z)}c(z,"nameWords");function Le(e){let t=new Set(e.params.filter(o=>o.type==="enum").map(o=>o.name)),n=c(o=>Object.fromEntries(Object.entries(o).filter(([f])=>!t.has(f))),"freeValues"),r=[z(e.name),...e.aliases.map(o=>[...z(o),...U(o)]),...e.examples.map(o=>W(Oe(o.prompt,n(o.params))))].filter(o=>o.length>0),s=[z(e.name),U(e.description),...r.slice(1)].filter(o=>o.length>0),i=new Map;for(let o of s)for(let f of o)i.set(f,(i.get(f)??0)+1);for(let o of e.params)for(let f of z(o.name))i.has(f)||i.set(f,1);let a=new Set(e.params.flatMap(o=>(o.values??[]).map(f=>Z(f.toLowerCase()))));return{card:e,words:i,length:[...i.values()].reduce((o,f)=>o+f,0),phrases:s.map(o=>new Set(o)),named:r.map(o=>new Set(o)),values:a}}c(Le,"buildDoc");var B=class{static{c(this,"Index")}docs;df=new Map;avgLength;constructor(t){this.docs=t.map(Le);for(let n of this.docs)for(let r of n.words.keys())this.df.set(r,(this.df.get(r)??0)+1);this.avgLength=this.docs.reduce((n,r)=>n+r.length,0)/Math.max(1,this.docs.length)}idf(t){let n=this.docs.length,r=this.df.get(t)??0;return Math.log(1+(n+1)/(r+.5))}bm25(t,n){let i=0;for(let a of new Set(t)){let o=n.words.get(a)??0;o&&(i+=this.idf(a)*o*(1.2+1)/(o+1.2*(1-.75+.75*n.length/this.avgLength)))}return i}weight(t){let n=0;for(let r of t)n+=this.idf(r);return n}fit(t,n){let r=new Set(t.filter(f=>!n.values.has(f)));if(r.size===0)return 0;let s=this.weight(r),a=this.weight([...r].filter(f=>n.words.has(f)))/s,o=0;for(let f of n.phrases){let l=this.weight([...f].filter(p=>r.has(p)))/this.weight(f);l+a!==0&&(o=Math.max(o,2*a*l/(a+l)))}return o}strictFit(t,n){let r=new Set(t);if(r.size===0)return 0;let s=this.weight(r),i=0;for(let a of n.named){let o=this.weight([...a].filter(l=>r.has(l)));if(o===0)continue;let f=o/s,u=o/this.weight(a);i=Math.max(i,2*f*u/(f+u))}return i}rank(t,n){let r=this.docs.map(o=>({card:o.card,fit:n?this.strictFit(t,o):this.fit(t,o),bm25:this.bm25(t,o)})),s=[...r].sort((o,f)=>f.fit-o.fit),i=[...r].sort((o,f)=>f.bm25-o.bm25),a=new Map;for(let o of[s,i])o.forEach((f,u)=>{a.set(f,(a.get(f)??0)+1/(60+u))});return r.filter(o=>o.fit>0||o.bm25>0).sort((o,f)=>a.get(f)-a.get(o)||f.fit-o.fit)}},Te=.55,At={run:.8,margin:.15,candidate:.4},Pe=/^\s*(?:(?:what|who|which)\s+(?:is|are|was|were)\b|(?:explain|describe|teach me|tell me about)\b|how\s+(?:do|does|can|could|should|would)\s+(?:i|you|we|one|it)\b)/i;var X=class{static{c(this,"Router")}own;builtin;constructor(t){this.own=new B(t.filter(n=>n.scope!=="builtin")),this.builtin=new B(t.filter(n=>n.scope==="builtin"))}get docs(){return[...this.own.docs,...this.builtin.docs]}exact(t){let n=A(t)[0]?.toLowerCase();if(!n)return null;let r=t.trim().replace(/^\S+\s*/,"");for(let s of this.docs)if([s.card.name,...s.card.aliases.map(a=>a.toLowerCase())].includes(n)){if(s.card.scope==="builtin"){let a=new Set(s.card.params.flatMap(o=>z(o.name)));if(!W(r).every(o=>s.values.has(o)||a.has(o)))continue}return{card:s.card,rest:r}}return null}rank(t){let n=W(t),r=this.own.rank(n,!1),s=this.builtin.rank(n,!0);return[...r,...s].sort((i,a)=>a.fit-i.fit||(i.card.scope==="builtin"?1:0)-(a.card.scope==="builtin"?1:0))}route(t,n=Nt){let r=W(t),s=this.own.rank(r,!1),i=s[0],a=this.exact(t);if(a&&(a.card.scope!=="builtin"||(i?.fit??0)<n.run))return{kind:"run",card:a.card,fit:1,exact:!0,rest:a.rest};if(i){let l=Math.max(0,...s.slice(1).map(p=>p.fit));if(i.fit>=n.run&&i.fit-l>=n.margin)return{kind:"run",card:i.card,fit:i.fit,exact:!1,rest:t}}let o=this.builtin.rank(r,!0),f=o[0];if(f&&!Pe.test(t)){let l=At,p=Math.max(0,...o.slice(1).map(m=>m.fit)),d=(i?.fit??0)>=Te;if(f.fit>=l.run&&f.fit-p>=l.margin&&!d)return{kind:"run",card:f.card,fit:f.fit,exact:!1,rest:t}}let u=[...s.filter(l=>l.fit>=n.candidate),...o.filter(l=>l.fit>=At.candidate)].sort((l,p)=>p.fit-l.fit||(l.card.scope==="builtin"?1:0)-(p.card.scope==="builtin"?1:0)).slice(0,3);return u.length?{kind:"ask",candidates:u}:{kind:"none"}}};function $t(e,t,n,r=Nt){let s=e.route(t,r);return s.kind!=="run"||s.exact||s.fit>=ze&&s.card.scope!=="builtin"||n(s.rest,s.card).missing.length===0?s:{kind:"ask",candidates:e.rank(t).filter(i=>i.fit>=r.candidate).slice(0,3)}}c($t,"decide");var ze=.8;var Ie=/^v?\d+(\.\d+){1,3}([-+][\w.]+)?$/i,I=/^-?\d+(\.\d+)?(px|ms|s|kb|mb|gb|%)?$/i,je=/^(\.{0,2}\/|~\/|[a-z]:\\)?[\w.-]+([/\\][\w.@-]+)+\/?$|^[\w-]+\.[a-z0-9]{1,5}$/i,Fe=/^https?:\/\/\S+$/i;function $(e){return Fe.test(e)?"url":Ie.test(e)?"version":I.test(e)?"number":je.test(e)?"path":"word"}c($,"shapeOf");var Me=c(e=>e.replace(/[-_]([a-z0-9])/g,(t,n)=>n.toUpperCase()),"camel");function q(e,t){return e.type==="number"&&I.test(t)?Number.parseFloat(t):e.type==="boolean"?/^(true|yes|1|on)$/i.test(t):e.type==="array"?t.split(",").map(n=>n.trim()):t}c(q,"coerce");function Ct(e,t,n){return e.type==="number"?I.test(t):e.type==="enum"?(e.values??[]).includes(t.toLowerCase()):typeof n=="string"&&$(n)!=="word"?$(t)===$(n):!0}c(Ct,"fits");function Ot(e){let t=[],n=e.replace(/"([^"]+)"|'([^']{2,})'|`([^`]+)`/g,(s,i,a,o)=>(t.push(i??a??o),` \0${t.length-1} `));return{tokens:A(n).map(s=>s.startsWith("\0")?t[Number(s.slice(1))]??s:s),quoted:t}}c(Ot,"tokensWithQuotes");function He(e,t){let n=e.length,r=t.length,s=Array.from({length:n+1},()=>new Array(r+1).fill(0));for(let a=n-1;a>=0;a--)for(let o=r-1;o>=0;o--)s[a][o]=e[a]===t[o]?s[a+1][o+1]+1:Math.max(s[a+1][o],s[a][o+1]);let i=[];for(let a=0,o=0;a<n&&o<r;)e[a]===t[o]?(i.push([a,o]),a++,o++):s[a+1][o]>=s[a][o+1]?a++:o++;return i}c(He,"lcsPairs");function De(e,t,n,r,s){let i=Ot(n.prompt).tokens,a=new Map;for(let d of r.params){if(d.name in s.params)continue;let m=n.params[d.name];if(typeof m!="string"&&typeof m!="number")continue;let g=A(String(m));for(let h=0;h+g.length<=i.length;h++){let x=c((b,w)=>b.toLowerCase()===w.toLowerCase()||I.test(b)&&I.test(w)&&Number.parseFloat(b)===Number.parseFloat(w),"same");if(g.every((b,w)=>x(i[h+w],b))){a.set(h,d);for(let b=1;b<g.length;b++)a.set(h+b,d);break}}}if(a.size===0)return;let o=c(d=>d.map(m=>m.toLowerCase()),"lower"),f=i.map((d,m)=>a.has(m)?"":d.toLowerCase()),u=He(f,o(e)).filter(([d])=>!a.has(d)),l=new Map;for(let[d,m]of a){let g=u.filter(([y])=>y<d).at(-1),h=u.find(([y])=>y>d),x=g?g[1]+1:0,b=h?h[1]:e.length;if(b<=x||!g&&!h)continue;let w=[];for(let y=x;y<b;y++)t.has(y)||w.push(e[y]);if(w.length===0)continue;l.has(m)||l.set(m,[]);let M=n.params[m.name],se=A(String(M)),E;if(se.length>1)E=w.join(" ");else{let y=w.filter(N=>Ct(m,N,M)&&!J.has(N.toLowerCase())),oe=typeof M=="string"&&$(M)!=="word",mt=![...Array(i.length-d-1).keys()].some(N=>!a.has(d+1+N)),ht=![...Array(d).keys()].some(N=>!a.has(N)),ie=g&&h||!h&&mt||!g&&ht;oe?E=y.length===1?y[0]:void 0:y.length===1&&ie?E=y[0]:!h&&mt?E=y.at(-1):!g&&ht&&(E=y[0])}E!==void 0&&!l.get(m).includes(E)&&l.get(m).push(E)}let p=new Map;for(let d of l.values())for(let m of d)p.set(m,(p.get(m)??0)+1);for(let[d,m]of l){let g=m[0];(p.get(g)??0)>1||m.length!==1||!Ct(d,g,n.params[d.name])||J.has(g.toLowerCase())||(s.params[d.name]=q(d,g),s.sources[d.name]="template",e.forEach((h,x)=>{h===g&&t.add(x)}))}}c(De,"fromTemplate");function ot(e,t){let n={params:{},sources:{},missing:[]},{tokens:r,quoted:s}=Ot(e),i=new Set,a=new Map;for(let u of t.params)a.set(u.name.toLowerCase(),u),a.set(u.name.replace(/([A-Z])/g,"-$1").toLowerCase(),u);for(let u=0;u<r.length;u++){let l=r[u],p=/^--?([a-z][\w-]*)(?:=(.*))?$/i.exec(l);if(p){let m=a.get(p[1].toLowerCase())??a.get(Me(p[1]).toLowerCase());if(!m)continue;let g=p[2];if(g===void 0){let h=r[u+1];m.type==="boolean"&&(h===void 0||h.startsWith("-"))?g="true":h!==void 0&&(g=h,i.add(u+1))}if(g===void 0)continue;i.add(u),n.params[m.name]=q(m,g),n.sources[m.name]="explicit";continue}p=/^([a-z][\w-]*)(?:=|:)(.+)$/i.exec(l);let d=p?a.get(p[1].toLowerCase()):void 0;p&&d&&(i.add(u),n.params[d.name]=q(d,p[2]),n.sources[d.name]="explicit")}for(let u of t.params){if(u.name in n.params||u.type!=="enum"||!u.values?.length)continue;let l=r.map((d,m)=>[d.toLowerCase(),m]).filter(([d,m])=>!i.has(m)&&u.values.includes(d));if(new Set(l.map(([d])=>d)).size===1){n.params[u.name]=l[0][0],n.sources[u.name]="enum";for(let[,d]of l)i.add(d)}}let o=c(u=>u.toLowerCase().replace(/(?:ing|ed|es|s)$/,""),"stem"),f=r.map(u=>u.toLowerCase().replace(/[.,!?;:]+$/,""));for(let u of t.params){if(u.name in n.params||u.type!=="boolean")continue;let l=u.name.replace(/([a-z])([A-Z])/g,"$1 $2").split(/[\s_-]+/).map(o).filter(Boolean);for(let p=0;p+l.length<=f.length;p++){if(i.has(p)||!l.every((g,h)=>o(f[p+h])===g))continue;let m=f.slice(Math.max(0,p-3),p).some(g=>["not","no","don't","dont","without","never","skip","nor"].includes(g))||/^(?:no|non)-/.test(f[p]);n.params[u.name]=!m,n.sources[u.name]="enum";for(let g=0;g<l.length;g++)i.add(p+g);break}}for(let u of t.examples){if(t.params.every(l=>l.name in n.params))break;De(r,i,u,t,n)}for(let u of t.params){if(u.name in n.params)continue;let l=t.examples.map(g=>g.params[u.name]).find(g=>g!==void 0),p=typeof l=="string"?$(l):u.type==="number"?"number":"word";if(p!=="word"){let g=r.filter((h,x)=>!i.has(x)&&$(h)===p);if(new Set(g).size===1){n.params[u.name]=q(u,g[0]),n.sources[u.name]="shape",r.forEach((h,x)=>{h===g[0]&&i.add(x)});continue}}let d=s.filter(g=>!Object.values(n.params).includes(g)),m=t.params.filter(g=>!(g.name in n.params)&&(g.type==="string"||g.type==="other"));d.length===1&&m.length===1&&m[0]===u&&(n.params[u.name]=d[0],n.sources[u.name]="quoted")}for(let u of t.params)u.name in n.params||(u.default!==void 0?(n.params[u.name]=u.default,n.sources[u.name]="default"):u.required&&n.missing.push(u.name));return n}c(ot,"extractParams");import{appendFileSync as Zt,existsSync as K,mkdirSync as un,readFileSync as fn}from"node:fs";import{dirname as Ut,isAbsolute as ln,join as j,relative as pn}from"node:path";function Je(e){return/[\\^$.+(){}|]/.test(e)?`\\${e}`:e}c(Je,"escapeRegex");function Ze(e){let t=e.trim(),n=!1;t.startsWith("!")&&(n=!0,t=t.slice(1));let r=t.endsWith("/");r&&(t=t.slice(0,-1));let s=t.includes("/");t.startsWith("/")&&(t=t.slice(1));let i="";for(let f=0;f<t.length;f++){let u=t[f];if(u==="*"){if(t[f+1]==="*"){let l=f===0||t[f-1]==="/",p=f+2===t.length||t[f+2]==="/";if(l&&p){f+2===t.length?i+=".*":(i+="(?:.*/)?",f++),f++;continue}}i+="[^/]*"}else if(u==="?")i+="[^/]";else if(u==="["){let l=t.indexOf("]",f+1);if(l===-1)i+="\\[";else{let p=t.slice(f+1,l).replace(/\\/g,"\\\\");p.startsWith("!")&&(p=`^${p.slice(1)}`),i+=`[${p}]`,f=l}}else i+=Je(u)}let a=s?"^":"^(?:.*/)?",o=r?"/.*$":"(?:/.*)?$";return{source:e,negated:n,regex:new RegExp(a+i+o)}}c(Ze,"compileGlob");function Lt(e){return e.map(t=>t.trim()).filter(t=>t!==""&&!t.startsWith("#")).map(Ze)}c(Lt,"compileGlobs");function Tt(e,t){let n=e.replace(/\\/g,"/").replace(/^\.\//,""),r=!1;for(let s of t)s.regex.test(n)&&(r=!s.negated);return r}c(Tt,"matchesAny");import{createHash as Ue,randomBytes as Or}from"node:crypto";function it(e){return Ue("sha256").update(e).digest("hex")}c(it,"sha256");function Pt(e,t=8){return it(e).slice(0,t)}c(Pt,"shortHash");var zt=["session-start","user-prompt-submit","post-tool-use","post-tool-use-failure","stop","session-end"];import{basename as We}from"node:path";var Be=String.raw`[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|AUTH)(?:_?\d+)?`,at="password|passwd|secret|client[_-]?secret|token|access[_-]?token|auth[_-]?token|refresh[_-]?token|api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key",Xe=[{id:"private_key",re:/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,group:0},{id:"anthropic_key",re:/\bsk-ant-[a-z]{2,8}\d{2}-[A-Za-z0-9_-]{20,}/g,group:0},{id:"openai_key",re:/\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g,group:0},{id:"github_token",re:/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b/g,group:0},{id:"github_token",re:/\bgithub_pat_[A-Za-z0-9_]{50,}\b/g,group:0},{id:"aws_access_key",re:/\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b/g,group:0},{id:"aws_secret_key",re:/(aws_secret_access_key|aws_secret_key|secretaccesskey)(["']?\s*[:=]\s*["']?)([A-Za-z0-9/+=]{40})/gi,group:3},{id:"stripe_key",re:/\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g,group:0},{id:"stripe_webhook_secret",re:/\bwhsec_[A-Za-z0-9]{24,}\b/g,group:0},{id:"slack_token",re:/\bxox[abposr]-[A-Za-z0-9-]{10,}/g,group:0},{id:"slack_webhook",re:/https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9]+\/[A-Za-z0-9]+\/[A-Za-z0-9]+/g,group:0},{id:"google_api_key",re:/\bAIza[0-9A-Za-z_-]{35}\b/g,group:0},{id:"google_oauth_token",re:/\bya29\.[0-9A-Za-z_-]{20,}/g,group:0},{id:"google_client_secret",re:/\bGOCSPX-[0-9A-Za-z_-]{20,}/g,group:0},{id:"gitlab_token",re:/\bgl(?:pat|dt|rt|cbt|ptt)-[A-Za-z0-9_-]{20,}/g,group:0},{id:"huggingface_token",re:/\bhf_[A-Za-z0-9]{30,}\b/g,group:0},{id:"digitalocean_token",re:/\bdo[opr]_v1_[a-f0-9]{64}\b/g,group:0},{id:"sendgrid_key",re:/\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{32,}/g,group:0},{id:"npm_token",re:/\bnpm_[A-Za-z0-9]{36}\b/g,group:0},{id:"jwt",re:/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,group:0},{id:"auth_header",re:/\b((?:proxy-)?authorization)(["']?\s*[:=]\s*["']?)((?:Bearer|Basic|Token|token|Digest)\s+)([A-Za-z0-9._~+/=-]{8,})/gi,group:4},{id:"bearer_token",re:/\b(Bearer\s+)([A-Za-z0-9._~+/-]{16,}=*)/g,group:2},{id:"url_password",re:/\b([a-z][a-z0-9+.-]*:\/\/)([^\s:/@'"]+):([^\s@/'"]{3,})@/gi,group:3},{id:"env_assignment",re:new RegExp(String.raw`(?<![A-Za-z0-9_])(${Be})(\s*[:=]\s*)(["']?)([^\s"'\`;&|$<>][^\s"'\`;&|]{3,})\3`,"g"),group:4},{id:"quoted_secret",re:new RegExp(String.raw`(?<![A-Za-z0-9_])(["']?)(${at})\1(\s*[:=]\s*)(["'])([^"'\n]{4,})\4`,"gi"),group:5},{id:"flag_secret",re:new RegExp(String.raw`(?<![\w-])(--(?:[a-z]+-)?(?:${at}))(=|\s+)(["']?)([^\s"'\`;&|$<>-][^\s"'\`;&|]{3,})\3`,"gi"),group:4},{id:"basic_auth",re:/\b(curl\b[^\n|;&]*?\s(?:-u|--user)[= ]?\s*["']?)([^\s:"'$]+):([^\s"'$]{3,})/g,group:3},{id:"config_secret",re:new RegExp(String.raw`^([ \t]*(?:- )?)(${at})(:[ \t]+)(?!(?:string|number|boolean|any|unknown|null|undefined|true|false|none|required|optional)\b)([^\s"'\`$<>{}()[\],;]{6,})[ \t]*$`,"gim"),group:4}],V=/<secret:[a-z_]+:[0-9a-f]{8}>/,qe=/^(?:password|passwd|secret|token|api[_-]?key|apikey|access[_-]?token|accesstoken|refresh[_-]?token|client[_-]?secret|private[_-]?key|[a-z0-9_]*_(?:token|secret|password|api_key|access_key))$/i,Ve=/(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)/i,Ge=/^\.env(?:\..+)?$/,Ke=/\.(?:example|sample|template|dist|defaults)$/;function Ye(e){if(e.length===0)return 0;let t=new Map;for(let r of e)t.set(r,(t.get(r)??0)+1);let n=0;for(let r of t.values()){let s=r/e.length;n-=s*Math.log2(s)}return n}c(Ye,"shannonEntropy");function C(e,t){return`<secret:${e}:${Pt(t)}>`}c(C,"placeholder");function Qe(e,t){return V.test(e)||/^[0-9a-f]+$/i.test(e)||/^sha(?:1|256|384|512)-/i.test(e)||/sha(?:1|256|384|512)-$|sha(?:1|256|512):$/i.test(t)||/data:[^\s]*$/.test(t)||(e.match(/\//g)??[]).length>2||e.includes("--")||e.startsWith("-")||!(/[a-z]/.test(e)&&/[A-Z]/.test(e)&&/[0-9]/.test(e))?!1:Ye(e)>=4.6}c(Qe,"looksLikeSecretToken");var G=class{static{c(this,"Redactor")}count=0;envSecrets;constructor(t={}){let n=t.env??{};this.envSecrets=Object.entries(n).filter(([r,s])=>!(!s||s.length<8||!Ve.test(r)||/^(?:[A-Za-z]:)?[\\/]/.test(s)||/^(?:true|false|\d+)$/i.test(s))).map(([r,s])=>({name:r.toLowerCase(),value:s})).sort((r,s)=>s.value.length-r.value.length)}redactString(t,n){let r=t;for(let{name:s,value:i}of this.envSecrets)if(r.includes(i)){let a=r.split(i);this.count+=a.length-1,r=a.join(C(`env_${s}`.replace(/[^a-z_]/g,"_").slice(0,40),i))}n&&en(n)&&(r=this.redactEnvFile(r));for(let s of Xe)s.re.lastIndex=0,r=r.replace(s.re,(...i)=>{let a=i[0],o=(s.group===0?a:i[s.group])??"";if(o===""||V.test(o))return a;if(this.count++,s.group===0)return C(s.id,o);let f=a.lastIndexOf(o);return a.slice(0,f)+C(s.id,o)+a.slice(f+o.length)});return r=r.replace(/[A-Za-z0-9+/_=-]{40,}/g,(s,i,a)=>{let o=i>0?a[i-1]:"";if(/[A-Za-z0-9]/.test(o))return s;let f=a.slice(Math.max(0,i-12),i);return Qe(s,f)?(this.count++,C("high_entropy",s)):s}),r}redactEnvFile(t){return t.replace(/^(\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*)(["']?)(.+?)\2\s*$/gm,(n,r,s,i)=>i.trim()===""||V.test(i)?n:(this.count++,`${r}${s}${C("env_file_value",i)}${s}`))}redactValue(t,n){if(typeof t=="string")return this.redactString(t,n);if(Array.isArray(t))return t.map(r=>this.redactValue(r,n));if(t!==null&&typeof t=="object"){let r=t,s=n??tn(r),i={};for(let[a,o]of Object.entries(r))typeof o=="string"&&o!==""&&qe.test(a)&&!V.test(o)?(this.count++,i[a]=C("field_secret",o)):i[a]=this.redactValue(o,s);return i}return t}};function tn(e){for(let t of["file_path","filePath","path","notebook_path"]){let n=e[t];if(typeof n=="string")return n}}c(tn,"pickPath");function en(e){let t=We(e.replace(/\\/g,"/"));return Ge.test(t)&&!Ke.test(t)}c(en,"isEnvFile");import{existsSync as nn,readFileSync as rn,statSync as jt}from"node:fs";import{isAbsolute as Ft,join as v,resolve as Mt}from"node:path";var sn=".reflex/out/context.json",It=3e3,on=24*36e5;function O(e){try{return rn(e,"utf8")}catch{return null}}c(O,"readText");function an(e){let t=v(e,".git");try{if(jt(t).isDirectory())return t}catch{return null}let n=/^gitdir:\s*(.+)$/m.exec(O(t)??"");if(!n)return null;let r=n[1].trim();return Ft(r)?r:Mt(e,r)}c(an,"gitDir");function ct(e){let t=an(e);if(!t)return{sha:null,branch:null};let n=(O(v(t,"HEAD"))??"").trim(),r=/^ref:\s*(\S+)$/.exec(n)?.[1];if(!r)return{sha:/^[0-9a-f]{40,64}$/.test(n)?n:null,branch:null};let s=r.replace(/^refs\/heads\//,""),i=(O(v(t,"commondir"))??"").trim(),a=[t,...i?[Ft(i)?i:Mt(t,i)]:[]];for(let o of a){let f=(O(v(o,r))??"").trim();if(/^[0-9a-f]{40,64}$/.test(f))return{sha:f,branch:s}}for(let o of a)for(let f of(O(v(o,"packed-refs"))??"").split(`
-`)){let[u,l]=f.trim().split(" ");if(l===r&&u&&/^[0-9a-f]{40,64}$/.test(u))return{sha:u,branch:s}}return{sha:null,branch:s}}c(ct,"readHead");function Ht(e,t={}){if((t.env??process.env).REFLEX_CONTEXT==="off"||e.source==="resume")return null;let r=typeof e.cwd=="string"?e.cwd:process.cwd(),s=R(r),i=O(v(s,sn));if(!i)return null;let a;try{a=JSON.parse(i)}catch{return null}if(typeof a.summary!="string"||!a.summary.trim())return null;let o=t.now??Date.now(),f=typeof a.at=="string"?Date.parse(a.at):Number.NaN,u=ct(s),l=typeof a.head=="string"&&u.sha!==null&&u.sha!==a.head,p=Number.isNaN(f)||o-f>on,d=[a.summary.trim()];u.branch&&d.push(`- Current branch: ${u.branch}${u.sha?` at ${u.sha.slice(0,7)}`:""}.`),l&&d.push("- The repository has new commits since this snapshot; a fresh one is being written to .reflex/out/context.md.");let m=d.join(`
-`);return m.length>It&&(m=`${m.slice(0,It-1)}\u2026`),{text:m,stale:l||p,root:s}}c(Ht,"sessionContext");function Dt(e,t,n=Date.now()){try{return n-jt(v(e,".reflex/out/context.refresh")).mtimeMs<t}catch{return!1}}c(Dt,"refreshedWithin");function Jt(e){return["context",...nn(v(e,".reflex/out/repo-map.md"))?["repo-map"]:[]]}c(Jt,"refreshScripts");var dn=16*1024,gn=4*1024,mn=2*1024;function hn(e){return zt.includes(e)}c(hn,"isHookEvent");function wn(e,t){return e.length<=t?e:{truncated:!0,sha256:it(e),bytes:Buffer.byteLength(e),head:e.slice(0,gn),tail:e.slice(-mn)}}c(wn,"truncate");function ut(e,t=dn){if(typeof e=="string")return wn(e,t);if(Array.isArray(e))return e.map(n=>ut(n,t));if(e!==null&&typeof e=="object"){let n={};for(let[r,s]of Object.entries(e))n[r]=ut(s,t);return n}return e}c(ut,"limitSize");function bn(e){let t=e;for(let n=0;n<32;n++){let r=j(t,".reflexignore");if(K(r)){let i=fn(r,"utf8").split(/\r?\n/),a=i.some(u=>["*","/","**","/*","/**"].includes(u.trim())),o=Lt(i),f=t;return{root:f,all:a,match:c(u=>{let l=pn(f,ln(u)?u:j(e,u));return l.startsWith("..")?!1:Tt(l.replace(/\\/g,"/"),o)},"match")}}if(K(j(t,".git")))return null;let s=Ut(t);if(s===t)return null;t=s}return null}c(bn,"loadIgnore");function yn(e){let t=[];for(let r of["file_path","path","notebook_path"]){let s=e[r];typeof s=="string"&&t.push(s)}let n=e.command;if(typeof n=="string")for(let r of n.split(/[\s"'=]+/))/[\\/.]/.test(r)&&t.push(r);return t}c(yn,"pathsIn");function xn(e){let t=e;for(let n=0;n<32;n++){if(K(j(t,".git")))return ct(t).sha;let r=Ut(t);if(r===t)return null;t=r}return null}c(xn,"readGitHead");function S(e){return typeof e=="string"?e:void 0}c(S,"str");function Sn(e,t,n){switch(e){case"session-start":return{source:S(t.source),model:t.model,gitHead:n(),transcriptPath:S(t.transcript_path)};case"user-prompt-submit":return{prompt:S(t.prompt)??"",gitHead:n()};case"post-tool-use":return{tool:S(t.tool_name)??"unknown",toolUseId:S(t.tool_use_id),input:t.tool_input??{},response:t.tool_response??null,durationMs:typeof t.duration_ms=="number"?t.duration_ms:void 0};case"post-tool-use-failure":return{tool:S(t.tool_name)??"unknown",toolUseId:S(t.tool_use_id),input:t.tool_input??{},error:t.error??t.tool_response??null,interrupted:t.is_interrupt===!0?!0:void 0};case"stop":return{lastAssistantMessage:S(t.last_assistant_message),stopHookActive:t.stop_hook_active===!0};case"session-end":return{reason:S(t.reason)}}}c(Sn,"eventData");function Wt(e,t,n={}){let r=n.env??process.env;if(H(r))return{status:"skipped",reason:"internal"};if(!hn(e))return{status:"skipped",reason:"unknown-event"};let s=_(r);if(K(s.pausedFlag))return{status:"skipped",reason:"paused"};let i;try{let w=JSON.parse(t);if(w===null||typeof w!="object"||Array.isArray(w))throw new Error("not an object");i=w}catch{return{status:"skipped",reason:"bad-input"}}let a=S(i.session_id)??"unknown-session",o=S(i.cwd)??process.cwd(),f=bn(o);if(f?.all)return{status:"skipped",reason:"ignored-repo"};let u=Sn(e,i,()=>n.gitHead!==void 0?n.gitHead:xn(o)),l=u.input;f&&l&&typeof l=="object"&&yn(l).some(f.match)&&(u={tool:u.tool,toolUseId:u.toolUseId,ignored:!0});let p=new G({env:r}),d=l&&typeof l=="object"?S(l.file_path):void 0,m=p.redactValue(u,d),g=ut(m,n.maxText);p.count>0&&(g.redactions=p.count);let h={v:1,ts:n.now??Date.now(),event:e,session:a,cwd:o,data:g},x=j(s.journal,`${wt(a)}.jsonl`),b=`${JSON.stringify(h)}
-`;try{Zt(x,b)}catch(w){if(w.code!=="ENOENT")throw w;un(s.journal,{recursive:!0}),Zt(x,b)}return{status:"written",file:x,line:h}}c(Wt,"capture");import{appendFileSync as _n,existsSync as ft,readFileSync as Q,realpathSync as kn,statSync as En}from"node:fs";import{basename as Rn,dirname as vn,join as L}from"node:path";function tt(e=process.env){let t=_(e).root;return{file:L(t,"suggestions.json"),shown:L(t,"suggestions-shown.log")}}c(tt,"suggestionPaths");function An(e=process.env){try{return JSON.parse(Q(tt(e).file,"utf8"))}catch{return{updatedAt:0,items:[]}}}c(An,"readSuggestionFile");function Bt(e=process.env){let t=tt(e).shown;return ft(t)?new Set(Q(t,"utf8").split(/\r?\n/).filter(Boolean)):new Set}c(Bt,"shownIds");var Y=c(e=>{let t=e;for(let r=e,s="";;)try{t=L(kn.native(r),s);break}catch{let i=vn(r);if(i===r)break;s=L(Rn(r),s),r=i}let n=t.replace(/\\/g,"/").replace(/\/+$/,"");return process.platform==="win32"?n.toLowerCase():n},"norm");function Xt(e,t=process.env){let n=Bt(t),r=Y(e);for(let s of An(t).items){if(n.has(s.id))continue;let i=s.root==="*"?"*":Y(s.root);if(i==="*"||r===i||r.startsWith(`${i}/`))return s}return null}c(Xt,"pendingSuggestion");function lt(e,t=process.env){_n(tt(t).shown,`${e}
-`)}c(lt,"markShown");function qt(e){return`Reflex: you've done "${e.intent.length>60?`${e.intent.slice(0,59)}\u2026`:e.intent}" ${e.count} times. Save it as a script: rfx accept ${e.id} (or rfx dismiss ${e.id})`}c(qt,"suggestionLine");function Vt(e,t=process.env){try{return Date.now()-En(tt(t).file).mtimeMs<e}catch{return!1}}c(Vt,"refreshedRecently");function Gt(e,t=process.env){let n=L(_(t).root,"held.jsonl");if(!ft(n))return[];let r=Bt(t),s=Y(e),i=[];for(let a of Q(n,"utf8").split(/\r?\n/))if(a)try{let o=JSON.parse(a),f=Y(o.root);if(r.has(o.runId)||Date.now()-o.at>864e5)continue;(s===f||s.startsWith(`${f}/`))&&i.push(o)}catch{}return i}c(Gt,"pendingHeld");function Kt(e){return`Reflex: ${e.script} (from ${e.event}) is waiting to ${e.preview}. Finish it: rfx resume ${e.runId} --yes`}c(Kt,"heldLine");function Yt(e){let t=L(e,".reflex","triggers.json");if(!ft(t))return!1;try{return(JSON.parse(Q(t,"utf8")).triggers??[]).some(r=>r.event==="claude:stop")}catch{return!1}}c(Yt,"hasStopTrigger");var Ln=performance.now();function Qt(){try{return Cn(0,"utf8")}catch{return""}}c(Qt,"readStdin");function Tn(){if(process.env.REFLEX_NO_BACKGROUND==="1"||Vt(6e4))return;let e=gt(new URL("./rfx.mjs",import.meta.url));if(!nt(e))return;et(process.execPath,[e,"suggest","--refresh","--quiet"],{detached:!0,stdio:"ignore",windowsHide:!0}).unref()}c(Tn,"refreshInBackground");function Pn(e){let t=process.cwd();try{let s=JSON.parse(e);typeof s.cwd=="string"&&(t=s.cwd)}catch{return}let n=[];for(let s of Gt(t))lt(s.runId),n.push(Kt(s));let r=Xt(t);r&&(lt(r.id),n.push(qt(r))),n.length&&process.stdout.write(JSON.stringify({systemMessage:n.join(`
-`)}))}c(Pn,"notify");function zn(e){if(process.env.REFLEX_NO_BACKGROUND==="1")return;let t="";try{let s=JSON.parse(e);typeof s.cwd=="string"&&(t=s.cwd)}catch{return}if(!t)return;let n=R(t);if(!Yt(n))return;let r=gt(new URL("./rfx.mjs",import.meta.url));nt(r)&&et(process.execPath,[r,"trigger","claude:stop"],{cwd:n,detached:!0,stdio:"ignore",windowsHide:!0}).unref()}c(zn,"stopTriggers");var F=c(()=>gt(new URL("./rfx.mjs",import.meta.url)),"RFX");function pt(e){try{let t=JSON.parse(e);return t&&typeof t=="object"&&!Array.isArray(t)?t:null}catch{return null}}c(pt,"payloadOf");function te(e,t,n){let r=typeof t.cwd=="string"?t.cwd:process.cwd(),s=typeof t.session_id=="string"?t.session_id:"unknown-session",i=Nn(process.execPath,[F(),"prompt","--session",s,"--",e||"help"],{cwd:r,encoding:"utf8",windowsHide:!0,timeout:27e3,env:{...process.env,NO_COLOR:"1",REFLEX_NO_TIPS:"1"}}),a=`${i.stdout??""}`.trim()||`${i.stderr??""}`.trim()||"Reflex did not answer in time; `rfx runs` shows what ran.",f=`Reflex${!/^(?:accept|save)\b/i.test(e.trim())?" (no tokens used)":""}
-${a}`,u={hookEventName:n};n==="UserPromptSubmit"&&(u.suppressOriginalPrompt=!0),process.stdout.write(JSON.stringify({decision:"block",reason:f,hookSpecificOutput:u}))}c(te,"route");function In(){let e=dt(_().root,"index.stamp");try{if(Date.now()-On(e).mtimeMs<6e4)return}catch{}if(!(process.env.REFLEX_NO_BACKGROUND==="1"||!nt(F()))){try{ne(_().root,{recursive:!0}),re(e,"")}catch{}et(process.execPath,[F(),"index","--quiet"],{detached:!0,stdio:"ignore",windowsHide:!0}).unref()}}c(In,"indexInBackground");var jn=c(e=>/^[\w./:@=+-]+$/.test(e)?e:JSON.stringify(e),"quote");function Fn(e,t){if(process.env.REFLEX_NUDGE==="off")return;let n=typeof t.cwd=="string"?t.cwd:process.cwd(),{cards:r,stale:s}=Rt(n);if(s.length&&In(),r.length===0)return;let i=$t(new X(r),e,ot);if(i.kind!=="run"||i.exact)return;let a=ot(i.rest,i.card);if(a.missing.length)return;let o=Object.entries(a.params).filter(([l])=>a.sources[l]!=="default").flatMap(([l,p])=>[`--${l}`,jn(Array.isArray(p)?p.join(","):String(p))]),f=["rfx","run",i.card.name,...o].join(" "),u=`Reflex: the verified script "${i.card.name}" does this task. Run \`${f}\` with your shell tool instead of doing the steps by hand; if it fails, do the task normally.`;process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:"UserPromptSubmit",additionalContext:u}}))}c(Fn,"nudge");function Mn(e){let t=pt(e);if(!t)return;let n=Ht(t);if(n&&(process.stdout.write(JSON.stringify({hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:n.text}})),!(!n.stale||process.env.REFLEX_NO_BACKGROUND==="1"||!nt(F()))&&!Dt(n.root,5*6e4))){try{re(dt(n.root,".reflex/out/context.refresh"),"")}catch{}for(let r of Jt(n.root))et(process.execPath,[F(),"run",r,"--no-heal"],{cwd:n.root,detached:!0,stdio:"ignore",windowsHide:!0,env:{...process.env,NO_COLOR:"1",REFLEX_NO_TIPS:"1"}}).unref()}}c(Mn,"startContext");var ee=/^\s*rfx(?:\s+|$)/i;function Hn(){if(H())return;let e=process.argv[2]??"";try{if(e==="notify"){Pn(Qt());return}let t=Qt();if(e==="session-context"){Mn(t);return}if(e==="user-prompt-expansion"){let r=pt(t),s=typeof r?.command_name=="string"?r.command_name:"";r&&/^(reflex:)?run$/.test(s)&&te(typeof r.command_args=="string"?r.command_args:"",r,"UserPromptExpansion");return}let n=Wt(e,t);if(e==="user-prompt-submit"&&process.env.REFLEX_ROUTER!=="off"){let r=pt(t),s=typeof r?.prompt=="string"?r.prompt:"";r&&ee.test(s)?te(s.replace(ee,""),r,"UserPromptSubmit"):r&&s&&Fn(s,r)}e==="stop"&&n.status==="written"&&Tn(),e==="stop"&&zn(t)}catch(t){try{let n=_().root;ne(n,{recursive:!0}),$n(dt(n,"hook-errors.log"),`${new Date().toISOString()} ${e} ${String(t?.stack??t)}
-`)}catch{}}}c(Hn,"main");Hn();process.env.REFLEX_HOOK_TIMING&&process.stderr.write(`reflex-hook-ms=${(performance.now()-Ln).toFixed(3)}
+
+// ../capture/src/hook.ts
+import { spawn, spawnSync } from "node:child_process";
+import {
+  appendFileSync as appendFileSync3,
+  existsSync as existsSync7,
+  mkdirSync as mkdirSync3,
+  readFileSync as readFileSync6,
+  statSync as statSync5,
+  writeFileSync as writeFileSync2
+} from "node:fs";
+import { join as join8 } from "node:path";
+import { fileURLToPath as fileURLToPath2 } from "node:url";
+
+// ../core/src/home.ts
+import { homedir } from "node:os";
+import { join } from "node:path";
+var INTERNAL_ENV = "REFLEX_INTERNAL";
+function isInternal(env = process.env) {
+  const v = env[INTERNAL_ENV];
+  return v !== void 0 && v !== "" && v !== "0";
+}
+function reflexHome(env = process.env) {
+  const override = env.REFLEX_HOME;
+  return override && override.trim() !== "" ? override : join(homedir(), ".reflex");
+}
+function homePaths(env = process.env) {
+  const root = reflexHome(env);
+  return {
+    root,
+    journal: join(root, "journal"),
+    db: join(root, "reflex.db"),
+    library: join(root, "library"),
+    globalScripts: join(root, "library", "global"),
+    cache: join(root, "cache"),
+    runs: join(root, "runs"),
+    pausedFlag: join(root, "paused"),
+    daemon: join(root, "daemon.json")
+  };
+}
+function safeFileName(id) {
+  const cleaned = id.replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 128);
+  return cleaned === "" || cleaned === "." || cleaned === ".." ? "_" : cleaned;
+}
+
+// ../core/src/paths.ts
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, join as join2 } from "node:path";
+function findRepoRoot(start) {
+  let dir = start;
+  for (let i = 0; i < 64; i++) {
+    if (existsSync(join2(dir, ".git"))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return start;
+}
+
+// ../router/src/card.ts
+import { createHash } from "node:crypto";
+import { existsSync as existsSync3, readdirSync as readdirSync2, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
+import { join as join4 } from "node:path";
+
+// ../core/src/builtins.ts
+import { existsSync as existsSync2, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { delimiter, dirname as dirname2, join as join3 } from "node:path";
+import { fileURLToPath } from "node:url";
+function builtinRoot(env = process.env) {
+  if (env.REFLEX_NO_BUILTINS === "1") return null;
+  if (env.REFLEX_LIBRARY_DIR)
+    return existsSync2(env.REFLEX_LIBRARY_DIR) ? env.REFLEX_LIBRARY_DIR : null;
+  for (const rel of ["../library", "../../plugin/library"]) {
+    const p = fileURLToPath(new URL(rel, import.meta.url));
+    if (existsSync2(p)) return p;
+  }
+  return null;
+}
+function settingsFile(env) {
+  return join3(reflexHome(env), "builtins.json");
+}
+function builtinSettings(env = process.env) {
+  try {
+    const s = JSON.parse(readFileSync(settingsFile(env), "utf8"));
+    return {
+      off: s.off === true,
+      disabled: Array.isArray(s.disabled) ? s.disabled.filter((x) => typeof x === "string") : []
+    };
+  } catch {
+    return { off: false, disabled: [] };
+  }
+}
+function builtinEnabled(name, s) {
+  return !s.off && !s.disabled.includes(name);
+}
+var pathCache = /* @__PURE__ */ new Map();
+function onPath(bin, env = process.env) {
+  const key = `${bin}\0${env.PATH ?? env.Path ?? ""}`;
+  const hit = pathCache.get(key);
+  if (hit !== void 0) return hit;
+  const dirs = (env.PATH ?? env.Path ?? "").split(delimiter).filter(Boolean);
+  const exts = process.platform === "win32" ? ["", ...(env.PATHEXT ?? ".EXE;.CMD;.BAT;.COM").split(";").map((e) => e.toLowerCase())] : [""];
+  let found = false;
+  outer: for (const d of dirs) {
+    for (const e of exts) {
+      try {
+        if (statSync(join3(d, bin + e)).isFile()) {
+          found = true;
+          break outer;
+        }
+      } catch {
+      }
+    }
+  }
+  pathCache.set(key, found);
+  return found;
+}
+function unmetRequirements(requires, cwd, env = process.env) {
+  if (!requires?.length) return [];
+  const root = findRepoRoot(cwd);
+  const one = (r) => {
+    const [kind, ...rest] = r.split(":");
+    const arg = rest.join(":");
+    if (kind === "git") return existsSync2(join3(root, ".git"));
+    if (kind === "file") {
+      if (!arg.includes("*")) return existsSync2(join3(root, arg)) || existsSync2(join3(cwd, arg));
+      const re = new RegExp(
+        `^${arg.replace(/[.+^${}()[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`,
+        "i"
+      );
+      try {
+        return readdirSync(root).some((n) => re.test(n));
+      } catch {
+        return false;
+      }
+    }
+    if (kind === "bin") return onPath(arg, env);
+    return true;
+  };
+  return requires.filter((r) => !r.split("|").some((alt) => one(alt.trim())));
+}
+
+// ../router/src/card.ts
+var CARD_FILE = "card.json";
+var SCRIPT_FILES = ["script.ts", "script.mts", "script.mjs", "script.js"];
+var NAME = /^[a-z0-9][a-z0-9-]*$/;
+function sourceHash(text) {
+  return createHash("sha256").update(text).digest("hex");
+}
+function staticDescription(source) {
+  const m = /description:\s*(['"`])((?:\\.|(?!\1).)*)\1/s.exec(source);
+  return m ? m[2].replace(/\\(.)/g, "$1") : "";
+}
+function scan(root, scope, out, seen) {
+  if (!existsSync3(root)) return;
+  for (const name of readdirSync2(root)) {
+    if (!NAME.test(name) || seen.has(name)) continue;
+    const dir = join4(root, name);
+    const file = SCRIPT_FILES.map((f) => join4(dir, f)).find((f) => existsSync3(f));
+    if (!file) continue;
+    seen.add(name);
+    let card = null;
+    try {
+      card = JSON.parse(readFileSync2(join4(dir, CARD_FILE), "utf8"));
+    } catch {
+    }
+    const st = statSync2(file);
+    if (card?.v === 1 && card.sourceSize === st.size && card.sourceMtimeMs === st.mtimeMs) {
+      out.cards.push({ ...card, name, scope });
+      continue;
+    }
+    const source = readFileSync2(file);
+    const hash = sourceHash(source);
+    if (card?.v === 1 && card.sourceHash === hash) {
+      out.cards.push({ ...card, name, scope });
+      continue;
+    }
+    out.stale.push(dir);
+    out.cards.push({
+      v: 1,
+      name,
+      scope,
+      description: staticDescription(source.toString("utf8")),
+      effects: card?.effects ?? [],
+      params: card?.params ?? [],
+      examples: card?.examples ?? [],
+      aliases: card?.aliases ?? [],
+      sourceHash: hash
+    });
+  }
+}
+function readCards(cwd, env = process.env) {
+  const out = { cards: [], stale: [] };
+  const seen = /* @__PURE__ */ new Set();
+  scan(join4(findRepoRoot(cwd), ".reflex", "scripts"), "project", out, seen);
+  scan(homePaths(env).globalScripts, "global", out, seen);
+  const builtins = builtinRoot(env);
+  if (builtins) {
+    const settings = builtinSettings(env);
+    const before = out.cards.length;
+    scan(builtins, "builtin", out, seen);
+    out.stale = out.stale.filter((d) => !d.startsWith(builtins));
+    out.cards = [
+      ...out.cards.slice(0, before),
+      ...out.cards.slice(before).filter((c) => builtinEnabled(c.name, settings))
+    ];
+  }
+  out.cards = out.cards.filter((c) => unmetRequirements(c.requires, cwd, env).length === 0);
+  return out;
+}
+
+// ../core/src/words.ts
+var STOP_WORDS = new Set(
+  "a an the and or but to of in on at for with from by into it its this that these those my your our me you we us please can could would should will just then now also again do does did make get set use run some all any new one are was were been being have has had there here what which who when where why how about than too very out over each every off yet".split(
+    " "
+  )
+);
+var SYNONYMS = {
+  upgrade: "update",
+  bump: "update",
+  increment: "update",
+  create: "add",
+  make: "add",
+  scaffold: "add",
+  generate: "add",
+  build: "build",
+  ship: "push",
+  publish: "push",
+  summarize: "report",
+  summary: "report",
+  delete: "remove",
+  drop: "remove",
+  prune: "remove",
+  erase: "remove",
+  prettify: "format",
+  reformat: "format",
+  autoformat: "format",
+  autoformatter: "format",
+  formatter: "format",
+  linter: "lint",
+  linting: "lint",
+  pipeline: "ci",
+  workflow: "ci",
+  raise: "open"
+};
+function canonicalWord(w) {
+  const stem = w.length > 4 ? w.replace(/(?:ing|ed|es|s)$/, "") : w;
+  return SYNONYMS[w] ?? SYNONYMS[stem] ?? stem;
+}
+function contentWords(text) {
+  const out = [];
+  for (const m of text.toLowerCase().matchAll(/[a-z][a-z'-]*/g)) {
+    const w = m[0].replace(/'s$/, "").replace(/-+$/, "");
+    if (w.length < 3 || STOP_WORDS.has(w)) continue;
+    out.push(canonicalWord(w));
+  }
+  return out;
+}
+
+// ../router/src/match.ts
+var DEFAULT_MATCH = { run: 0.64, margin: 0.15, candidate: 0.3 };
+function rawTokens(text) {
+  return text.split(/\s+/).map((t) => t.replace(/^[("'`[]+|[)"'`\],.;:!?]+$/g, "")).filter(Boolean);
+}
+function valueStrings(params) {
+  return Object.values(params).flatMap((v) => Array.isArray(v) ? v : [v]).filter((v) => typeof v === "string" || typeof v === "number").map((v) => String(v).toLowerCase()).filter((v) => v.length > 0);
+}
+var VALUE_TOKEN = /^(v?\d+(\.\d+)+([-+][\w.]+)?|-?\d+(\.\d+)?(px|ms|s|kb|mb)?|https?:\/\/\S+|(\.{0,2}\/|~\/)?[\w.-]+([/\\][\w.@-]+)+\/?)$/i;
+var NAME_TOKEN = /^(?:[\w-]+\.(?:[a-z]{1,4}\d?|gz|json|yaml|toml|lock)|[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*|[a-z][a-z0-9]*_[a-z0-9_]+)$/;
+function intentOf(text) {
+  const unquoted = text.replace(/"[^"]*"|'[^']{2,}'|`[^`]*`/g, " ");
+  return contentWords(
+    rawTokens(unquoted).filter((t) => !VALUE_TOKEN.test(t) && !NAME_TOKEN.test(t) && !t.startsWith("-")).join(" ")
+  );
+}
+function withoutValues(prompt, params) {
+  const values = new Set(valueStrings(params));
+  return rawTokens(prompt).filter((t) => !values.has(t.toLowerCase())).join(" ");
+}
+function nameWords(name) {
+  return name.split("-").filter((w) => w.length >= 2 && !/^\d+$/.test(w)).map(canonicalWord);
+}
+function buildDoc(card) {
+  const enums = new Set(card.params.filter((p) => p.type === "enum").map((p) => p.name));
+  const freeValues = (params) => Object.fromEntries(Object.entries(params).filter(([k]) => !enums.has(k)));
+  const named = [
+    nameWords(card.name),
+    ...card.aliases.map((a) => [...nameWords(a), ...contentWords(a)]),
+    ...card.examples.map((e) => intentOf(withoutValues(e.prompt, freeValues(e.params))))
+  ].filter((p) => p.length > 0);
+  const phrases = [
+    nameWords(card.name),
+    contentWords(card.description),
+    ...named.slice(1)
+  ].filter((p) => p.length > 0);
+  const words = /* @__PURE__ */ new Map();
+  for (const p of phrases) for (const w of p) words.set(w, (words.get(w) ?? 0) + 1);
+  for (const p of card.params)
+    for (const w of nameWords(p.name)) if (!words.has(w)) words.set(w, 1);
+  const values = new Set(
+    card.params.flatMap((p) => (p.values ?? []).map((v) => canonicalWord(v.toLowerCase())))
+  );
+  return {
+    card,
+    words,
+    length: [...words.values()].reduce((a, b) => a + b, 0),
+    phrases: phrases.map((p) => new Set(p)),
+    named: named.map((p) => new Set(p)),
+    values
+  };
+}
+var Index = class {
+  docs;
+  df = /* @__PURE__ */ new Map();
+  avgLength;
+  constructor(cards) {
+    this.docs = cards.map(buildDoc);
+    for (const d of this.docs)
+      for (const w of d.words.keys()) this.df.set(w, (this.df.get(w) ?? 0) + 1);
+    this.avgLength = this.docs.reduce((a, d) => a + d.length, 0) / Math.max(1, this.docs.length);
+  }
+  idf(w) {
+    const n = this.docs.length;
+    const df = this.df.get(w) ?? 0;
+    return Math.log(1 + (n + 1) / (df + 0.5));
+  }
+  bm25(query, d) {
+    const k1 = 1.2;
+    const b = 0.75;
+    let s = 0;
+    for (const w of new Set(query)) {
+      const tf = d.words.get(w) ?? 0;
+      if (!tf) continue;
+      s += this.idf(w) * tf * (k1 + 1) / (tf + k1 * (1 - b + b * d.length / this.avgLength));
+    }
+    return s;
+  }
+  weight(ws) {
+    let s = 0;
+    for (const w of ws) s += this.idf(w);
+    return s;
+  }
+  /** Best weighted F1 between the prompt's words and one of the script's phrases. */
+  fit(query, d) {
+    const q = new Set(query.filter((w) => !d.values.has(w)));
+    if (q.size === 0) return 0;
+    const qWeight = this.weight(q);
+    const explained = this.weight([...q].filter((w) => d.words.has(w)));
+    const precision = explained / qWeight;
+    let best = 0;
+    for (const p of d.phrases) {
+      const shared = this.weight([...p].filter((w) => q.has(w)));
+      const recall = shared / this.weight(p);
+      if (recall + precision === 0) continue;
+      best = Math.max(best, 2 * precision * recall / (precision + recall));
+    }
+    return best;
+  }
+  /**
+   * Phrase-only fit for built-in scripts: the prompt must match one of the script's own names,
+   * aliases or example prompts closely (precision against that phrase, not the whole card).
+   * Built-in cards describe broad chores in prose, so their whole vocabulary explains too much.
+   */
+  strictFit(query, d) {
+    const q = new Set(query);
+    if (q.size === 0) return 0;
+    const qWeight = this.weight(q);
+    let best = 0;
+    for (const p of d.named) {
+      const shared = this.weight([...p].filter((w) => q.has(w)));
+      if (shared === 0) continue;
+      const precision = shared / qWeight;
+      const recall = shared / this.weight(p);
+      best = Math.max(best, 2 * precision * recall / (precision + recall));
+    }
+    return best;
+  }
+  rank(query, strict) {
+    const scored = this.docs.map((d) => ({
+      card: d.card,
+      fit: strict ? this.strictFit(query, d) : this.fit(query, d),
+      bm25: this.bm25(query, d)
+    }));
+    const byFit = [...scored].sort((a, b) => b.fit - a.fit);
+    const byBm25 = [...scored].sort((a, b) => b.bm25 - a.bm25);
+    const rrf = /* @__PURE__ */ new Map();
+    for (const list of [byFit, byBm25])
+      list.forEach((c, i) => {
+        rrf.set(c, (rrf.get(c) ?? 0) + 1 / (60 + i));
+      });
+    return scored.filter((c) => c.fit > 0 || c.bm25 > 0).sort((a, b) => rrf.get(b) - rrf.get(a) || b.fit - a.fit);
+  }
+};
+var OWN_CLOSE = 0.55;
+var BUILTIN_MATCH = { run: 0.8, margin: 0.15, candidate: 0.4 };
+var QUESTION = /^\s*(?:(?:what|who|which)\s+(?:is|are|was|were)\b|(?:explain|describe|teach me|tell me about)\b|how\s+(?:do|does|can|could|should|would)\s+(?:i|you|we|one|it)\b)/i;
+var Router = class {
+  /** The user's own scripts (project and global): routed exactly as they always were. */
+  own;
+  /** Scripts that ship with Reflex: a separate index and a stricter match. */
+  builtin;
+  constructor(cards) {
+    this.own = new Index(cards.filter((c) => c.scope !== "builtin"));
+    this.builtin = new Index(cards.filter((c) => c.scope === "builtin"));
+  }
+  get docs() {
+    return [...this.own.docs, ...this.builtin.docs];
+  }
+  /** Exact script name (or alias) at the start of the prompt: `tag-push v2.4.0`. */
+  exact(text) {
+    const first = rawTokens(text)[0]?.toLowerCase();
+    if (!first) return null;
+    const rest = text.trim().replace(/^\S+\s*/, "");
+    for (const d of this.docs) {
+      const names = [d.card.name, ...d.card.aliases.map((a) => a.toLowerCase())];
+      if (!names.includes(first)) continue;
+      if (d.card.scope === "builtin") {
+        const params = new Set(d.card.params.flatMap((p) => nameWords(p.name)));
+        if (!intentOf(rest).every((w) => d.values.has(w) || params.has(w))) continue;
+      }
+      return { card: d.card, rest };
+    }
+    return null;
+  }
+  /** Candidates from both collections, best fit first; the user's own first on a tie. */
+  rank(text) {
+    const query = intentOf(text);
+    const own = this.own.rank(query, false);
+    const builtin = this.builtin.rank(query, true);
+    return [...own, ...builtin].sort(
+      (a, b) => b.fit - a.fit || (a.card.scope === "builtin" ? 1 : 0) - (b.card.scope === "builtin" ? 1 : 0)
+    );
+  }
+  route(text, t = DEFAULT_MATCH) {
+    const query = intentOf(text);
+    const own = this.own.rank(query, false);
+    const top = own[0];
+    const exact = this.exact(text);
+    if (exact && (exact.card.scope !== "builtin" || (top?.fit ?? 0) < t.run))
+      return { kind: "run", card: exact.card, fit: 1, exact: true, rest: exact.rest };
+    if (top) {
+      const bestOther = Math.max(0, ...own.slice(1).map((c) => c.fit));
+      if (top.fit >= t.run && top.fit - bestOther >= t.margin)
+        return { kind: "run", card: top.card, fit: top.fit, exact: false, rest: text };
+    }
+    const builtin = this.builtin.rank(query, true);
+    const b = builtin[0];
+    if (b && !QUESTION.test(text)) {
+      const bt = BUILTIN_MATCH;
+      const bOther = Math.max(0, ...builtin.slice(1).map((c) => c.fit));
+      const ownClose = (top?.fit ?? 0) >= OWN_CLOSE;
+      if (b.fit >= bt.run && b.fit - bOther >= bt.margin && !ownClose)
+        return { kind: "run", card: b.card, fit: b.fit, exact: false, rest: text };
+    }
+    const candidates = [
+      ...own.filter((c) => c.fit >= t.candidate),
+      ...builtin.filter((c) => c.fit >= BUILTIN_MATCH.candidate)
+    ].sort(
+      (x, y) => y.fit - x.fit || (x.card.scope === "builtin" ? 1 : 0) - (y.card.scope === "builtin" ? 1 : 0)
+    ).slice(0, 3);
+    return candidates.length ? { kind: "ask", candidates } : { kind: "none" };
+  }
+};
+function decide(router, text, extract, t = DEFAULT_MATCH) {
+  const d = router.route(text, t);
+  if (d.kind !== "run" || d.exact || d.fit >= SURE && d.card.scope !== "builtin") return d;
+  if (extract(d.rest, d.card).missing.length === 0) return d;
+  return {
+    kind: "ask",
+    candidates: router.rank(text).filter((c) => c.fit >= t.candidate).slice(0, 3)
+  };
+}
+var SURE = 0.8;
+
+// ../router/src/params.ts
+var VERSION = /^v?\d+(\.\d+){1,3}([-+][\w.]+)?$/i;
+var NUMBER = /^-?\d+(\.\d+)?(px|ms|s|kb|mb|gb|%)?$/i;
+var PATH = /^(\.{0,2}\/|~\/|[a-z]:\\)?[\w.-]+([/\\][\w.@-]+)+\/?$|^[\w-]+\.[a-z0-9]{1,5}$/i;
+var URL_RE = /^https?:\/\/\S+$/i;
+function shapeOf(v) {
+  if (URL_RE.test(v)) return "url";
+  if (VERSION.test(v)) return "version";
+  if (NUMBER.test(v)) return "number";
+  if (PATH.test(v)) return "path";
+  return "word";
+}
+var camel = (s) => s.replace(/[-_]([a-z0-9])/g, (_, ch) => ch.toUpperCase());
+function coerce(p, v) {
+  if (p.type === "number" && NUMBER.test(v)) return Number.parseFloat(v);
+  if (p.type === "boolean") return /^(true|yes|1|on)$/i.test(v);
+  if (p.type === "array") return v.split(",").map((s) => s.trim());
+  return v;
+}
+function fits(p, v, example) {
+  if (p.type === "number") return NUMBER.test(v);
+  if (p.type === "enum") return (p.values ?? []).includes(v.toLowerCase());
+  if (typeof example === "string" && shapeOf(example) !== "word")
+    return shapeOf(v) === shapeOf(example);
+  return true;
+}
+function tokensWithQuotes(text) {
+  const quoted = [];
+  const masked = text.replace(/"([^"]+)"|'([^']{2,})'|`([^`]+)`/g, (_, a, b, c) => {
+    quoted.push(a ?? b ?? c);
+    return ` \0${quoted.length - 1} `;
+  });
+  const tokens = rawTokens(masked).map(
+    (t) => t.startsWith("\0") ? quoted[Number(t.slice(1))] ?? t : t
+  );
+  return { tokens, quoted };
+}
+function lcsPairs(a, b) {
+  const m = a.length;
+  const n = b.length;
+  const dp = Array.from({ length: m + 1 }, () => new Array(n + 1).fill(0));
+  for (let i = m - 1; i >= 0; i--)
+    for (let j = n - 1; j >= 0; j--)
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const out = [];
+  for (let i = 0, j = 0; i < m && j < n; ) {
+    if (a[i] === b[j]) {
+      out.push([i, j]);
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
+    else j++;
+  }
+  return out;
+}
+function fromTemplate(tokens, used, example, card, out) {
+  const tpl = tokensWithQuotes(example.prompt).tokens;
+  const slotOf = /* @__PURE__ */ new Map();
+  for (const p of card.params) {
+    if (p.name in out.params) continue;
+    const v = example.params[p.name];
+    if (typeof v !== "string" && typeof v !== "number") continue;
+    const vt = rawTokens(String(v));
+    for (let i = 0; i + vt.length <= tpl.length; i++) {
+      const same = (a, b) => a.toLowerCase() === b.toLowerCase() || NUMBER.test(a) && NUMBER.test(b) && Number.parseFloat(a) === Number.parseFloat(b);
+      if (vt.every((t, k) => same(tpl[i + k], t))) {
+        slotOf.set(i, p);
+        for (let k = 1; k < vt.length; k++) slotOf.set(i + k, p);
+        break;
+      }
+    }
+  }
+  if (slotOf.size === 0) return;
+  const lower = (xs) => xs.map((x) => x.toLowerCase());
+  const tplAnchors = tpl.map((t, i) => slotOf.has(i) ? "" : t.toLowerCase());
+  const pairs = lcsPairs(tplAnchors, lower(tokens)).filter(([i]) => !slotOf.has(i));
+  const filled = /* @__PURE__ */ new Map();
+  for (const [i, p] of slotOf) {
+    const before = pairs.filter(([ti]) => ti < i).at(-1);
+    const after = pairs.find(([ti]) => ti > i);
+    const lo = before ? before[1] + 1 : 0;
+    const hi = after ? after[1] : tokens.length;
+    if (hi <= lo) continue;
+    if (!before && !after) continue;
+    const span = [];
+    for (let j = lo; j < hi; j++) if (!used.has(j)) span.push(tokens[j]);
+    if (span.length === 0) continue;
+    if (!filled.has(p)) filled.set(p, []);
+    const recorded = example.params[p.name];
+    const vt = rawTokens(String(recorded));
+    let value;
+    if (vt.length > 1) value = span.join(" ");
+    else {
+      const ok = span.filter((t) => fits(p, t, recorded) && !STOP_WORDS.has(t.toLowerCase()));
+      const shaped = typeof recorded === "string" && shapeOf(recorded) !== "word";
+      const atEnd = ![...Array(tpl.length - i - 1).keys()].some((k) => !slotOf.has(i + 1 + k));
+      const atStart = ![...Array(i).keys()].some((k) => !slotOf.has(k));
+      const bounded = before && after || !after && atEnd || !before && atStart;
+      if (shaped) value = ok.length === 1 ? ok[0] : void 0;
+      else if (ok.length === 1 && bounded) value = ok[0];
+      else if (!after && atEnd) value = ok.at(-1);
+      else if (!before && atStart) value = ok[0];
+    }
+    if (value !== void 0 && !filled.get(p).includes(value)) filled.get(p).push(value);
+  }
+  const taken = /* @__PURE__ */ new Map();
+  for (const vals of filled.values()) for (const v of vals) taken.set(v, (taken.get(v) ?? 0) + 1);
+  for (const [p, vals] of filled) {
+    const v = vals[0];
+    if ((taken.get(v) ?? 0) > 1) continue;
+    if (vals.length !== 1 || !fits(p, v, example.params[p.name])) continue;
+    if (STOP_WORDS.has(v.toLowerCase())) continue;
+    out.params[p.name] = coerce(p, v);
+    out.sources[p.name] = "template";
+    tokens.forEach((t, j) => {
+      if (t === v) used.add(j);
+    });
+  }
+}
+function extractParams(text, card) {
+  const out = { params: {}, sources: {}, missing: [] };
+  const { tokens, quoted } = tokensWithQuotes(text);
+  const used = /* @__PURE__ */ new Set();
+  const byName = /* @__PURE__ */ new Map();
+  for (const p of card.params) {
+    byName.set(p.name.toLowerCase(), p);
+    byName.set(p.name.replace(/([A-Z])/g, "-$1").toLowerCase(), p);
+  }
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    let m = /^--?([a-z][\w-]*)(?:=(.*))?$/i.exec(t);
+    if (m) {
+      const p2 = byName.get(m[1].toLowerCase()) ?? byName.get(camel(m[1]).toLowerCase());
+      if (!p2) continue;
+      let v = m[2];
+      if (v === void 0) {
+        const next = tokens[i + 1];
+        if (p2.type === "boolean" && (next === void 0 || next.startsWith("-"))) v = "true";
+        else if (next !== void 0) {
+          v = next;
+          used.add(i + 1);
+        }
+      }
+      if (v === void 0) continue;
+      used.add(i);
+      out.params[p2.name] = coerce(p2, v);
+      out.sources[p2.name] = "explicit";
+      continue;
+    }
+    m = /^([a-z][\w-]*)(?:=|:)(.+)$/i.exec(t);
+    const p = m ? byName.get(m[1].toLowerCase()) : void 0;
+    if (m && p) {
+      used.add(i);
+      out.params[p.name] = coerce(p, m[2]);
+      out.sources[p.name] = "explicit";
+    }
+  }
+  for (const p of card.params) {
+    if (p.name in out.params || p.type !== "enum" || !p.values?.length) continue;
+    const hits = tokens.map((t, i) => [t.toLowerCase(), i]).filter(([t, i]) => !used.has(i) && p.values.includes(t));
+    const distinct = new Set(hits.map(([t]) => t));
+    if (distinct.size === 1) {
+      out.params[p.name] = hits[0][0];
+      out.sources[p.name] = "enum";
+      for (const [, i] of hits) used.add(i);
+    }
+  }
+  const stem = (w) => w.toLowerCase().replace(/(?:ing|ed|es|s)$/, "");
+  const lower = tokens.map((t) => t.toLowerCase().replace(/[.,!?;:]+$/, ""));
+  for (const p of card.params) {
+    if (p.name in out.params || p.type !== "boolean") continue;
+    const words = p.name.replace(/([a-z])([A-Z])/g, "$1 $2").split(/[\s_-]+/).map(stem).filter(Boolean);
+    for (let i = 0; i + words.length <= lower.length; i++) {
+      if (used.has(i) || !words.every((w, k) => stem(lower[i + k]) === w)) continue;
+      const before = lower.slice(Math.max(0, i - 3), i);
+      const negated = before.some(
+        (w) => ["not", "no", "don't", "dont", "without", "never", "skip", "nor"].includes(w)
+      ) || /^(?:no|non)-/.test(lower[i]);
+      out.params[p.name] = !negated;
+      out.sources[p.name] = "enum";
+      for (let k = 0; k < words.length; k++) used.add(i + k);
+      break;
+    }
+  }
+  for (const ex of card.examples) {
+    if (card.params.every((p) => p.name in out.params)) break;
+    fromTemplate(tokens, used, ex, card, out);
+  }
+  for (const p of card.params) {
+    if (p.name in out.params) continue;
+    const example = card.examples.map((e) => e.params[p.name]).find((v) => v !== void 0);
+    const shape = typeof example === "string" ? shapeOf(example) : p.type === "number" ? "number" : "word";
+    if (shape !== "word") {
+      const hits = tokens.filter((t, i) => !used.has(i) && shapeOf(t) === shape);
+      if (new Set(hits).size === 1) {
+        out.params[p.name] = coerce(p, hits[0]);
+        out.sources[p.name] = "shape";
+        tokens.forEach((t, j) => {
+          if (t === hits[0]) used.add(j);
+        });
+        continue;
+      }
+    }
+    const unusedQuotes = quoted.filter((q) => !Object.values(out.params).includes(q));
+    const stringMissing = card.params.filter(
+      (x) => !(x.name in out.params) && (x.type === "string" || x.type === "other")
+    );
+    if (unusedQuotes.length === 1 && stringMissing.length === 1 && stringMissing[0] === p) {
+      out.params[p.name] = unusedQuotes[0];
+      out.sources[p.name] = "quoted";
+    }
+  }
+  for (const p of card.params) {
+    if (p.name in out.params) continue;
+    if (p.default !== void 0) {
+      out.params[p.name] = p.default;
+      out.sources[p.name] = "default";
+    } else if (p.required) out.missing.push(p.name);
+  }
+  return out;
+}
+
+// ../capture/src/capture.ts
+import { appendFileSync, existsSync as existsSync5, mkdirSync as mkdirSync2, readFileSync as readFileSync4 } from "node:fs";
+import { dirname as dirname3, isAbsolute as isAbsolute2, join as join6, relative } from "node:path";
+
+// ../core/src/glob.ts
+function escapeRegex(ch) {
+  return /[\\^$.+(){}|]/.test(ch) ? `\\${ch}` : ch;
+}
+function compileGlob(pattern) {
+  let p = pattern.trim();
+  let negated = false;
+  if (p.startsWith("!")) {
+    negated = true;
+    p = p.slice(1);
+  }
+  const dirOnly = p.endsWith("/");
+  if (dirOnly) p = p.slice(0, -1);
+  const anchored = p.includes("/");
+  if (p.startsWith("/")) p = p.slice(1);
+  let re = "";
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === "*") {
+      if (p[i + 1] === "*") {
+        const atSegStart = i === 0 || p[i - 1] === "/";
+        const atSegEnd = i + 2 === p.length || p[i + 2] === "/";
+        if (atSegStart && atSegEnd) {
+          if (i + 2 === p.length) {
+            re += ".*";
+          } else {
+            re += "(?:.*/)?";
+            i++;
+          }
+          i++;
+          continue;
+        }
+      }
+      re += "[^/]*";
+    } else if (c === "?") {
+      re += "[^/]";
+    } else if (c === "[") {
+      const end = p.indexOf("]", i + 1);
+      if (end === -1) {
+        re += "\\[";
+      } else {
+        let cls = p.slice(i + 1, end).replace(/\\/g, "\\\\");
+        if (cls.startsWith("!")) cls = `^${cls.slice(1)}`;
+        re += `[${cls}]`;
+        i = end;
+      }
+    } else {
+      re += escapeRegex(c);
+    }
+  }
+  const prefix = anchored ? "^" : "^(?:.*/)?";
+  const suffix = dirOnly ? "/.*$" : "(?:/.*)?$";
+  return { source: pattern, negated, regex: new RegExp(prefix + re + suffix) };
+}
+function compileGlobs(patterns) {
+  return patterns.map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#")).map(compileGlob);
+}
+function matchesAny(path, globs) {
+  const norm2 = path.replace(/\\/g, "/").replace(/^\.\//, "");
+  let matched = false;
+  for (const g of globs) {
+    if (g.regex.test(norm2)) matched = !g.negated;
+  }
+  return matched;
+}
+
+// ../core/src/hash.ts
+import { createHash as createHash2, randomBytes } from "node:crypto";
+function sha256(data) {
+  return createHash2("sha256").update(data).digest("hex");
+}
+function shortHash(data, n = 8) {
+  return sha256(data).slice(0, n);
+}
+
+// ../core/src/journal.ts
+var HOOK_EVENTS = [
+  "session-start",
+  "user-prompt-submit",
+  "post-tool-use",
+  "post-tool-use-failure",
+  "stop",
+  "session-end"
+];
+var JOURNAL_VERSION = 1;
+
+// ../core/src/redact.ts
+import { basename } from "node:path";
+var SECRET_NAME = String.raw`[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|AUTH)(?:_?\d+)?`;
+var QUOTED_KEY = "password|passwd|secret|client[_-]?secret|token|access[_-]?token|auth[_-]?token|refresh[_-]?token|api[_-]?key|access[_-]?key|secret[_-]?key|private[_-]?key";
+var RULES = [
+  {
+    id: "private_key",
+    re: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+    group: 0
+  },
+  { id: "anthropic_key", re: /\bsk-ant-[a-z]{2,8}\d{2}-[A-Za-z0-9_-]{20,}/g, group: 0 },
+  { id: "openai_key", re: /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{32,}/g, group: 0 },
+  { id: "github_token", re: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36,}\b/g, group: 0 },
+  { id: "github_token", re: /\bgithub_pat_[A-Za-z0-9_]{50,}\b/g, group: 0 },
+  { id: "aws_access_key", re: /\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b/g, group: 0 },
+  {
+    id: "aws_secret_key",
+    re: /(aws_secret_access_key|aws_secret_key|secretaccesskey)(["']?\s*[:=]\s*["']?)([A-Za-z0-9/+=]{40})/gi,
+    group: 3
+  },
+  { id: "stripe_key", re: /\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g, group: 0 },
+  { id: "stripe_webhook_secret", re: /\bwhsec_[A-Za-z0-9]{24,}\b/g, group: 0 },
+  { id: "slack_token", re: /\bxox[abposr]-[A-Za-z0-9-]{10,}/g, group: 0 },
+  {
+    id: "slack_webhook",
+    re: /https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9]+\/[A-Za-z0-9]+\/[A-Za-z0-9]+/g,
+    group: 0
+  },
+  { id: "google_api_key", re: /\bAIza[0-9A-Za-z_-]{35}\b/g, group: 0 },
+  { id: "google_oauth_token", re: /\bya29\.[0-9A-Za-z_-]{20,}/g, group: 0 },
+  { id: "google_client_secret", re: /\bGOCSPX-[0-9A-Za-z_-]{20,}/g, group: 0 },
+  { id: "gitlab_token", re: /\bgl(?:pat|dt|rt|cbt|ptt)-[A-Za-z0-9_-]{20,}/g, group: 0 },
+  { id: "huggingface_token", re: /\bhf_[A-Za-z0-9]{30,}\b/g, group: 0 },
+  { id: "digitalocean_token", re: /\bdo[opr]_v1_[a-f0-9]{64}\b/g, group: 0 },
+  { id: "sendgrid_key", re: /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{32,}/g, group: 0 },
+  { id: "npm_token", re: /\bnpm_[A-Za-z0-9]{36}\b/g, group: 0 },
+  {
+    id: "jwt",
+    re: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+    group: 0
+  },
+  {
+    id: "auth_header",
+    re: /\b((?:proxy-)?authorization)(["']?\s*[:=]\s*["']?)((?:Bearer|Basic|Token|token|Digest)\s+)([A-Za-z0-9._~+/=-]{8,})/gi,
+    group: 4
+  },
+  { id: "bearer_token", re: /\b(Bearer\s+)([A-Za-z0-9._~+/-]{16,}=*)/g, group: 2 },
+  {
+    id: "url_password",
+    re: /\b([a-z][a-z0-9+.-]*:\/\/)([^\s:/@'"]+):([^\s@/'"]{3,})@/gi,
+    group: 3
+  },
+  {
+    id: "env_assignment",
+    re: new RegExp(
+      String.raw`(?<![A-Za-z0-9_])(${SECRET_NAME})(\s*[:=]\s*)(["']?)([^\s"'\`;&|$<>][^\s"'\`;&|]{3,})\3`,
+      "g"
+    ),
+    group: 4
+  },
+  {
+    id: "quoted_secret",
+    re: new RegExp(
+      String.raw`(?<![A-Za-z0-9_])(["']?)(${QUOTED_KEY})\1(\s*[:=]\s*)(["'])([^"'\n]{4,})\4`,
+      "gi"
+    ),
+    group: 5
+  },
+  {
+    // `--password hunter2`, `--api-key=abc`: the value of a secret-named flag.
+    id: "flag_secret",
+    re: new RegExp(
+      String.raw`(?<![\w-])(--(?:[a-z]+-)?(?:${QUOTED_KEY}))(=|\s+)(["']?)([^\s"'\`;&|$<>-][^\s"'\`;&|]{3,})\3`,
+      "gi"
+    ),
+    group: 4
+  },
+  {
+    // `curl -u name:password`.
+    id: "basic_auth",
+    re: /\b(curl\b[^\n|;&]*?\s(?:-u|--user)[= ]?\s*["']?)([^\s:"'$]+):([^\s"'$]{3,})/g,
+    group: 3
+  },
+  {
+    // A YAML or config line that is only `password: value`. Types (`password: string`) are code.
+    id: "config_secret",
+    re: new RegExp(
+      String.raw`^([ \t]*(?:- )?)(${QUOTED_KEY})(:[ \t]+)(?!(?:string|number|boolean|any|unknown|null|undefined|true|false|none|required|optional)\b)([^\s"'\`$<>{}()[\],;]{6,})[ \t]*$`,
+      "gim"
+    ),
+    group: 4
+  }
+];
+var PLACEHOLDER = /<secret:[a-z_]+:[0-9a-f]{8}>/;
+var STRUCTURAL_KEY = /^(?:password|passwd|secret|token|api[_-]?key|apikey|access[_-]?token|accesstoken|refresh[_-]?token|client[_-]?secret|private[_-]?key|[a-z0-9_]*_(?:token|secret|password|api_key|access_key))$/i;
+var ENV_SECRET_NAME = /(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)/i;
+var ENV_FILE = /^\.env(?:\..+)?$/;
+var ENV_FILE_TEMPLATE = /\.(?:example|sample|template|dist|defaults)$/;
+function shannonEntropy(s) {
+  if (s.length === 0) return 0;
+  const counts = /* @__PURE__ */ new Map();
+  for (const ch of s) counts.set(ch, (counts.get(ch) ?? 0) + 1);
+  let h = 0;
+  for (const c of counts.values()) {
+    const p = c / s.length;
+    h -= p * Math.log2(p);
+  }
+  return h;
+}
+function placeholder(kind, secret) {
+  return `<secret:${kind}:${shortHash(secret)}>`;
+}
+function looksLikeSecretToken(tok, before) {
+  if (PLACEHOLDER.test(tok)) return false;
+  if (/^[0-9a-f]+$/i.test(tok)) return false;
+  if (/^sha(?:1|256|384|512)-/i.test(tok)) return false;
+  if (/sha(?:1|256|384|512)-$|sha(?:1|256|512):$/i.test(before)) return false;
+  if (/data:[^\s]*$/.test(before)) return false;
+  if ((tok.match(/\//g) ?? []).length > 2) return false;
+  if (tok.includes("--") || tok.startsWith("-")) return false;
+  if (!(/[a-z]/.test(tok) && /[A-Z]/.test(tok) && /[0-9]/.test(tok))) return false;
+  return shannonEntropy(tok) >= 4.6;
+}
+var Redactor = class {
+  /** Number of secrets replaced so far. */
+  count = 0;
+  envSecrets;
+  constructor(opts = {}) {
+    const env = opts.env ?? {};
+    this.envSecrets = Object.entries(env).filter(([name, value]) => {
+      if (!value || value.length < 8 || !ENV_SECRET_NAME.test(name)) return false;
+      if (/^(?:[A-Za-z]:)?[\\/]/.test(value) || /^(?:true|false|\d+)$/i.test(value)) return false;
+      return true;
+    }).map(([name, value]) => ({ name: name.toLowerCase(), value })).sort((a, b) => b.value.length - a.value.length);
+  }
+  /** Redact secrets inside free text. `filePath` enables `.env`-file handling. */
+  redactString(input, filePath) {
+    let s = input;
+    for (const { name, value } of this.envSecrets) {
+      if (s.includes(value)) {
+        const parts = s.split(value);
+        this.count += parts.length - 1;
+        s = parts.join(placeholder(`env_${name}`.replace(/[^a-z_]/g, "_").slice(0, 40), value));
+      }
+    }
+    if (filePath && isEnvFile(filePath)) s = this.redactEnvFile(s);
+    for (const rule of RULES) {
+      rule.re.lastIndex = 0;
+      s = s.replace(rule.re, (...m) => {
+        const whole = m[0];
+        const secret = (rule.group === 0 ? whole : m[rule.group]) ?? "";
+        if (secret === "" || PLACEHOLDER.test(secret)) return whole;
+        this.count++;
+        if (rule.group === 0) return placeholder(rule.id, secret);
+        const idx = whole.lastIndexOf(secret);
+        return whole.slice(0, idx) + placeholder(rule.id, secret) + whole.slice(idx + secret.length);
+      });
+    }
+    s = s.replace(/[A-Za-z0-9+/_=-]{40,}/g, (tok, offset, all) => {
+      const prev = offset > 0 ? all[offset - 1] : "";
+      if (/[A-Za-z0-9]/.test(prev)) return tok;
+      const before = all.slice(Math.max(0, offset - 12), offset);
+      if (!looksLikeSecretToken(tok, before)) return tok;
+      this.count++;
+      return placeholder("high_entropy", tok);
+    });
+    return s;
+  }
+  redactEnvFile(s) {
+    return s.replace(
+      /^(\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*)(["']?)(.+?)\2\s*$/gm,
+      (whole, lhs, q, value) => {
+        if (value.trim() === "" || PLACEHOLDER.test(value)) return whole;
+        this.count++;
+        return `${lhs}${q}${placeholder("env_file_value", value)}${q}`;
+      }
+    );
+  }
+  /** Deep-redact any JSON-like value. Values under secret-named keys are always redacted. */
+  redactValue(value, filePath) {
+    if (typeof value === "string") return this.redactString(value, filePath);
+    if (Array.isArray(value)) return value.map((v) => this.redactValue(v, filePath));
+    if (value !== null && typeof value === "object") {
+      const obj = value;
+      const path = filePath ?? pickPath(obj);
+      const out = {};
+      for (const [k, v] of Object.entries(obj)) {
+        if (typeof v === "string" && v !== "" && STRUCTURAL_KEY.test(k) && !PLACEHOLDER.test(v)) {
+          this.count++;
+          out[k] = placeholder("field_secret", v);
+        } else {
+          out[k] = this.redactValue(v, path);
+        }
+      }
+      return out;
+    }
+    return value;
+  }
+};
+function pickPath(obj) {
+  for (const k of ["file_path", "filePath", "path", "notebook_path"]) {
+    const v = obj[k];
+    if (typeof v === "string") return v;
+  }
+  return void 0;
+}
+function isEnvFile(filePath) {
+  const base = basename(filePath.replace(/\\/g, "/"));
+  return ENV_FILE.test(base) && !ENV_FILE_TEMPLATE.test(base);
+}
+
+// ../capture/src/context.ts
+import { existsSync as existsSync4, readFileSync as readFileSync3, statSync as statSync3 } from "node:fs";
+import { isAbsolute, join as join5, resolve } from "node:path";
+var CONTEXT_FILE = ".reflex/out/context.json";
+var MAX_CHARS = 3e3;
+var MAX_AGE_MS = 24 * 36e5;
+function readText(path) {
+  try {
+    return readFileSync3(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+function gitDir(root) {
+  const dotGit = join5(root, ".git");
+  try {
+    if (statSync3(dotGit).isDirectory()) return dotGit;
+  } catch {
+    return null;
+  }
+  const m = /^gitdir:\s*(.+)$/m.exec(readText(dotGit) ?? "");
+  if (!m) return null;
+  const p = m[1].trim();
+  return isAbsolute(p) ? p : resolve(root, p);
+}
+function readHead(root) {
+  const dir = gitDir(root);
+  if (!dir) return { sha: null, branch: null };
+  const head = (readText(join5(dir, "HEAD")) ?? "").trim();
+  const ref = /^ref:\s*(\S+)$/.exec(head)?.[1];
+  if (!ref) return { sha: /^[0-9a-f]{40,64}$/.test(head) ? head : null, branch: null };
+  const branch = ref.replace(/^refs\/heads\//, "");
+  const common = (readText(join5(dir, "commondir")) ?? "").trim();
+  const dirs = [dir, ...common ? [isAbsolute(common) ? common : resolve(dir, common)] : []];
+  for (const d of dirs) {
+    const loose = (readText(join5(d, ref)) ?? "").trim();
+    if (/^[0-9a-f]{40,64}$/.test(loose)) return { sha: loose, branch };
+  }
+  for (const d of dirs) {
+    for (const line of (readText(join5(d, "packed-refs")) ?? "").split("\n")) {
+      const [sha, name] = line.trim().split(" ");
+      if (name === ref && sha && /^[0-9a-f]{40,64}$/.test(sha)) return { sha, branch };
+    }
+  }
+  return { sha: null, branch };
+}
+function sessionContext(payload, opts = {}) {
+  const env = opts.env ?? process.env;
+  if (env.REFLEX_CONTEXT === "off" || payload.source === "resume") return null;
+  const cwd = typeof payload.cwd === "string" ? payload.cwd : process.cwd();
+  const root = findRepoRoot(cwd);
+  const raw = readText(join5(root, CONTEXT_FILE));
+  if (!raw) return null;
+  let saved;
+  try {
+    saved = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof saved.summary !== "string" || !saved.summary.trim()) return null;
+  const now = opts.now ?? Date.now();
+  const at = typeof saved.at === "string" ? Date.parse(saved.at) : Number.NaN;
+  const head = readHead(root);
+  const moved = typeof saved.head === "string" && head.sha !== null && head.sha !== saved.head;
+  const old = Number.isNaN(at) || now - at > MAX_AGE_MS;
+  const lines = [saved.summary.trim()];
+  if (head.branch)
+    lines.push(`- Current branch: ${head.branch}${head.sha ? ` at ${head.sha.slice(0, 7)}` : ""}.`);
+  if (moved)
+    lines.push(
+      "- The repository has new commits since this snapshot; a fresh one is being written to .reflex/out/context.md."
+    );
+  let text = lines.join("\n");
+  if (text.length > MAX_CHARS) text = `${text.slice(0, MAX_CHARS - 1)}\u2026`;
+  return { text, stale: moved || old, root };
+}
+function refreshedWithin(root, ms, now = Date.now()) {
+  try {
+    return now - statSync3(join5(root, ".reflex/out/context.refresh")).mtimeMs < ms;
+  } catch {
+    return false;
+  }
+}
+function refreshScripts(root) {
+  return ["context", ...existsSync4(join5(root, ".reflex/out/repo-map.md")) ? ["repo-map"] : []];
+}
+
+// ../capture/src/capture.ts
+var DEFAULT_MAX_TEXT = 16 * 1024;
+var HEAD = 4 * 1024;
+var TAIL = 2 * 1024;
+function isHookEvent(x) {
+  return HOOK_EVENTS.includes(x);
+}
+function truncate(s, max) {
+  if (s.length <= max) return s;
+  return {
+    truncated: true,
+    sha256: sha256(s),
+    bytes: Buffer.byteLength(s),
+    head: s.slice(0, HEAD),
+    tail: s.slice(-TAIL)
+  };
+}
+function limitSize(value, max = DEFAULT_MAX_TEXT) {
+  if (typeof value === "string") return truncate(value, max);
+  if (Array.isArray(value)) return value.map((v) => limitSize(v, max));
+  if (value !== null && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) out[k] = limitSize(v, max);
+    return out;
+  }
+  return value;
+}
+function loadIgnore(cwd) {
+  let dir = cwd;
+  for (let depth = 0; depth < 32; depth++) {
+    const file = join6(dir, ".reflexignore");
+    if (existsSync5(file)) {
+      const lines = readFileSync4(file, "utf8").split(/\r?\n/);
+      const all = lines.some((l) => ["*", "/", "**", "/*", "/**"].includes(l.trim()));
+      const globs = compileGlobs(lines);
+      const root = dir;
+      return {
+        root,
+        all,
+        match: (p) => {
+          const rel = relative(root, isAbsolute2(p) ? p : join6(cwd, p));
+          if (rel.startsWith("..")) return false;
+          return matchesAny(rel.replace(/\\/g, "/"), globs);
+        }
+      };
+    }
+    if (existsSync5(join6(dir, ".git"))) return null;
+    const parent = dirname3(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+  return null;
+}
+function pathsIn(input) {
+  const out = [];
+  for (const k of ["file_path", "path", "notebook_path"]) {
+    const v = input[k];
+    if (typeof v === "string") out.push(v);
+  }
+  const cmd = input.command;
+  if (typeof cmd === "string") {
+    for (const tok of cmd.split(/[\s"'=]+/)) if (/[\\/.]/.test(tok)) out.push(tok);
+  }
+  return out;
+}
+function readGitHead(cwd) {
+  let dir = cwd;
+  for (let i = 0; i < 32; i++) {
+    if (existsSync5(join6(dir, ".git"))) return readHead(dir).sha;
+    const parent = dirname3(dir);
+    if (parent === dir) return null;
+    dir = parent;
+  }
+  return null;
+}
+function str(v) {
+  return typeof v === "string" ? v : void 0;
+}
+function eventData(event, p, head) {
+  switch (event) {
+    case "session-start":
+      return {
+        source: str(p.source),
+        model: p.model,
+        gitHead: head(),
+        transcriptPath: str(p.transcript_path)
+      };
+    case "user-prompt-submit":
+      return { prompt: str(p.prompt) ?? "", gitHead: head() };
+    case "post-tool-use":
+      return {
+        tool: str(p.tool_name) ?? "unknown",
+        toolUseId: str(p.tool_use_id),
+        input: p.tool_input ?? {},
+        response: p.tool_response ?? null,
+        durationMs: typeof p.duration_ms === "number" ? p.duration_ms : void 0
+      };
+    case "post-tool-use-failure":
+      return {
+        tool: str(p.tool_name) ?? "unknown",
+        toolUseId: str(p.tool_use_id),
+        input: p.tool_input ?? {},
+        error: p.error ?? p.tool_response ?? null,
+        interrupted: p.is_interrupt === true ? true : void 0
+      };
+    case "stop":
+      return {
+        lastAssistantMessage: str(p.last_assistant_message),
+        stopHookActive: p.stop_hook_active === true
+      };
+    case "session-end":
+      return { reason: str(p.reason) };
+  }
+}
+function capture(eventArg, raw, opts = {}) {
+  const env = opts.env ?? process.env;
+  if (isInternal(env)) return { status: "skipped", reason: "internal" };
+  if (!isHookEvent(eventArg)) return { status: "skipped", reason: "unknown-event" };
+  const paths = homePaths(env);
+  if (existsSync5(paths.pausedFlag)) return { status: "skipped", reason: "paused" };
+  let payload;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed))
+      throw new Error("not an object");
+    payload = parsed;
+  } catch {
+    return { status: "skipped", reason: "bad-input" };
+  }
+  const session = str(payload.session_id) ?? "unknown-session";
+  const cwd = str(payload.cwd) ?? process.cwd();
+  const ignore = loadIgnore(cwd);
+  if (ignore?.all) return { status: "skipped", reason: "ignored-repo" };
+  let data = eventData(
+    eventArg,
+    payload,
+    () => opts.gitHead !== void 0 ? opts.gitHead : readGitHead(cwd)
+  );
+  const input = data.input;
+  if (ignore && input && typeof input === "object" && pathsIn(input).some(ignore.match)) {
+    data = { tool: data.tool, toolUseId: data.toolUseId, ignored: true };
+  }
+  const redactor = new Redactor({ env });
+  const filePath = input && typeof input === "object" ? str(input.file_path) : void 0;
+  const redacted = redactor.redactValue(data, filePath);
+  const limited = limitSize(redacted, opts.maxText);
+  if (redactor.count > 0) limited.redactions = redactor.count;
+  const line = {
+    v: JOURNAL_VERSION,
+    ts: opts.now ?? Date.now(),
+    event: eventArg,
+    session,
+    cwd,
+    data: limited
+  };
+  const file = join6(paths.journal, `${safeFileName(session)}.jsonl`);
+  const text = `${JSON.stringify(line)}
+`;
+  try {
+    appendFileSync(file, text);
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err;
+    mkdirSync2(paths.journal, { recursive: true });
+    appendFileSync(file, text);
+  }
+  return { status: "written", file, line };
+}
+
+// ../capture/src/notify.ts
+import { appendFileSync as appendFileSync2, existsSync as existsSync6, readFileSync as readFileSync5, realpathSync as realpathSync2, statSync as statSync4 } from "node:fs";
+import { basename as basename2, dirname as dirname4, join as join7 } from "node:path";
+function suggestionPaths(env = process.env) {
+  const root = homePaths(env).root;
+  return { file: join7(root, "suggestions.json"), shown: join7(root, "suggestions-shown.log") };
+}
+function readSuggestionFile(env = process.env) {
+  try {
+    return JSON.parse(readFileSync5(suggestionPaths(env).file, "utf8"));
+  } catch {
+    return { updatedAt: 0, items: [] };
+  }
+}
+function shownIds(env = process.env) {
+  const p = suggestionPaths(env).shown;
+  if (!existsSync6(p)) return /* @__PURE__ */ new Set();
+  return new Set(readFileSync5(p, "utf8").split(/\r?\n/).filter(Boolean));
+}
+var norm = (p) => {
+  let real = p;
+  for (let head = p, tail = ""; ; ) {
+    try {
+      real = join7(realpathSync2.native(head), tail);
+      break;
+    } catch {
+      const up = dirname4(head);
+      if (up === head) break;
+      tail = join7(basename2(head), tail);
+      head = up;
+    }
+  }
+  const s = real.replace(/\\/g, "/").replace(/\/+$/, "");
+  return process.platform === "win32" ? s.toLowerCase() : s;
+};
+function pendingSuggestion(cwd, env = process.env) {
+  const shown = shownIds(env);
+  const here = norm(cwd);
+  for (const item of readSuggestionFile(env).items) {
+    if (shown.has(item.id)) continue;
+    const root = item.root === "*" ? "*" : norm(item.root);
+    if (root === "*" || here === root || here.startsWith(`${root}/`)) return item;
+  }
+  return null;
+}
+function markShown(id, env = process.env) {
+  appendFileSync2(suggestionPaths(env).shown, `${id}
 `);
+}
+function suggestionLine(item) {
+  const intent = item.intent.length > 60 ? `${item.intent.slice(0, 59)}\u2026` : item.intent;
+  return `Reflex: you've done "${intent}" ${item.count} times. Save it as a script: rfx accept ${item.id} (or rfx dismiss ${item.id})`;
+}
+function refreshedRecently(ms, env = process.env) {
+  try {
+    return Date.now() - statSync4(suggestionPaths(env).file).mtimeMs < ms;
+  } catch {
+    return false;
+  }
+}
+function pendingHeld(cwd, env = process.env) {
+  const file = join7(homePaths(env).root, "held.jsonl");
+  if (!existsSync6(file)) return [];
+  const shown = shownIds(env);
+  const here = norm(cwd);
+  const out = [];
+  for (const line of readFileSync5(file, "utf8").split(/\r?\n/)) {
+    if (!line) continue;
+    try {
+      const h = JSON.parse(line);
+      const root = norm(h.root);
+      if (shown.has(h.runId) || Date.now() - h.at > 864e5) continue;
+      if (here === root || here.startsWith(`${root}/`)) out.push(h);
+    } catch {
+    }
+  }
+  return out;
+}
+function heldLine(h) {
+  return `Reflex: ${h.script} (from ${h.event}) is waiting to ${h.preview}. Finish it: rfx resume ${h.runId} --yes`;
+}
+function hasStopTrigger(root) {
+  const file = join7(root, ".reflex", "triggers.json");
+  if (!existsSync6(file)) return false;
+  try {
+    const t = JSON.parse(readFileSync5(file, "utf8"));
+    return (t.triggers ?? []).some((x) => x.event === "claude:stop");
+  } catch {
+    return false;
+  }
+}
+
+// ../capture/src/hook.ts
+var started = performance.now();
+function readStdin() {
+  try {
+    return readFileSync6(0, "utf8");
+  } catch {
+    return "";
+  }
+}
+function refreshInBackground() {
+  if (process.env.REFLEX_NO_BACKGROUND === "1" || refreshedRecently(6e4)) return;
+  const rfx = fileURLToPath2(new URL("./rfx.mjs", import.meta.url));
+  if (!existsSync7(rfx)) return;
+  const child = spawn(process.execPath, [rfx, "suggest", "--refresh", "--quiet"], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true
+  });
+  child.unref();
+}
+function notify(raw) {
+  let cwd = process.cwd();
+  try {
+    const p = JSON.parse(raw);
+    if (typeof p.cwd === "string") cwd = p.cwd;
+  } catch {
+    return;
+  }
+  const lines = [];
+  for (const h of pendingHeld(cwd)) {
+    markShown(h.runId);
+    lines.push(heldLine(h));
+  }
+  const item = pendingSuggestion(cwd);
+  if (item) {
+    markShown(item.id);
+    lines.push(suggestionLine(item));
+  }
+  if (lines.length) process.stdout.write(JSON.stringify({ systemMessage: lines.join("\n") }));
+}
+function stopTriggers(raw) {
+  if (process.env.REFLEX_NO_BACKGROUND === "1") return;
+  let cwd = "";
+  try {
+    const p = JSON.parse(raw);
+    if (typeof p.cwd === "string") cwd = p.cwd;
+  } catch {
+    return;
+  }
+  if (!cwd) return;
+  const root = findRepoRoot(cwd);
+  if (!hasStopTrigger(root)) return;
+  const rfx = fileURLToPath2(new URL("./rfx.mjs", import.meta.url));
+  if (!existsSync7(rfx)) return;
+  spawn(process.execPath, [rfx, "trigger", "claude:stop"], {
+    cwd: root,
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true
+  }).unref();
+}
+var RFX = () => fileURLToPath2(new URL("./rfx.mjs", import.meta.url));
+function payloadOf(raw) {
+  try {
+    const p = JSON.parse(raw);
+    return p && typeof p === "object" && !Array.isArray(p) ? p : null;
+  } catch {
+    return null;
+  }
+}
+function route(text, p, event) {
+  const cwd = typeof p.cwd === "string" ? p.cwd : process.cwd();
+  const session = typeof p.session_id === "string" ? p.session_id : "unknown-session";
+  const r = spawnSync(
+    process.execPath,
+    [RFX(), "prompt", "--session", session, "--", text || "help"],
+    {
+      cwd,
+      encoding: "utf8",
+      windowsHide: true,
+      // Under the hook's 30 s timeout; long runs keep going in the background.
+      timeout: 27e3,
+      env: { ...process.env, NO_COLOR: "1", REFLEX_NO_TIPS: "1" }
+    }
+  );
+  const out = `${r.stdout ?? ""}`.trim() || `${r.stderr ?? ""}`.trim() || "Reflex did not answer in time; `rfx runs` shows what ran.";
+  const free = !/^(?:accept|save)\b/i.test(text.trim());
+  const reason = `Reflex${free ? " (no tokens used)" : ""}
+${out}`;
+  const hookSpecificOutput = { hookEventName: event };
+  if (event === "UserPromptSubmit") hookSpecificOutput.suppressOriginalPrompt = true;
+  process.stdout.write(JSON.stringify({ decision: "block", reason, hookSpecificOutput }));
+}
+function indexInBackground() {
+  const stamp = join8(homePaths().root, "index.stamp");
+  try {
+    if (Date.now() - statSync5(stamp).mtimeMs < 6e4) return;
+  } catch {
+  }
+  if (process.env.REFLEX_NO_BACKGROUND === "1" || !existsSync7(RFX())) return;
+  try {
+    mkdirSync3(homePaths().root, { recursive: true });
+    writeFileSync2(stamp, "");
+  } catch {
+  }
+  spawn(process.execPath, [RFX(), "index", "--quiet"], {
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true
+  }).unref();
+}
+var quote = (v) => /^[\w./:@=+-]+$/.test(v) ? v : JSON.stringify(v);
+function nudge(prompt, p) {
+  if (process.env.REFLEX_NUDGE === "off") return;
+  const cwd = typeof p.cwd === "string" ? p.cwd : process.cwd();
+  const { cards, stale } = readCards(cwd);
+  if (stale.length) indexInBackground();
+  if (cards.length === 0) return;
+  const d = decide(new Router(cards), prompt, extractParams);
+  if (d.kind !== "run" || d.exact) return;
+  const e = extractParams(d.rest, d.card);
+  if (e.missing.length) return;
+  const args = Object.entries(e.params).filter(([k]) => e.sources[k] !== "default").flatMap(([k, v]) => [`--${k}`, quote(Array.isArray(v) ? v.join(",") : String(v))]);
+  const command = ["rfx", "run", d.card.name, ...args].join(" ");
+  const additionalContext = `Reflex: the verified script "${d.card.name}" does this task. Run \`${command}\` with your shell tool instead of doing the steps by hand; if it fails, do the task normally.`;
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext }
+    })
+  );
+}
+function startContext(raw) {
+  const p = payloadOf(raw);
+  if (!p) return;
+  const c = sessionContext(p);
+  if (!c) return;
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: c.text }
+    })
+  );
+  if (!c.stale || process.env.REFLEX_NO_BACKGROUND === "1" || !existsSync7(RFX())) return;
+  if (refreshedWithin(c.root, 5 * 6e4)) return;
+  try {
+    writeFileSync2(join8(c.root, ".reflex/out/context.refresh"), "");
+  } catch {
+  }
+  for (const name of refreshScripts(c.root))
+    spawn(process.execPath, [RFX(), "run", name, "--no-heal"], {
+      cwd: c.root,
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      env: { ...process.env, NO_COLOR: "1", REFLEX_NO_TIPS: "1" }
+    }).unref();
+}
+var PREFIX = /^\s*rfx(?:\s+|$)/i;
+function main() {
+  if (isInternal()) return;
+  const event = process.argv[2] ?? "";
+  try {
+    if (event === "notify") {
+      notify(readStdin());
+      return;
+    }
+    const raw = readStdin();
+    if (event === "session-context") {
+      startContext(raw);
+      return;
+    }
+    if (event === "user-prompt-expansion") {
+      const p = payloadOf(raw);
+      const name = typeof p?.command_name === "string" ? p.command_name : "";
+      if (p && /^(reflex:)?run$/.test(name))
+        route(typeof p.command_args === "string" ? p.command_args : "", p, "UserPromptExpansion");
+      return;
+    }
+    const r = capture(event, raw);
+    if (event === "user-prompt-submit" && process.env.REFLEX_ROUTER !== "off") {
+      const p = payloadOf(raw);
+      const prompt = typeof p?.prompt === "string" ? p.prompt : "";
+      if (p && PREFIX.test(prompt)) route(prompt.replace(PREFIX, ""), p, "UserPromptSubmit");
+      else if (p && prompt) nudge(prompt, p);
+    }
+    if (event === "stop" && r.status === "written") refreshInBackground();
+    if (event === "stop") stopTriggers(raw);
+  } catch (err) {
+    try {
+      const root = homePaths().root;
+      mkdirSync3(root, { recursive: true });
+      appendFileSync3(
+        join8(root, "hook-errors.log"),
+        `${(/* @__PURE__ */ new Date()).toISOString()} ${event} ${String(err?.stack ?? err)}
+`
+      );
+    } catch {
+    }
+  }
+}
+main();
+if (process.env.REFLEX_HOOK_TIMING) {
+  process.stderr.write(`reflex-hook-ms=${(performance.now() - started).toFixed(3)}
+`);
+}

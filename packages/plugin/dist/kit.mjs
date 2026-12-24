@@ -1,36 +1,4199 @@
 import { createRequire as __reflexCreateRequire } from 'node:module'; const require = __reflexCreateRequire(import.meta.url);
-var Ge=Object.defineProperty;var l=(t,e)=>Ge(t,"name",{value:e,configurable:!0});var Ue=/^([A-Za-z][\w-]*)(?:\(([^()\r\n]*)\))?(!)?:[ \t]+(.+)$/,he=/^(BREAKING[ -]CHANGE|[A-Za-z][\w-]*)(?::[ \t]+| #)(.*)$/;function Kn(t){let e=t.subject.trim(),n=(t.body??"").replace(/\r\n/g,`
-`).trim(),s={...t,subject:e,type:null,scope:null,breaking:!1,breakingNote:null,description:e,footers:[],refs:[],reverts:null},r=Ue.exec(e);r&&(s.type=r[1].toLowerCase(),s.scope=r[2]?.trim()||null,s.breaking=r[3]==="!",s.description=r[4].trim(),s.breaking&&(s.breakingNote=s.description));let i=n.split(/\n{2,}/),a=(i.length>0?i[i.length-1]:"").split(`
-`);if(a.length>0&&he.test(a[0]))for(let p of a){let m=he.exec(p);if(m)s.footers.push({token:m[1],value:m[2].trim()});else if(s.footers.length>0){let b=s.footers[s.footers.length-1];b.value=`${b.value}
-${p.trim()}`.trim()}}for(let p of s.footers)/^BREAKING[ -]CHANGE$/.test(p.token)&&(s.breaking=!0,s.breakingNote=p.value||s.breakingNote);let c=new Set;for(let p of`${e}
-${n}`.matchAll(/(?:^|[\s(,])(?:[\w.-]+\/[\w.-]+)?#(\d+)\b/g))c.add(p[1]);s.refs=[...c];let u=/This reverts commit ([0-9a-f]{7,40})/i.exec(n)?.[1],f=/^Revert "(.+)"$/.exec(e);if(s.type==="revert"||f){s.type="revert",s.reverts={},u&&(s.reverts.hash=u.toLowerCase());let p=f?f[1]:s.description.replace(/^"(.+)"$/,"$1");p&&(s.reverts.header=p)}return s}l(Kn,"parseCommit");function qe(t){let e=t.subject;return/^Merge (?:pull request|branch|remote-tracking branch|tag)\b/.test(e)||/^(?:fixup|squash|amend)! /.test(e)||/^wip\b/i.test(e)||Ke(t)}l(qe,"isNoise");function Ke(t){let e=t.subject.trim();return t.type==="release"||t.type==="chore"&&t.scope==="release"?!0:/^v?\d+\.\d+\.\d+(?:[-+][\w.]+)?$/.test(e)||/^(?:release|bump version|version bump|prepare release)\b.*\d+\.\d+\.\d+/i.test(e)}l(Ke,"isReleaseCommit");function Je(t){let e=new Set;for(let n of t){if(e.has(n)||!n.reverts)continue;let s=t.find(r=>r!==n&&!e.has(r)&&(n.reverts.hash&&r.hash.toLowerCase().startsWith(n.reverts.hash)||!n.reverts.hash&&n.reverts.header===r.subject));s&&(e.add(n),e.add(s))}return t.filter(n=>!e.has(n))}l(Je,"cancelReverts");var Q={keepachangelog:["Added","Changed","Deprecated","Removed","Fixed","Security"],conventional:["\u26A0 BREAKING CHANGES","Features","Bug Fixes","Performance Improvements","Reverts","Documentation","Code Refactoring","Tests","Build System","Continuous Integration","Miscellaneous Chores","Styles","Other Changes"],flat:[""]},be=new Set(["docs","style","refactor","test","tests","build","ci","chore"]),xe={feat:"Features",fix:"Bug Fixes",perf:"Performance Improvements",revert:"Reverts",docs:"Documentation",refactor:"Code Refactoring",test:"Tests",tests:"Tests",build:"Build System",ci:"Continuous Integration",chore:"Miscellaneous Chores",style:"Styles"};function Ye(t){let e=t.description.toLowerCase();return/\b(?:security|vulnerab|cve-\d|xss|csrf|injection)\b/.test(e)?"Security":/^(?:deprecate)/.test(e)?"Deprecated":/^(?:remove|drop|delete)\b/.test(e)?"Removed":t.type==="fix"?"Fixed":t.type==="feat"?"Added":"Changed"}l(Ye,"keepSection");function Xe(t){let e=t.trim().replace(/\s+/g," ");return e.charAt(0).toUpperCase()+e.slice(1)}l(Xe,"sentence");function Qe(t,e){if(!e)return t;let n=/gitlab/i.test(e)?`${e}/-/issues`:`${e}/issues`;return t.replace(/(^|[\s(])#(\d+)\b/g,(s,r,i)=>`${r}[#${i}](${n}/${i})`)}l(Qe,"linkRefs");function Jn(t,e){let n=e.includeOther??!0,s=new Set,r=[];for(let i of Je(t.filter(o=>!qe(o)))){if(i.type===null&&!n||i.type&&be.has(i.type)&&!e.includeMaintenance&&!i.breaking||i.type&&!be.has(i.type)&&!xe[i.type]&&!i.breaking&&!e.includeMaintenance)continue;let o;e.dialect==="flat"?o="":e.dialect==="keepachangelog"?o=Ye(i):i.breaking?o="\u26A0 BREAKING CHANGES":o=i.type?xe[i.type]??"Other Changes":"Other Changes";let a=i.breaking&&i.breakingNote?i.breakingNote:i.description,c=Xe(a);i.scope&&(c=`**${i.scope}:** ${c}`),i.breaking&&e.dialect!=="conventional"&&(c=`**Breaking:** ${c}`),c=Qe(c,e.web);let u=z(c);s.has(u)||(s.add(u),r.push({section:o,text:c,breaking:i.breaking,hash:i.hash}))}return r.sort((i,o)=>Number(o.breaking)-Number(i.breaking))}l(Jn,"changelogEntries");function z(t){return t.toLowerCase().replace(/\[(#\d+)\]\([^)]*\)/g,"$1").replace(/\(?#\d+\)?/g,"").replace(/[`*_.,:;!?()[\]"']/g,"").replace(/\s+/g," ").trim()}l(z,"normalizeEntry");var et=/^##\s+(?!#)/,tt=/\[?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\]?/,nt=/^\[[^\]]+\]:\s*\S+/;function st(t){let e=t.flatMap(r=>[...r.groups.keys()]).filter(Boolean);if(e.length===0)return t.some(i=>(i.groups.get("")?.length??0)>0)?"flat":"keepachangelog";let n=new Set(Q.keepachangelog);return e.filter(r=>n.has(r)).length>=e.length/2?"keepachangelog":"conventional"}l(st,"detectDialect");function es(t){let e=t.replace(/\r\n/g,`
-`).split(`
-`);for(;e.length&&e[e.length-1]==="";)e.pop();let n=[];for(;e.length&&(nt.test(e[e.length-1])||e[e.length-1]==="");){let u=e.pop();u&&n.unshift(u)}let s=[],r=[],i=null,o=null,a=null,c=l(()=>{i&&a&&o!==null&&i.groups.get(o).push(a.join(`
-`)),a=null},"flush");for(let u of e){if(et.test(u)){c();let m=tt.exec(u)?.[1]??null;i={heading:u,version:m,unreleased:/unreleased/i.test(u),intro:[],groups:new Map,outro:[]},r.push(i),o=null;continue}if(!i){s.push(u);continue}let f=/^###\s+(.+?)\s*$/.exec(u);if(f){c(),o=f[1],i.groups.has(o)||i.groups.set(o,[]);continue}if(/^[-*+]\s+/.test(u)){c(),o===null&&(o="",i.groups.has("")||i.groups.set("",[])),a=[u.replace(/^[*+]\s+/,"- ")];continue}if(a&&/^\s+\S/.test(u)){a.push(u);continue}c(),u.trim()!==""&&(i.groups.size===0?i.intro.push(u):i.outro.push(u))}return c(),{preamble:s,releases:r,links:n,dialect:st(r)}}l(es,"parseChangelog");function ye(t,e){let n=[t.heading,""];t.intro.length&&n.push(...t.intro,"");let s=Q[e],r=[...t.groups.keys()].filter(i=>(t.groups.get(i)?.length??0)>0);r.sort((i,o)=>{let a=s.indexOf(i),c=s.indexOf(o);return(a===-1?999:a)-(c===-1?999:c)});for(let i of r)i&&n.push(`### ${i}`,""),n.push(...t.groups.get(i),"");return t.outro.length&&n.push(...t.outro,""),n}l(ye,"renderRelease");function ts(t){let e=[],n=[...t.preamble];for(;n.length&&n[n.length-1]==="";)n.pop();n.length&&e.push(...n,"");for(let s of t.releases)e.push(...ye(s,t.dialect));for(;e.length&&e[e.length-1]==="";)e.pop();return t.links.length&&e.push("",...t.links),`${e.join(`
-`)}
-`}l(ts,"renderChangelog");function ns(){return{preamble:["# Changelog","","Notable changes to this project, newest first. The format follows","[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow","[Semantic Versioning](https://semver.org/spec/v2.0.0.html)."],releases:[],links:[],dialect:"keepachangelog"}}l(ns,"newChangelog");function rt(t){return t.dialect==="keepachangelog"?"## [Unreleased]":"## Unreleased"}l(rt,"unreleasedHeading");function we(t){let e=t.releases.find(n=>n.unreleased);return e||(e={heading:rt(t),version:null,unreleased:!0,intro:[],groups:new Map,outro:[]},t.releases.unshift(e)),e}l(we,"unreleased");function it(t){let e=new Set;for(let n of t.releases)for(let s of n.groups.values())for(let r of s)e.add(z(r.replace(/^-\s+/,"")));return e}l(it,"writtenEntries");function ss(t,e){let n=we(t),s=it(t),r=[],i=e.filter(a=>!s.has(z(a.text))),o=new Map;for(let a of i){let c=t.dialect==="flat"?"":a.section;o.has(c)||o.set(c,[]),o.get(c).push(`- ${a.text}`),s.add(z(a.text)),r.push(a)}for(let[a,c]of o){let u=n.groups.get(a)??[];n.groups.set(a,[...c,...u])}return r}l(ss,"addEntries");function rs(t){return[...t.groups.values()].every(e=>e.length===0)}l(rs,"isEmptyRelease");function ee(t,e,n){return e?/gitlab/i.test(t)?`${t}/-/compare/${e}...${n}`:`${t}/compare/${e}...${n}`:/gitlab/i.test(t)?`${t}/-/tags/${n}`:`${t}/releases/tag/${n}`}l(ee,"compareUrl");function ot(t,e,n){let s=t.releases.find(i=>!i.unreleased&&i.version),r=e.web?ee(e.web,e.previousTag,e.tag):null;if(s){let i=s.heading.replace(s.version,e.version);return i=i.replace(/\d{4}-\d{2}-\d{2}/,e.date),i=i.replace(/\]\((https?:\/\/[^)]+)\)/,r?`](${r})`:"]"),i}return n&&/\d+\.\d+\.\d+/.test(n)?n.replace(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/,e.version).replace(/unreleased/i,e.date):t.dialect==="conventional"?r?`## [${e.version}](${r}) (${e.date})`:`## ${e.version} (${e.date})`:`## [${e.version}] - ${e.date}`}l(ot,"releaseHeading");function is(t,e){let n=we(t),s=n.heading;if(n.heading=ot(t,e,s),n.unreleased=!1,n.version=e.version,t.dialect==="keepachangelog"){let i=t.releases.indexOf(n);t.releases.splice(i,0,{heading:/^##\s+\[/.test(s)?s:"## [Unreleased]",version:null,unreleased:!0,intro:[],groups:new Map,outro:[]})}let r=t.links.length>0||/^##\s+\[[^\]]+\](?!\()/.test(n.heading);if(e.web&&r){let i=l(u=>/^\[([^\]]+)\]:/.exec(u)?.[1]?.toLowerCase(),"key"),o=t.links.filter(u=>!["unreleased",e.version.toLowerCase()].includes(i(u)??"")),a=t.links.find(u=>i(u)==="unreleased"),c=[];(a||t.dialect==="keepachangelog")&&c.push(`[${a?/^\[([^\]]+)\]/.exec(a)[1]:"Unreleased"}]: ${ee(e.web,e.tag,"HEAD")}`),c.push(`[${e.version}]: ${ee(e.web,e.previousTag,e.tag)}`),t.links=[...c,...o]}return n}l(is,"cutRelease");function os(t,e){let n=ye(t,e).slice(2);for(;n.length&&n[n.length-1]==="";)n.pop();return n.join(`
-`).replace(/^### /gm,"## ")}l(os,"releaseNotes");var at=/\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-_]/g;function lt(t){return t.replace(at,"")}l(lt,"stripAnsi");function te(t){return lt(t).replace(/\r\n/g,`
-`).split(`
-`).map(e=>{let n=e.lastIndexOf("\r");return(n===-1?e:e.slice(n+1)).replace(/\s+$/,"")})}l(te,"cleanLines");function C(t,e){return t.length<=e?t:`${t.slice(0,Math.max(0,e-1))}\u2026`}l(C,"clip");function N(t,e,n=`${e}s`){return`${t} ${t===1?e:n}`}l(N,"plural");function cs(t){let e=["B","KB","MB","GB","TB"],n=t,s=0;for(;n>=1024&&s<e.length-1;)n/=1024,s++;return`${s===0?n:n.toFixed(n>=10?0:1)} ${e[s]}`}l(cs,"formatBytes");function A(t){return Number.isFinite(t)?(Math.abs(t)>=1e3?Math.round(t*100)/100:Number(t.toPrecision(6))).toLocaleString("en-US",{maximumFractionDigits:2}):String(t)}l(A,"formatNumber");function us(t,e=[]){if(t.length===0)return"";let n=[];for(let s of t)s.forEach((r,i)=>{n[i]=Math.max(n[i]??0,r.length)});return t.map(s=>s.map((r,i)=>i===s.length-1&&e[i]!=="right"?r:e[i]==="right"?r.padStart(n[i]):r.padEnd(n[i])).join("  ").replace(/\s+$/,"")).join(`
-`)}l(us,"textTable");function ve(t,e){let n=l(s=>s.replace(/\|/g,"\\|").replace(/\n/g," "),"esc");return[`| ${t.map(n).join(" | ")} |`,`| ${t.map(()=>"---").join(" | ")} |`,...e.map(s=>`| ${s.map(n).join(" | ")} |`)].join(`
-`)}l(ve,"markdownTable");function M(t){return t.replace(/\\/g,"/").replace(/^\.\//,"")}l(M,"posixPath");function $e(t,e){let n=M(t),s=M(e).replace(/\/+$/,"");if(!s)return n;let r=n.toLowerCase(),i=s.toLowerCase(),o=/^[a-z]:\//.test(i);if((o?r:n).startsWith(`${o?i:s}/`))return n.slice(s.length+1);let a=o?`/${i[0]}${s.slice(2)}`:null;return a&&n.toLowerCase().startsWith(`${a.toLowerCase()}/`)?n.slice(a.length+1):n}l($e,"relativeTo");function Se(t=2654435769){let e=t>>>0||1;return()=>(e^=e<<13,e>>>=0,e^=e>>>17,e^=e<<5,e>>>=0,e/4294967296)}l(Se,"seededRandom");var ke=".reflex/out";function ps(t,e){return[{path:`${ke}/.gitignore`,content:`*
-`},{path:`${ke}/${t}.md`,content:e.endsWith(`
-`)?e:`${e}
-`}]}l(ps,"reportFiles");function Ee(t,e=0){let n=e>>>0,s=t.length,r=0,i=3432918353,o=461845907;for(;r+1<s;){let a=t.charCodeAt(r)&65535|(t.charCodeAt(r+1)&65535)<<16;r+=2,a=Math.imul(a,i),a=a<<15|a>>>17,a=Math.imul(a,o),n^=a,n=n<<13|n>>>19,n=Math.imul(n,5)+3864292196|0}if(r<s){let a=t.charCodeAt(r)&65535;a=Math.imul(a,i),a=a<<15|a>>>17,a=Math.imul(a,o),n^=a}return n^=s,n^=n>>>16,n=Math.imul(n,2246822507),n^=n>>>13,n=Math.imul(n,3266489909),n^=n>>>16,n>>>0}l(Ee,"murmur3");var ne=class{static{l(this,"HyperLogLog")}p;m;registers;constructor(e=14){this.p=e,this.m=1<<e,this.registers=new Uint8Array(this.m)}add(e){let n=Ee(e,1540483477)>>>32-this.p,s=Ee(e,461845907),r=s===0?33:Math.clz32(s)+1;r>this.registers[n]&&(this.registers[n]=r)}estimate(){let e=0,n=0;for(let i=0;i<this.m;i++)e+=2**-this.registers[i],this.registers[i]===0&&n++;let r=.7213/(1+1.079/this.m)*this.m*this.m/e;return r<=2.5*this.m&&n>0?Math.round(this.m*Math.log(this.m/n)):Math.round(r)}},Z=class{static{l(this,"DistinctCounter")}exact=new Set;hll=new ne;exactLimit;constructor(e=5e4){this.exactLimit=e}add(e){this.hll.add(e),this.exact&&(this.exact.add(e),this.exact.size>this.exactLimit&&(this.exact=null))}get isExact(){return this.exact!==null}count(){return this.exact?this.exact.size:this.hll.estimate()}},V=class{static{l(this,"TopValues")}counts=new Map;errors=new Map;exact=!0;k;exactLimit;constructor(e=64,n=1e4){this.k=e,this.exactLimit=n}add(e){let n=this.counts.get(e);if(n!==void 0){this.counts.set(e,n+1);return}if(this.exact&&this.counts.size<this.exactLimit){this.counts.set(e,1);return}this.exact&&this.shrink();let s="",r=Number.POSITIVE_INFINITY;for(let[i,o]of this.counts)o<r&&(r=o,s=i);this.counts.delete(s),this.errors.delete(s),this.counts.set(e,r+1),this.errors.set(e,r)}shrink(){this.exact=!1;let e=[...this.counts.entries()].sort((s,r)=>r[1]-s[1]).slice(0,this.k),n=e.length?e[e.length-1][1]:0;this.counts=new Map(e),this.errors=new Map(e.map(([s])=>[s,n]))}get isExact(){return this.exact}top(e){return[...this.counts.entries()].sort((n,s)=>s[1]-n[1]||(n[0]<s[0]?-1:1)).slice(0,e).map(([n,s])=>({value:n,count:s,error:this.errors.get(n)??0}))}},W=class{static{l(this,"RunningStats")}count=0;mean=0;m2=0;min=Number.POSITIVE_INFINITY;max=Number.NEGATIVE_INFINITY;sum=0;add(e){this.count++;let n=e-this.mean;this.mean+=n/this.count,this.m2+=n*(e-this.mean),e<this.min&&(this.min=e),e>this.max&&(this.max=e),this.sum+=e}stddev(){return this.count>1?Math.sqrt(this.m2/(this.count-1)):0}},H=class{static{l(this,"Reservoir")}items=[];n=0;rand;size;constructor(e=1e4,n=42){this.size=e,this.rand=Se(n)}add(e){if(this.n++,this.items.length<this.size){this.items.push(e);return}let n=Math.floor(this.rand()*this.n);n<this.size&&(this.items[n]=e)}get isExact(){return this.n<=this.size}quantiles(e){let n=[...this.items].sort((s,r)=>s-r);return n.length===0?e.map(()=>Number.NaN):e.map(s=>{let r=(n.length-1)*s,i=Math.floor(r),o=Math.ceil(r);return n[i]+(n[o]-n[i])*(r-i)})}};var G=class{static{l(this,"CsvParser")}field="";row=[];quoted=!1;quote=!1;started=!1;pendingCR=!1;delimiter;constructor(e=","){this.delimiter=e}push(e,n=[]){let s=e;this.started||(this.started=!0,s.charCodeAt(0)===65279&&(s=s.slice(1)));let r=this.delimiter;for(let i=0;i<s.length;i++){let o=s[i];if(!(this.pendingCR&&(this.pendingCR=!1,o===`
-`))){if(this.quoted)if(this.quote){if(this.quote=!1,o==='"'){this.field+='"';continue}this.quoted=!1}else if(o==='"'){this.quote=!0;continue}else{this.field+=o;continue}if(o==='"'&&this.field===""){this.quoted=!0;continue}o===r?(this.row.push(this.field),this.field=""):o===`
-`||o==="\r"?(this.row.push(this.field),this.field="",n.push(this.row),this.row=[],o==="\r"&&(this.pendingCR=!0)):this.field+=o}}return n}end(e=[]){return this.quote&&(this.quote=!1,this.quoted=!1),(this.field!==""||this.row.length>0||this.quoted)&&(this.row.push(this.field),e.push(this.row)),this.field="",this.row=[],this.quoted=!1,e}};function ct(t,e=","){let n=new G(e),s=n.push(t);return n.end(s),s.filter(r=>!(r.length===1&&r[0]===""))}l(ct,"parseCsv");function ut(t,e=[",",";","	","|"]){let n=",",s=-1;for(let r of e){let i=ct(t,r).slice(0,50);if(i.length===0)continue;let o=i.length>2?i.slice(0,-1):i,a=new Map;for(let p of o)a.set(p.length,(a.get(p.length)??0)+1);let[c,u]=[...a.entries()].sort((p,m)=>m[1]-p[1])[0];if(c<2)continue;let f=u/o.length*Math.log2(c+1);f>s&&(s=f,n=r)}return n}l(ut,"sniffDelimiter");var pt=new Set(["","na","n/a","null","none","nan","nil","-","#n/a","undefined"]),ft=new Set(["true","false","yes","no","t","f","y","n"]),mt=/^[+-]?\d+$/,dt=/^[+-]?\d{1,3}(?:,\d{3})+$/,gt=/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/,ht=/^[+-]?[$€£¥₹]\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$|^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s?[$€£¥₹]$/,bt=/^[+-]?(?:\d+\.?\d*|\.\d+)\s?%$/,xt=/^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/,yt=/^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/;function se(t){let e=t.trim();if(pt.has(e.toLowerCase()))return{type:"empty"};if(mt.test(e)&&e.replace(/^[+-]/,"").length<=15)return/^[+-]?0\d/.test(e)?{type:"string"}:{type:"integer",num:Number(e)};if(dt.test(e))return{type:"integer",num:Number(e.replace(/,/g,""))};if(gt.test(e))return{type:"number",num:Number(e)};if(ht.test(e))return{type:"number",num:Number(e.replace(/[^\d.+-]/g,""))};if(bt.test(e))return{type:"number",num:Number(e.replace(/[%\s]/g,""))};if(ft.has(e.toLowerCase()))return{type:"boolean"};if(xt.test(e)){let s=Date.parse(e.length===10?`${e}T00:00:00Z`:e.replace(" ","T"));if(!Number.isNaN(s))return{type:"date",time:s}}let n=yt.exec(e);if(n){let s=Number(n[1]),r=Number(n[2]),[i,o]=s<=12?[s,r]:[r,s];if(i>=1&&i<=12&&o>=1&&o<=31)return{type:"date",time:Date.UTC(Number(n[3]),i-1,o)}}return{type:"string"}}l(se,"typeOf");var re=class{static{l(this,"ColumnProfile")}name;count=0;empty=0;types={empty:0,boolean:0,integer:0,number:0,date:0,string:0};stats=new W;sample=new H(1e4);distinct=new Z;top=new V;minLength=Number.POSITIVE_INFINITY;maxLength=0;minTime=Number.POSITIVE_INFINITY;maxTime=Number.NEGATIVE_INFINITY;trues=0;constructor(e){this.name=e}add(e){this.count++;let n=se(e);if(this.types[n.type]++,n.type==="empty"){this.empty++;return}let s=e.trim();this.distinct.add(s),this.top.add(s),this.minLength=Math.min(this.minLength,s.length),this.maxLength=Math.max(this.maxLength,s.length),n.num!==void 0&&Number.isFinite(n.num)&&(this.stats.add(n.num),this.sample.add(n.num)),n.time!==void 0&&(this.minTime=Math.min(this.minTime,n.time),this.maxTime=Math.max(this.maxTime,n.time)),n.type==="boolean"&&/^(?:true|yes|t|y)$/i.test(s)&&this.trues++}type(){let e=this.count-this.empty;if(e===0)return"empty";let n=e*.95;return this.types.integer>=n?"integer":this.types.integer+this.types.number>=n?"number":this.types.boolean>=n?"boolean":this.types.date>=n?"date":"string"}outliers(){let e=this.type(),n=this.count-this.empty;return e==="integer"?n-this.types.integer:e==="number"?n-this.types.integer-this.types.number:e==="boolean"?n-this.types.boolean:e==="date"?n-this.types.date:0}};function wt(t,e){if(t.length===0||t.map(i=>se(i).type).some(i=>i!=="string")||new Set(t.map(i=>i.trim().toLowerCase())).size!==t.length)return!1;if(e.length===0)return!0;for(let i=0;i<t.length;i++){let o=e.map(a=>se(a[i]??"").type).filter(a=>a!=="empty");if(o.length&&o.filter(a=>a!=="string").length/o.length>.8)return!0}let s=l(i=>i.reduce((o,a)=>o+a.length,0)/Math.max(1,i.length),"avg"),r=new Set(e.flat().map(i=>i.trim().toLowerCase()));return t.every(i=>!r.has(i.trim().toLowerCase()))&&s(t)<=s(e.flat())*1.5}l(wt,"looksLikeHeader");var ie=class{static{l(this,"CsvProfiler")}parser=null;delimiter;buffered="";columns=[];header=null;rows=0;ragged=0;rowDistinct=new Z(2e5);width=0;headerOverride;constructor(e={}){this.delimiter=e.delimiter??null,this.headerOverride=e.header}push(e){if(!this.parser){if(this.buffered+=e,this.buffered.length<64*1024)return;this.start();return}this.consume(this.parser.push(e))}start(){let e=this.buffered;this.buffered="",this.delimiter??=ut(e.slice(0,64*1024)),this.parser=new G(this.delimiter),this.consume(this.parser.push(e))}pendingHead=[];consume(e){for(let n of e)if(!(n.length===1&&n[0].trim()==="")){if(this.header===null){if(this.pendingHead.push(n),this.pendingHead.length<20)continue;this.decideHeader();continue}this.addRow(n)}}decideHeader(){let[e,...n]=this.pendingHead;if(!e)return;this.header=this.headerOverride??wt(e,n),this.width=e.length;let s=this.header?e.map((i,o)=>i.trim()||`column ${o+1}`):e.map((i,o)=>`column ${o+1}`);this.columns=s.map(i=>new re(i));let r=this.header?n:this.pendingHead;this.pendingHead=[];for(let i of r)this.addRow(i)}addRow(e){this.rows++,e.length!==this.width&&this.ragged++,this.rowDistinct.add(e.join(""));for(let n=0;n<this.columns.length;n++)this.columns[n].add(e[n]??"")}finish(){this.parser||this.start(),this.consume(this.parser.end()),this.header===null&&this.decideHeader();let e=this.rowDistinct.count();return{delimiter:this.delimiter??",",header:this.header??!1,rows:this.rows,ragged:this.ragged,duplicates:Math.max(0,this.rows-e),duplicatesExact:this.rowDistinct.isExact,columns:this.columns}}};function ys(t,e={}){let n=new ie(e);return n.push(t),n.finish()}l(ys,"profileCsv");var Ce=l(t=>new Date(t).toISOString().slice(0,10),"iso");function ws(t,e="file"){let n=t.delimiter==="	"?"tab":t.delimiter===","?"comma":`"${t.delimiter}"`,s=[`${e}: ${A(t.rows)} rows \xD7 ${t.columns.length} columns (${n}-separated${t.header?", with a header":", no header"})`,""],r=t.columns.map(a=>{let c=a.type(),u=a.count-a.empty,f=a.count?Math.round(a.empty/a.count*100):0,p=`${a.distinct.isExact?"":"\u2248"}${A(a.distinct.count())}`,m="";if((c==="integer"||c==="number")&&a.stats.count){let[b,g]=a.sample.quantiles([.5,.95]),d=a.sample.isExact?"":"\u2248";m=`min ${A(a.stats.min)}, median ${d}${A(b)}, p95 ${d}${A(g)}, max ${A(a.stats.max)}, mean ${A(a.stats.mean)}`}else if(c==="date"&&Number.isFinite(a.minTime))m=`${Ce(a.minTime)} to ${Ce(a.maxTime)}`;else if(c==="boolean")m=`${Math.round(a.trues/Math.max(1,u)*100)}% true`;else if(u){let b=a.top.top(3).map(g=>`${C(g.value,24)} (${a.top.isExact?"":"\u2248"}${A(g.count)})`);m=`${a.distinct.count()===u?"all distinct; ":""}top: ${b.join(", ")}`,a.maxLength>40&&(m+=`; length ${a.minLength} to ${a.maxLength}`)}return[a.name,c,`${f}%`,p,m]});s.push(ve(["column","type","empty","distinct","values"],r));let i=[];for(let a of t.columns){let c=a.outliers();c>0&&i.push(`${a.name}: ${N(c,"value")} that ${c===1?"is":"are"} not ${a.type()}`),a.empty===a.count&&a.count>0?i.push(`${a.name}: always empty`):a.distinct.count()===1&&a.count-a.empty>1&&i.push(`${a.name}: the same value in every row`)}let o=t.columns.filter(a=>a.empty===0&&a.distinct.isExact&&a.distinct.count()===t.rows&&t.rows>1);return o.length&&i.push(`Possible unique key: ${o.map(a=>a.name).join(", ")}`),t.ragged&&i.push(`${N(t.ragged,"row")} with a different number of fields than the header`),t.duplicates&&i.push(`${t.duplicatesExact?"":"\u2248"}${N(t.duplicates,"duplicate row")}`),i.length&&s.push("","Notes:",...i.map(a=>`- ${a}`)),s.join(`
-`)}l(ws,"formatProfile");function $s(t,e,n){let s=t;for(let r of[...e].sort((i,o)=>o.start-i.start))s=s.slice(0,r.start)+n+s.slice(r.end);return s}l($s,"replaceSpans");function kt(t,e){let n=new Set(e.map(c=>JSON.stringify(c))),s=new Map,r=0,i=l(()=>{for(;r<t.length&&/\s/.test(t[r]);)r++},"ws"),o=l(()=>{if(t[r]!=='"')throw new Error("string expected");let c=++r;for(;r<t.length&&t[r]!=='"';)r+=t[r]==="\\"?2:1;if(r>=t.length)throw new Error("unterminated string");let u=r++;return{start:c,end:u,value:JSON.parse(t.slice(c-1,u+1))}},"str"),a=l(c=>{i();let u=t[r];if(u==="{"){if(r++,i(),t[r]==="}"){r++;return}for(;;){i();let p=o().value;if(i(),t[r++]!==":")throw new Error(": expected");if(a([...c,p]),i(),t[r]===","){r++;continue}if(t[r++]!=="}")throw new Error("} expected");return}}if(u==="["){if(r++,i(),t[r]==="]"){r++;return}for(let p=0;;p++){if(a([...c,p]),i(),t[r]===","){r++;continue}if(t[r++]!=="]")throw new Error("] expected");return}}if(u==='"'){let p=o(),m=JSON.stringify(c);n.has(m)&&s.set(m,p);return}let f=/^(?:-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(t.slice(r,r+64));if(!f)throw new Error("value expected");r+=f[0].length},"value");try{return t.charCodeAt(0)===65279&&(r=1),a([]),i(),r!==t.length?null:s}catch{return null}}l(kt,"jsonStringSpans");function je(t,e){let n=kt(t,e);if(!n||n.size===0)return null;let s=n.get(JSON.stringify(e[0]))??[...n.values()][0];return{version:s.value,spans:[...n.values()].filter(r=>r.value===s.value)}}l(je,"jsonVersion");function O(t){let e=[],n="",s=-1,r=0,i=0;for(let o of t.split(`
-`)){let a=/^\s*\[\[\s*([^\]]+?)\s*\]\]/.exec(o),c=/^\s*\[\s*([^\]]+?)\s*\]/.exec(o);a?(n=a[1],s=i++):c&&(n=c[1],s=-1),e.push({table:n,block:s,start:r,text:o}),r+=o.length+1}return e}l(O,"tomlLines");function q(t,e){let n=new RegExp(`^(\\s*${e.replace(/\./g,"\\.")}\\s*=\\s*)(["'])([^"'\\n]*)\\2`).exec(t.text);if(!n)return null;let s=t.start+n[1].length+1;return{start:s,end:s+n[3].length,value:n[3]}}l(q,"tomlKeySpan");function U(t,e){for(let n of O(t)){if(n.table!==e||n.block!==-1)continue;let s=q(n,"version");if(s)return{version:s.value,spans:[s]}}return null}l(U,"tomlVersion");function vt(t,e){let n=O(t).filter(r=>r.table==="package"&&r.block>=0),s=new Map;for(let r of n)s.set(r.block,[...s.get(r.block)??[],r]);for(let r of s.values()){if(r.map(c=>q(c,"name")).find(Boolean)?.value!==e)continue;let o=r.find(c=>/^\s*source\s*=/.test(c.text));if(o&&!/(?:editable|virtual)\s*=\s*"\."/.test(o.text))continue;let a=r.map(c=>q(c,"version")).find(Boolean);if(a)return{version:a.value,spans:[a]}}return null}l(vt,"lockPackageVersion");function $t(t,e,n){for(let s of O(t)){if(s.table!==e||s.block!==-1)continue;let r=q(s,n);if(r)return r.value}return null}l($t,"tomlString");function D(t,e){let n=e.exec(t);if(!n||n.index===void 0)return null;let s=n[2],r=n.index+n[1].length;return{version:s,spans:[{start:r,end:r+s.length}]}}l(D,"regexVersion");function St(t,e){let n=t;for(let s of e)n=n.replace(new RegExp(`<${s}\\b[\\s\\S]*?</${s}>`,"g"),r=>" ".repeat(r.length));return n}l(St,"maskXml");function oe(t){let e=t.replace(/\\/g,"/").split("/").pop()??"";return e==="package.json"?"package.json":e==="package-lock.json"||e==="npm-shrinkwrap.json"?"package-lock.json":e==="pyproject.toml"?"pyproject.toml":e==="Cargo.toml"?"Cargo.toml":e==="Cargo.lock"?"Cargo.lock":e==="uv.lock"?"uv.lock":/\.(?:cs|fs|vb)proj$/.test(e)||e==="Directory.Build.props"?"csproj":e==="pom.xml"?"pom.xml":e==="build.gradle"||e==="build.gradle.kts"?"gradle":e==="gradle.properties"?"gradle.properties":e==="setup.cfg"?"setup.cfg":e==="setup.py"?"setup.py":e==="deno.json"||e==="deno.jsonc"||e==="jsr.json"?"deno.json":/^(?:VERSION|version)(?:\.txt)?$/.test(e)?"VERSION":e.endsWith(".py")?"python-module":null}l(oe,"versionKind");function Ss(t,e,n){switch(oe(t)){case"package.json":case"deno.json":return je(e,[["version"]]);case"package-lock.json":return je(e,[["version"],["packages","","version"]]);case"pyproject.toml":return U(e,"project")??U(e,"tool.poetry");case"Cargo.toml":return U(e,"package")??U(e,"workspace.package");case"Cargo.lock":case"uv.lock":return n?vt(e,n):null;case"csproj":return D(e,/(<(?:Version|VersionPrefix)>\s*)([^<\s]+)/);case"pom.xml":return D(St(e,["parent","dependencies","dependencyManagement","build","profiles","plugins","reporting"]),/(<version>\s*)([^<\s]+)/);case"gradle":return D(e,/(^version\s*=?\s*['"])([^'"\n]+)/m);case"gradle.properties":return D(e,/(^version\s*=\s*)(\S+)/m);case"setup.cfg":{let r=O(e).filter(i=>i.table==="metadata");for(let i of r){let o=/^(\s*version\s*=\s*)(\S+)\s*$/.exec(i.text);if(o&&!o[2].startsWith("attr:")&&!o[2].startsWith("file:")){let a=i.start+o[1].length;return{version:o[2],spans:[{start:a,end:a+o[2].length}]}}}return null}case"setup.py":return D(e,/(\bversion\s*=\s*['"])([^'"\n]+)/);case"python-module":return D(e,/(^__version__\s*(?::\s*str\s*)?=\s*['"])([^'"\n]+)/m);case"VERSION":{let r=/^(\s*)(\S+)\s*$/.exec(e);return r?{version:r[2],spans:[{start:r[1].length,end:r[1].length+r[2].length}]}:null}default:return null}}l(Ss,"findVersion");function Es(t){let n=O(t).filter(s=>s.table==="project").map(s=>s.text).join(`
-`);return/^\s*dynamic\s*=\s*\[[^\]]*["']version["']/m.test(n)}l(Es,"isDynamicPythonVersion");function Cs(t){let e=$t(t,"tool.hatch.version","path");if(e)return e;let n=O(t).filter(s=>s.table==="tool.setuptools.dynamic");for(let s of n){let r=/^\s*version\s*=\s*\{\s*attr\s*=\s*["']([\w.]+)\.__version__["']/.exec(s.text);if(r)return`${r[1].replace(/\./g,"/")}/__init__.py`}return null}l(Cs,"pythonVersionSource");var js=["package.json","pyproject.toml","Cargo.toml","deno.json","jsr.json","pom.xml","build.gradle.kts","build.gradle","gradle.properties","Directory.Build.props","setup.cfg","setup.py","VERSION","version.txt"],Rs=["package-lock.json","npm-shrinkwrap.json","Cargo.lock","uv.lock"];function Et(t){let e=new Map;try{let n=JSON.parse(t);for(let s of["dependencies","devDependencies","peerDependencies","optionalDependencies"])for(let[r,i]of Object.entries(n[s]??{}))e.set(r,String(i))}catch{}return e}l(Et,"fromPackageJson");function ae(t){let e=/^\s*([A-Za-z0-9][\w.-]*)(?:\[[^\]]*\])?\s*([^;#]*)/.exec(t);return e?[e[1].toLowerCase().replace(/_/g,"-"),e[2].trim()]:null}l(ae,"pep508");function Ct(t){let e=new Map;for(let n of t.split(/\r?\n/)){if(/^\s*(?:#|-|$)/.test(n))continue;let s=ae(n);s&&e.set(s[0],s[1])}return e}l(Ct,"fromRequirements");function jt(t){let e=new Map,n="",s=!1;for(let r of t.split(/\r?\n/)){let i=/^\s*\[([^\]]+)\]\s*$/.exec(r);if(i&&!s){n=i[1].trim();continue}if(s){for(let a of r.matchAll(/["']([^"']+)["']/g)){let c=ae(a[1]);c&&e.set(c[0],c[1])}r.includes("]")&&(s=!1);continue}let o=/^\s*([\w-]+)\s*=\s*\[(.*)$/.exec(r);if(o&&(n==="project"&&o[1]==="dependencies"||n==="project.optional-dependencies"||n==="dependency-groups")){for(let a of o[2].matchAll(/["']([^"']+)["']/g)){let c=ae(a[1]);c&&e.set(c[0],c[1])}s=!o[2].includes("]");continue}if(/^tool\.poetry\.(?:dev-|group\.[\w-]+\.)?dependencies$/.test(n)){let a=/^\s*([A-Za-z0-9][\w.-]*)\s*=\s*(?:["']([^"']+)["']|\{[^}]*version\s*=\s*["']([^"']+)["'])/.exec(r);a&&a[1]!=="python"&&e.set(a[1].toLowerCase(),a[2]??a[3]??"")}}return e}l(jt,"fromPyproject");function Rt(t){let e=new Map,n=!1;for(let s of t.split(/\r?\n/)){let r=/^\s*\[([^\]]+)\]/.exec(s);if(r){n=/(?:^|\.)(?:dev-|build-)?dependencies$/.test(r[1].trim());continue}if(!n)continue;let i=/^\s*([A-Za-z0-9][\w-]*)\s*=\s*(?:"([^"]+)"|\{[^}]*?version\s*=\s*"([^"]+)"[^}]*\}|\{[^}]*\})/.exec(s);i&&e.set(i[1],i[2]??i[3]??"(path or git)")}return e}l(Rt,"fromCargo");function At(t){let e=new Map;for(let n of t.matchAll(/^\s*(?:require\s+)?([\w.-]+\.[\w./-]+)\s+(v[\w.+-]+)(?:\s*\/\/\s*indirect)?\s*$/gm))e.set(n[1],n[2]);return e}l(At,"fromGoMod");function Pt(t,e){let n=t.split("/").pop()??"";return n==="package.json"?Et(e):/^requirements[\w.-]*\.txt$/.test(n)?Ct(e):oe(t)==="pyproject.toml"?jt(e):n==="Cargo.toml"?Rt(e):n==="go.mod"?At(e):null}l(Pt,"readDeps");function Ms(t){return Pt(t,"")!==null}l(Ms,"isManifest");function Ns(t,e){let n=[],s=[],r=[];for(let[o,a]of e)t.has(o)?t.get(o)!==a&&r.push({name:o,from:t.get(o),to:a}):n.push({name:o,from:null,to:a});for(let[o,a]of t)e.has(o)||s.push({name:o,from:a,to:null});let i=l((o,a)=>o.name<a.name?-1:1,"byName");return{added:n.sort(i),removed:s.sort(i),changed:r.sort(i)}}l(Ns,"diffDeps");var K=l(t=>t.startsWith('"')?JSON.parse(t):t,"unquote");function Ds(t){let e=[],n=null,s=null;for(let r of t.replace(/\r\n/g,`
-`).split(`
-`)){if(r.startsWith("diff --git ")){let o=/^diff --git ("?a\/.+?"?) ("?b\/.+"?)$/.exec(r);n={path:o?K(o[2]).replace(/^b\//,""):r.slice(11),oldPath:null,status:"modified",binary:!1,added:0,removed:0,hunks:[]},e.push(n),s=null;continue}if(!n)continue;s===null&&(r.startsWith("new file mode")?n.status="added":r.startsWith("deleted file mode")?n.status="deleted":r.startsWith("rename from ")?(n.status="renamed",n.oldPath=K(r.slice(12))):r.startsWith("copy from ")?(n.status="copied",n.oldPath=K(r.slice(10))):r.startsWith("Binary files ")||r==="GIT binary patch"?n.binary=!0:r.startsWith("+++ ")&&r!=="+++ /dev/null"&&(n.path=K(r.slice(4)).replace(/^b\//,"")));let i=/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@ ?(.*)$/.exec(r);if(i){s={header:r,context:i[1].trim(),lines:[]},n.hunks.push(s);continue}s&&(r.startsWith("+")?(n.added++,s.lines.push(r)):r.startsWith("-")?(n.removed++,s.lines.push(r)):(r.startsWith(" ")||r==="")&&s.lines.push(r))}for(let r of e)r.path=M(r.path);return e}l(Ds,"parseDiff");var Pe=/(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|pdm\.lock|go\.sum|composer\.lock|Gemfile\.lock|mix\.lock|pubspec\.lock|packages\.lock\.json|flake\.lock)$/,Te=/(?:^|\/)(?:dist|build|out|vendor|node_modules|\.next|coverage|__snapshots__|target|bin\/Release|obj)\/|\.(?:min\.(?:js|css)|map|snap|pb\.go|g\.dart|generated\.\w+)$|_pb2\.py$/,Tt=/(?:^|\/)(?:docs?|documentation)\/|\.(?:md|mdx|rst|adoc|txt)$|(?:^|\/)(?:README|CHANGELOG|CONTRIBUTING|LICENSE|NOTICE)(?:\.\w+)?$/i,Mt=/(?:^|\/)(?:tests?|__tests__|spec|specs|testdata|fixtures|e2e)\/|(?:\.|_)(?:test|spec)\.\w+$|(?:^|\/)test_[^/]+\.py$|_test\.go$|Tests?\.(?:cs|java|kt)$/,Nt=/(?:^|\/)(?:\.github\/workflows|\.circleci|\.gitlab-ci\.yml|\.buildkite|azure-pipelines\.yml|Jenkinsfile|\.travis\.yml)/,Lt=/(?:^|\/)(?:package\.json|pnpm-workspace\.yaml|tsconfig[\w.-]*\.json|vite\.config\.\w+|webpack\.config\.\w+|rollup\.config\.\w+|esbuild\.\w+|Dockerfile|docker-compose\.ya?ml|Makefile|justfile|pyproject\.toml|setup\.(?:py|cfg)|requirements[\w.-]*\.txt|Cargo\.toml|go\.mod|pom\.xml|build\.gradle(?:\.kts)?|\.nvmrc|\.node-version|\.tool-versions)$/;function Os(t){return Pe.test(t)}l(Os,"isLockfile");function Fs(t){return Te.test(t)}l(Fs,"isGenerated");function B(t){return Pe.test(t)?"lock":Te.test(t)?"generated":Nt.test(t)?"ci":Mt.test(t)?"test":Tt.test(t)?"doc":Lt.test(t)?"build":"source"}l(B,"pathKind");var _t=[/^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/,/^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/,/^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/,/^\s*(?:export\s+)?(?:interface|type|enum)\s+([A-Za-z_$][\w$]*)/,/^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)/,/^\s*class\s+([A-Za-z_]\w*)\s*[(:]/,/^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)/,/^\s*type\s+([A-Za-z_]\w*)\s+(?:struct|interface)\b/,/^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:const\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*)/,/^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait|mod)\s+([A-Za-z_]\w*)/,/^\s*(?:public|private|protected|internal)\s+(?:static\s+|final\s+|abstract\s+|override\s+|virtual\s+|async\s+|sealed\s+)*(?:class|interface|enum|record|struct)\s+([A-Za-z_]\w*)/,/^\s*(?:public|private|protected|internal)\s+(?:static\s+|final\s+|abstract\s+|override\s+|virtual\s+|async\s+|synchronized\s+)*[\w<>[\],.?\s]+?\s+([A-Za-z_]\w*)\s*\([^;]*$/,/^\s*def\s+(?:self\.)?([A-Za-z_]\w*[?!]?)/];function Re(t){for(let e of _t){let n=e.exec(t);if(n?.[1]&&!["if","for","while","switch","return","new","else"].includes(n[1]))return n[1]}return null}l(Re,"declName");function It(t){let e=new Set,n=new Set,s=new Set;for(let i of t.hunks){if(i.context){let o=Re(i.context)??i.context.replace(/[({].*$/,"").trim().split(/\s+/).pop();o&&o.length<=60&&s.add(o)}for(let o of i.lines){if(o[0]!=="+"&&o[0]!=="-")continue;let a=Re(o.slice(1));a&&(o[0]==="+"?e:n).add(a)}}let r=[...e].filter(i=>n.has(i));return{added:[...e].filter(i=>!n.has(i)),removed:[...n].filter(i=>!e.has(i)),changed:r,touched:[...s].filter(i=>!e.has(i)&&!n.has(i))}}l(It,"symbolChanges");function le(t){if(t.binary)return 0;let e=B(t.path);return e==="lock"||e==="generated"?0:e==="doc"?.6:e==="test"?.8:1}l(le,"weightOf");function Dt(t,e,n){let s=t.map(()=>0),r=n,i=t.map((o,a)=>o>0&&(e[a]??0)>0?a:-1).filter(o=>o>=0);for(;r>1&&i.length;){let o=i.reduce((u,f)=>u+e[f],0),a=0,c=[];for(let u of i){let f=Math.min(t[u]-s[u],r*e[u]/o);s[u]+=f,a+=f,s[u]<t[u]-.5&&c.push(u)}if(r-=a,a<.5)break;i=c}return s.map(o=>Math.floor(o))}l(Dt,"fairShares");function Ot(t){return t.status==="renamed"?`renamed from ${t.oldPath}`:t.status==="copied"?`copied from ${t.oldPath}`:t.status==="modified"?"":t.status}l(Ot,"statusWord");function zs(t,e={}){let n=e.budget??6e3,s=e.maxLine??160,r=[],i=t.reduce((d,h)=>d+h.added,0),o=t.reduce((d,h)=>d+h.removed,0);r.push(`${t.length} file${t.length===1?"":"s"} changed, +${i} -${o}`);for(let d of t){let h=B(d.path),y=[Ot(d),d.binary?"binary":"",h==="lock"?"lockfile":"",h==="generated"?"generated":""].filter(Boolean).join(", ");r.push(`  ${d.path}  +${d.added} -${d.removed}${y?`  (${y})`:""}`)}let a=[];for(let d of t){if(le(d)===0)continue;let h=It(d),y=[h.added.length?`added ${h.added.slice(0,8).join(", ")}`:"",h.removed.length?`removed ${h.removed.slice(0,8).join(", ")}`:"",h.changed.length?`changed ${h.changed.slice(0,8).join(", ")}`:"",h.touched.length?`edited in ${h.touched.slice(0,6).join(", ")}`:""].filter(Boolean);y.length&&a.push(`  ${d.path}: ${y.join("; ")}`)}a.length&&r.push("","Symbols:",...a);let c=t.map(d=>d.hunks.map(h=>({head:`@@ ${h.context}`.trimEnd(),lines:h.lines.filter(y=>(y[0]==="+"||y[0]==="-")&&y.slice(1).trim()!=="").map(y=>y.length>s?`${y.slice(0,s)}\u2026`:y)}))),u=c.map(d=>d.reduce((h,y)=>h+y.head.length+1+y.lines.reduce((x,k)=>x+k.length+1,0),0)),f=u.map(d=>Math.sqrt(d)*Math.sqrt(Math.max(1,n/Math.max(1,t.length)))),p=Dt(f.map((d,h)=>Math.min(d,u[h])),t.map(le),n),b=n-p.reduce((d,h)=>d+h,0);for(let d=0;d<t.length&&b>0;d++){if(le(t[d])===0)continue;let h=u[d]-p[d];if(h>0){let y=Math.min(h,b);p[d]+=y,b-=y}}let g=[];return t.forEach((d,h)=>{let y=p[h];if(y<=0||c[h].length===0)return;let x=[`--- ${d.path}`],k=0,w=0;for(let S of c[h])if(w+=S.lines.length,!(y<=0)){S.head!=="@@"&&x.push(S.head);for(let P of S.lines){if(y-(P.length+1)<0)break;x.push(P),y-=P.length+1,k++}}k<w&&x.push(`\u2026 ${w-k} more changed lines`),k>0&&g.push(...x)}),g.length&&r.push("","Changes:",...g),r.join(`
-`)}l(zs,"summarizeDiff");var ce=/^([a-z]+)(?:\(([^)]+)\))?!?: (.+)$/;function Zs(t){let e=t.map(a=>a.subject.trim()).filter(a=>a&&!/^Merge /.test(a)),n=Math.max(1,e.length),s=e.map(a=>ce.exec(a)).filter(a=>!!a),r=e.map(a=>ce.exec(a)?.[3]??a),i=new Map;for(let a of s)i.set(a[1],(i.get(a[1])??0)+1);let o=e.map(a=>a.length).sort((a,c)=>a-c);return{conventional:s.length/n,scoped:s.length?s.filter(a=>a[2]).length/s.length:0,lowercase:r.filter(a=>/^[a-z]/.test(a)).length/n,period:e.filter(a=>a.endsWith(".")).length/n,medianLength:o.length?o[Math.floor(o.length/2)]:50,types:[...i.entries()].sort((a,c)=>c[1]-a[1]).map(([a])=>a),examples:e.slice(0,8)}}l(Zs,"commitStyle");function Bs(t,e=!1){if(t.length===0)return null;if(e)return"style";let n=new Set(t.map(B)),s=l((...r)=>[...n].every(i=>r.includes(i)),"only");return s("doc")?"docs":s("test")?"test":s("ci")?"ci":s("lock","build")&&n.has("lock")?"build":null}l(Bs,"typeFromPaths");var Ae=/^(?:packages|apps|libs|services|crates|modules|plugins|cmd|internal|pkg|projects|components)\/([^/]+)\//;function Vs(t,e){if(t.length===0)return null;let n=new Map;for(let o of e){let a=ce.exec(o.subject.trim());if(!a?.[2])continue;let c=a[2];for(let u of o.files){let f=M(u).split("/");for(let p=1;p<=Math.min(f.length,4);p++){let m=f.slice(0,p).join("/"),b=n.get(m)??new Map;b.set(c,(b.get(c)??0)+1),n.set(m,b)}}}let s=new Map,r=0;for(let o of t){let a=M(o).split("/"),c=Ae.test(M(o))?2:1;for(let u=Math.min(a.length,4);u>=c;u--){let f=n.get(a.slice(0,u).join("/"));if(!f)continue;let p=[...f.values()].reduce((g,d)=>g+d,0),[m,b]=[...f.entries()].sort((g,d)=>d[1]-g[1])[0];b/p>=.5&&(s.set(m,(s.get(m)??0)+1),r++);break}}if(r>0){let[o,a]=[...s.entries()].sort((c,u)=>u[1]-c[1])[0];if(a/t.length>=.75)return o}let i=new Set(t.map(o=>Ae.exec(M(o))?.[1]??null));if(i.size===1){let o=[...i][0];if(o)return o}return null}l(Vs,"scopeFromPaths");var Ft=[[/^(?:fatal|crit(?:ical)?|panic|emerg(?:ency)?|alert|severe)$/i,"fatal"],[/^(?:err(?:or)?|e)$/i,"error"],[/^(?:warn(?:ing)?|w)$/i,"warn"],[/^(?:info|information|notice|i)$/i,"info"],[/^(?:debug|dbg|d|fine)$/i,"debug"],[/^(?:trace|verbose|finer|finest|v)$/i,"trace"]];function ue(t){if(typeof t=="number")return t>=60?"fatal":t>=50?"error":t>=40?"warn":t>=30?"info":t>=20?"debug":"trace";if(!t)return"unknown";for(let[e,n]of Ft)if(e.test(t))return n;return"unknown"}l(ue,"levelOf");var zt=[[/\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g,"<TS>"],[/\b\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\b/g,"<TIME>"],[/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi,"<UUID>"],[/\bhttps?:\/\/[^\s"'<>]+/g,"<URL>"],[/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g,"<EMAIL>"],[/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b/g,"<IP>"],[/\b0x[0-9a-f]+\b/gi,"<HEX>"],[/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{12,}\b/gi,"<HEX>"],[/(?<![\w.])-?\d+(?:\.\d+)?(?:ms|s|m|h|kb|mb|gb|b|%)?\b/gi,"<NUM>"]];function Zt(t){let e=t;for(let[n,s]of zt)e=e.replace(n,s);return e}l(Zt,"mask");var Bt=/^\[?(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)\]?\s*/,Vt=/^([A-Z][a-z]{2}\s+\d{1,2}\s\d{2}:\d{2}:\d{2})\s+/,Wt=/^(?:\[\s*|<)?(FATAL|CRITICAL|CRIT|PANIC|SEVERE|ERROR|ERR|WARNING|WARN|NOTICE|INFO|DEBUG|TRACE|VERBOSE|[EWIDV])(?:\s*\]|>)?(?:\s*[:|-]\s*|\s+)/i;function Me(t){let e=Date.parse(t.replace(" ","T").replace(",","."));return Number.isNaN(e)?null:e}l(Me,"parseTime");function Ht(t){let e=t.trim();if(e.startsWith("{")&&e.endsWith("}"))try{let a=JSON.parse(e),c=a.msg??a.message??a.event??a.text??a.log;if(typeof c=="string"){let u=a.level??a.severity??a.lvl??a.levelname,f=a.time??a.timestamp??a.ts??a["@timestamp"]??a.date,p=a.err??a.error,m=typeof p=="string"?p:p?.message;return{raw:t,message:m&&!c.includes(m)?`${c}: ${m}`:c,level:ue(typeof u=="string"||typeof u=="number"?u:void 0),time:typeof f=="number"?f>1e12?f:f*1e3:typeof f=="string"?Me(f):null,extra:0}}}catch{}let n=e,s=null,r=Bt.exec(n)??Vt.exec(n);r&&(s=Me(r[1]),n=n.slice(r[0].length));let i="unknown",o=Wt.exec(n);if(o)i=ue(o[1]),n=n.slice(o[0].length);else{let a=/\b(?:level|lvl|severity)[=:]\s*"?(\w+)/i.exec(n.slice(0,120)),c=/\b(FATAL|CRITICAL|ERROR|WARN(?:ING)?|INFO|DEBUG|TRACE)\b/.exec(n.slice(0,80));i=ue(a?.[1]??c?.[1])}return{raw:t,message:n,level:i,time:s,extra:0}}l(Ht,"parseLine");function Gt(t){return/^\s+\S/.test(t)||/^(?:Caused by:|Traceback \(most recent|\.\.\. \d+ more|During handling of the above)/.test(t)||/^\s*at\s+\S/.test(t)||/^(?:[a-z_][\w$]*\.)+[A-Z][\w$]*(?:Exception|Error|Throwable)\b/.test(t)}l(Gt,"isContinuation");var L="<*>",Ut=l(t=>/\d/.test(t),"hasDigit"),pe=class{static{l(this,"Drain")}root={children:new Map,clusters:[]};depth;st;maxChildren;nextId=1;all=[];constructor(e={}){this.depth=e.depth??4,this.st=e.similarity??.4,this.maxChildren=e.maxChildren??100}tokens(e){return Zt(e).split(/\s+/).filter(Boolean)}leaf(e){let n=String(e.length),s=this.root.children.get(n)??{children:new Map,clusters:[]};this.root.children.set(n,s);let r=Math.min(this.depth-2,e.length);for(let i=0;i<r;i++){let o=e[i],a=Ut(o)||o.startsWith("<")?L:o;!s.children.has(a)&&s.children.size>=this.maxChildren&&(a=L);let c=s.children.get(a);c||(c={children:new Map,clusters:[]},s.children.set(a,c)),s=c}return s}similarity(e,n){let s=0;for(let r=0;r<e.length;r++)e[r]===n[r]&&e[r]!==L&&s++;return s/e.length}add(e){let n=this.tokens(e.message);n.length===0&&n.push("<EMPTY>");let s=this.leaf(n),r=null,i=-1;for(let c of s.clusters){let u=this.similarity(c.template,n),f=c.template.filter(p=>p===L).length;(u>i||u===i&&r&&f>r.template.filter(p=>p===L).length)&&(r=c,i=u)}let o;if(r&&i>=this.st){o=r;for(let c=0;c<n.length;c++)o.template[c]!==n[c]&&o.template[c]!==L&&(o.template[c]=L)}else o={id:this.nextId++,template:n,count:0,levels:{},first:null,last:null,example:C(e.raw.trim(),300),values:new Map},e.firstExtra&&(o.exampleExtra=C(e.firstExtra.trim(),200)),s.clusters.push(o),this.all.push(o);o.count++,o.levels[e.level]=(o.levels[e.level]??0)+1,e.time!==null&&(o.first=o.first===null?e.time:Math.min(o.first,e.time),o.last=o.last===null?e.time:Math.max(o.last,e.time));let a=e.message.split(/\s+/).filter(Boolean);return a.length===o.template.length&&o.template.forEach((c,u)=>{if(c!==L&&!c.startsWith("<"))return;let f=o.values.get(u)??new Set;f.size<5&&f.add(C(a[u],40)),o.values.set(u,f)}),o}};function Us(t,e={}){let n=new fe(e);for(let s of t.replace(/\r\n/g,`
-`).split(`
-`))n.push(s);return n.finish()}l(Us,"summarizeLog");var fe=class{static{l(this,"LogReader")}drain;pending=null;lines=0;entries=0;levels={};first=null;last=null;constructor(e={}){this.drain=new pe(e)}push(e){if(this.lines++,e.trim()!==""){if(this.pending&&Gt(e)){this.pending.extra++,this.pending.extra===1&&(this.pending.firstExtra=e);return}this.flush(),this.pending=Ht(e)}}flush(){let e=this.pending;if(!e)return;this.pending=null,this.entries++;let n=e.level==="unknown"&&e.extra>0&&/error|exception|fail/i.test(e.message)?"error":e.level;this.levels[n]=(this.levels[n]??0)+1,e.time!==null&&(this.first=this.first===null?e.time:Math.min(this.first,e.time),this.last=this.last===null?e.time:Math.max(this.last,e.time)),this.drain.add({...e,level:n})}finish(){return this.flush(),{lines:this.lines,entries:this.entries,levels:this.levels,first:this.first,last:this.last,clusters:[...this.drain.all]}}},me=["fatal","error","warn","info","debug","trace","unknown"];function Ne(t){return me.find(e=>(t.levels[e]??0)>0)??"unknown"}l(Ne,"worstLevel");function qs(t){return[...t].sort((e,n)=>me.indexOf(Ne(e))-me.indexOf(Ne(n))||n.count-e.count)}l(qs,"rankClusters");function Ks(t){return t.template.join(" ")}l(Ks,"templateText");function Xs(t){let e=[],n=new Set,s=null;for(let r of t.replace(/\r\n/g,`
-`).split(`
-`)){if(s){r.includes(s)&&(s=null);continue}let i=/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)$/.exec(r);if(!i)continue;let o=i[2].trim(),a=/^(["'`])/.exec(o)?.[1];a&&(o.length===1||!o.slice(1).includes(a))&&(s=a),n.has(i[1])||(n.add(i[1]),e.push(i[1]))}return e}l(Xs,"envFileKeys");var $="([A-Z_][A-Z0-9_]*)",qt=[new RegExp(`process\\.env\\.${$}`,"g"),new RegExp(`process\\.env\\[\\s*['"\`]${$}['"\`]\\s*\\]`,"g"),new RegExp(`import\\.meta\\.env\\.${$}`,"g"),new RegExp(`Deno\\.env\\.get\\(\\s*['"\`]${$}['"\`]`,"g"),new RegExp(`Bun\\.env\\.${$}`,"g"),new RegExp(`os\\.environ\\[\\s*['"]${$}['"]\\s*\\]`,"g"),new RegExp(`os\\.environ\\.get\\(\\s*['"]${$}['"]`,"g"),new RegExp(`os\\.getenv\\(\\s*['"]${$}['"]`,"g"),new RegExp(`env\\(\\s*['"]${$}['"]`,"g"),new RegExp(`os\\.(?:Getenv|LookupEnv)\\(\\s*"${$}"`,"g"),new RegExp(`env::var(?:_os)?\\(\\s*"${$}"`,"g"),new RegExp(`env!\\(\\s*"${$}"`,"g"),new RegExp(`System\\.getenv\\(\\s*"${$}"`,"g"),new RegExp(`Environment\\.GetEnvironmentVariable\\(\\s*"${$}"`,"g"),new RegExp(`ENV\\[\\s*['"]${$}['"]\\s*\\]`,"g"),new RegExp(`ENV\\.fetch\\(\\s*['"]${$}['"]`,"g"),new RegExp(`getenv\\(\\s*['"]${$}['"]`,"g"),new RegExp(`\\$_(?:ENV|SERVER)\\[\\s*['"]${$}['"]\\s*\\]`,"g"),new RegExp(`System\\.get_env\\(\\s*"${$}"`,"g")],Kt=new RegExp(`\\$\\{${$}(?::?[-?=+][^}]*)?\\}`,"g"),Le=/\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|go|rs|java|kt|kts|scala|cs|rb|php|ex|exs|swift|dart)$/,_e=/(?:^|\/)(?:docker-compose[\w.-]*\.ya?ml|compose[\w.-]*\.ya?ml)$/;function Qs(t){return Le.test(t)||_e.test(t)}l(Qs,"scanTarget");function er(t,e){let n=new Set;if(Le.test(t))for(let s of qt)for(let r of e.matchAll(s))n.add(r[1]);if(_e.test(t))for(let s of e.matchAll(Kt))n.add(s[1]);return n}l(er,"envUsages");var tr=new Set(["NODE_ENV","PATH","HOME","USER","PWD","SHELL","TMPDIR","TEMP","TMP","CI","PORT","HOSTNAME","LANG","TERM","TZ","APPDATA","LOCALAPPDATA","USERPROFILE","GITHUB_ACTIONS","GITHUB_TOKEN","VERCEL","VERCEL_ENV","VERCEL_URL","NETLIFY","DEV","PROD","MODE","SSR","BASE_URL","DEBUG"]),nr=[".env.example",".env.sample",".env.template",".env.dist",".env.defaults","example.env",".env.local.example"],sr=[".env",".env.local",".env.development",".env.development.local"];var v=l(t=>t===void 0?void 0:Number.parseInt(t,10),"num"),F=String.raw`(?:[A-Za-z]:)?[^\s:()'"<>|*?]*?[\w-]\.[A-Za-z][\w]{0,9}`,Jt=l(t=>{let e=[],n=new RegExp(String.raw`^(${F})\((\d+),(\d+)\): (error|warning) ([A-Z]+\d+): (.*?)(?: \[[^\]]*\])?$`),s=new RegExp(String.raw`^(${F}):(\d+):(\d+) - (error|warning) (TS\d+): (.*)$`);for(let r of t){let i=n.exec(r)??s.exec(r);i&&e.push({kind:i[4]==="warning"?"warning":"error",source:i[5].startsWith("TS")?"tsc":"compiler",file:i[1],line:v(i[2]),col:v(i[3]),code:i[5],message:i[6].trim(),detail:[]})}return e},"tsc"),Yt=l(t=>{let e=[],n=null,s=new RegExp(`^(${F})$`),r=/^\s+(\d+):(\d+)\s+(error|warning)\s+(.+?)(?:\s{2,}([@\w/-]+))?$/;for(let i of t){if(s.test(i.trim())&&!i.startsWith(" ")){n=i.trim();continue}let o=r.exec(i);o&&n?e.push({kind:o[3]==="warning"?"warning":"error",source:"eslint",file:n,line:v(o[1]),col:v(o[2]),code:o[5],message:o[4].trim(),detail:[]}):i.trim()===""&&(n=null)}return e},"eslint"),Xt=l(t=>{let e=[],n=new RegExp(String.raw`^(${F}):(\d+):(\d+) (\S+)(?: .*)?━+$`);for(let s=0;s<t.length;s++){let r=n.exec(t[s]);if(!r)continue;let i="",o=!1;for(let a=s+1;a<Math.min(t.length,s+8);a++){let c=t[a].trim(),u=/^([×!ℹ])\s+(.+)$/.exec(c);if(u){i=u[2],o=u[1]==="!";break}}e.push({kind:o?"warning":"error",source:"biome",file:r[1],line:v(r[2]),col:v(r[3]),code:r[4],message:i||r[4],detail:[]})}return e},"biome"),Qt=l(t=>{let e=[],n=new RegExp(String.raw`^(${F}):(\d+):(?:(\d+):)?\s+(?:(error|warning|note|fatal error)\s*:\s*)?(.+)$`);for(let s of t){let r=n.exec(s);if(!r||r[4]==="note")continue;let i=r[5].trim();if(i.startsWith("- "))continue;let o=r[4]==="warning"||/^\w*Warning\b/.test(i),a,c=/^([A-Z]{1,4}\d{2,4})\s+(?:\[\*\]\s+)?(.+)$/.exec(i);c&&(a=c[1],i=c[2]);let u=/^(.+?)\s+\[([\w-]+)\]$/.exec(i);u&&(i=u[1],a=u[2]),e.push({kind:o?"warning":"error",source:"compiler",file:r[1].trim(),line:v(r[2]),col:v(r[3]),code:a,message:i,detail:[]})}return e},"colon"),en=l(t=>{let e=[],n=new RegExp(String.raw`^\s*(${F}):(\d+):(\d+) - (error|warning): (.+?)(?: \((\w+)\))?$`);for(let s of t){let r=n.exec(s);r&&!r[1].endsWith(".ts")&&!r[1].endsWith(".tsx")&&e.push({kind:r[4]==="warning"?"warning":"error",source:"pyright",file:r[1],line:v(r[2]),col:v(r[3]),code:r[6],message:r[5],detail:[]})}return e},"pyright"),tn=l(t=>{let e=[];for(let n=0;n<t.length;n++){let s=/^(error|warning)(?:\[(E\d+|[\w:]+)\])?: (.+)$/.exec(t[n]);if(!s||/^(?:could not compile|aborting due to|\d+ warnings? emitted|build failed)/.test(s[3]))continue;let r=t.slice(n+1,n+4).map(i=>/^\s*--> (.+?):(\d+):(\d+)$/.exec(i)).find(Boolean);r&&e.push({kind:s[1]==="warning"?"warning":"error",source:"rustc",file:r[1],line:v(r[2]),col:v(r[3]),code:s[2],message:s[3],detail:[]})}for(let n=0;n<t.length;n++){let s=/^thread '(.+?)' panicked at (.+?):(\d+):(\d+):$/.exec(t[n]),r=/^thread '(.+?)' panicked at '(.*)', (.+?):(\d+):(\d+)$/.exec(t[n]);if(s){let i=t.slice(n+1,n+5).filter(o=>o.trim()&&!/^note: /.test(o));e.push({kind:"test",source:"cargo test",test:s[1],file:s[2],line:v(s[3]),col:v(s[4]),message:i[0]?.trim()??"panicked",detail:i.slice(1,4).map(o=>o.trim())})}else r&&e.push({kind:"test",source:"cargo test",test:r[1],file:r[3],line:v(r[4]),col:v(r[5]),message:r[2],detail:[]})}return e},"rust"),nn=l(t=>{let e=[];for(let n=0;n<t.length;n++){let s=/^\s*--- FAIL: (\S+)/.exec(t[n]);if(!s)continue;let r=[],i,o;for(let a=n+1;a<t.length&&a<n+20;a++){let c=t[a];if(/^\s*--- (?:FAIL|PASS|SKIP):|^(?:FAIL|ok|PASS)\b|^=== RUN/.test(c))break;let u=/^\s+(\S+\.go):(\d+): (.*)$/.exec(c);u&&!i?(i=u[1],o=v(u[2]),r.push(u[3])):c.trim()&&r.push(c.trim())}e.push({kind:"test",source:"go test",test:s[1],file:i,line:o,message:r[0]??"failed",detail:r.slice(1,5)})}for(let n=0;n<t.length;n++){if(!/^panic: /.test(t[n]))continue;let s=t.slice(n+1,n+30).map(r=>/^\s+(\S+\.go):(\d+)/.exec(r)).find(r=>r&&!r[1].includes("/runtime/"));e.push({kind:"error",source:"go",file:s?.[1],line:v(s?.[2]),message:t[n].trim(),detail:[]})}return e},"goTest"),sn=l(t=>{let e=[],n=new Map;for(let s=0;s<t.length;s++){let r=/^_{3,} (.+?) _{3,}$/.exec(t[s]);if(!r)continue;let i=[],o,a;for(let c=s+1;c<t.length;c++){let u=t[c];if(/^_{3,} .+ _{3,}$/.test(u)||/^={3,}/.test(u))break;let f=/^E\s+(.*)$/.exec(u);f&&f[1].trim()&&i.push(f[1].trim());let p=/^(\S+\.py):(\d+): (\w+)$/.exec(u);p&&(o=p[1],a=v(p[2]))}n.set(r[1].replace(/^(?:ERROR (?:at|collecting) )/,""),{detail:i,file:o,line:a})}for(let s of t){let r=/^(FAILED|ERROR) (\S+?)(?:::(\S+))?(?: - (.*))?$/.exec(s);if(!r)continue;let i=r[3]??r[2],o=i.split("::").pop().replace(/\[.*\]$/,""),a=n.get(i.replace(/::/g,"."))??n.get(o)??[...n.entries()].find(([c])=>c.endsWith(o))?.[1];e.push({kind:r[1]==="ERROR"?"error":"test",source:"pytest",test:r[3]?`${r[2]}::${r[3]}`:r[2],file:a?.file??r[2],line:a?.line,message:(r[4]??a?.detail[0]??"failed").trim(),detail:(a?.detail??[]).filter(c=>c!==r[4]).slice(0,4)})}return e},"pytest"),rn=/error|expected|received|assert|to(?:Be|Equal|Match|Contain|Throw)|should|❯|^\s*at\s|\bdiff\b|^[-+] /i,on=l(t=>{let e=[],n;for(let s=0;s<t.length;s++){let r=t[s],i=/^\s*FAIL\s+(\S+)\s*$/.exec(r);i&&(n=i[1]);let o=/^\s*FAIL\s+(\S+?)\s+>\s+(.+)$/.exec(r),a=/^\s*● (?!Console\b)(.+)$/.exec(r);if(!o&&!a)continue;let c=o?o[2].trim():a[1].replace(/ › /g," > "),u=o?o[1]:n,f=[],p;for(let m=s+1;m<t.length&&m<s+40;m++){let b=t[m];if(/^\s*FAIL\s|^\s*● |^ ?⎯{3,}|^\s*(?:Test Files|Tests|Test Suites):/.test(b))break;let g=/(?:❯|at)\s+(?:.*?\()?((?:[A-Za-z]:)?[^\s()]+?\.[cm]?[jt]sx?):(\d+):(\d+)\)?\s*$/.exec(b);g&&!p&&!/node_modules|node:internal/.test(g[1])&&(p={file:g[1],line:v(g[2]),col:v(g[3])});let d=b.trim();d&&rn.test(d)&&!/node_modules|node:internal/.test(d)&&!/^at\s/.test(d)&&f.push(d)}e.push({kind:"test",source:o?"vitest":"jest",test:c,file:p?.file??u,line:p?.line,col:p?.col,message:f[0]??"failed",detail:f.slice(1,5)})}return e},"jsTests"),an=l(t=>{let e=[];for(let n=0;n<t.length;n++){if(!/^Traceback \(most recent call last\):/.test(t[n]))continue;let s,r,i=n+1;for(;i<t.length;i++){let a=/^\s+File "(.+?)", line (\d+)/.exec(t[i]);if(a){/site-packages|<frozen/.test(a[1])||(s=a[1],r=v(a[2]));continue}if(/^\S/.test(t[i]))break}let o=t[i]?.trim();o&&e.push({kind:"error",source:"python",file:s,line:r,message:o,detail:[]})}return e},"traceback"),ln=l(t=>{let e=[];for(let n of t){let s=/^\[ERROR\] (.+?\.(?:java|kt|scala|groovy)):\[(\d+),(\d+)\] (.+)$/.exec(n);if(s){e.push({kind:"error",source:"maven",file:s[1],line:v(s[2]),col:v(s[3]),message:s[4],detail:[]});continue}let r=/^e: (?:file:\/\/)?(.+?\.kts?):(\d+):(\d+) (.+)$/.exec(n);if(r){e.push({kind:"error",source:"kotlin",file:r[1],line:v(r[2]),col:v(r[3]),message:r[4],detail:[]});continue}let i=/^\[ERROR\]\s+(?:Failures|Errors)?:?\s*([\w.$]+)\.(\w+):(\d+)\s+(.+)$/.exec(n);i&&e.push({kind:"test",source:"maven",test:`${i[1]}.${i[2]}`,message:i[4],detail:[]});let o=/^([\w.$]+) > (.+?) FAILED$/.exec(n.trim());o&&e.push({kind:"test",source:"gradle",test:`${o[1]} > ${o[2]}`,message:"failed",detail:[]})}return e},"jvm"),cn=l(t=>{let e=[];for(let n=0;n<t.length;n++){let s=/^\s*Failed (\S+) \[/.exec(t[n]);if(!s)continue;let r=[];for(let i=n+1;i<t.length&&i<n+12;i++){let o=t[i].trim();if(/^(?:Failed|Passed) \S+ \[/.test(o))break;o&&o!=="Error Message:"&&o!=="Stack Trace:"&&r.push(o)}e.push({kind:"test",source:"dotnet",test:s[1],message:r[0]??"failed",detail:r.slice(1,4)})}return e},"dotnetTest"),un=l(t=>t.map(e=>/^##\[(error|warning)\](.*)$/.exec(e.trim())).filter(e=>!!e).filter(e=>!/^Process completed with exit code/.test(e[2])).map(e=>({kind:e[1]==="warning"?"warning":"error",source:"actions",message:e[2].trim(),detail:[]})),"annotations"),pn=[Jt,Yt,Xt,en,Qt,tn,nn,sn,on,an,ln,cn,un];function fn(t){let e=[],n=/\b(?:error|failed|failure|fatal|exception|panic|cannot|could not|not found|denied|refused|timed? ?out)\b/i,s=/\b0 (?:errors?|failed|failures)\b|\bno errors?\b|warnings? as errors|--?\w*error/i;for(let r=0;r<t.length&&e.length<20;r++){let i=t[r].trim();!i||!n.test(i)||s.test(i)||e.push({kind:"error",source:"output",message:C(i,240),detail:t.slice(r+1,r+3).map(o=>o.trim()).filter(Boolean).map(o=>C(o,200))})}return e}l(fn,"generic");function ar(t,e={}){let n=te(t),s=new Set,r=[];for(let a of pn)for(let c of a(n)){c.file&&(c.file=e.root?$e(c.file,e.root):c.file.replace(/\\/g,"/"));let u=`${c.kind}|${c.file??""}|${c.line??""}|${c.test??""}|${c.message}`,f=`${c.file??""}|${c.line??""}|${c.message}`;s.has(u)||c.source==="compiler"&&s.has(f)||(s.add(u),s.add(f),r.push(c))}let i=new Set(r.filter(a=>a.kind==="test"&&a.file&&a.line).map(a=>`${a.file}|${a.line}`)),o=r.filter(a=>!(a.source==="compiler"&&i.has(`${a.file}|${a.line}`)));return o.length?o:fn(n)}l(ar,"extractFailures");function lr(t,e=15){return te(t).filter(s=>s.trim()!=="").slice(-e)}l(lr,"tail");function cr(t,e={}){let n=e.perFile??5,s=e.total??40,r=t.filter(p=>p.kind!=="warning"||e.warnings),i=[],o=0,a=0,c=r.filter(p=>p.kind==="test");for(let p of c){if(o>=s)break;let m=p.file?`${p.file}${p.line?`:${p.line}`:""}`:"";i.push(`\u2717 ${p.test??"test"}${m?`  (${m})`:""}`),i.push(`    ${C(p.message,300)}`);for(let b of p.detail.slice(0,3))i.push(`    ${C(b,200)}`);o++}let u=new Map;for(let p of r.filter(m=>m.kind!=="test")){let m=p.file??"";u.set(m,[...u.get(m)??[],p])}for(let[p,m]of u){if(o>=s)break;p&&i.push(p);for(let b of m.slice(0,n)){if(o>=s)break;let d=[b.line?`${b.line}${b.col?`:${b.col}`:""}`:"",b.kind==="warning"?"warning":"",b.code??""].filter(Boolean).join("  ");i.push(`  ${d?`${d}  `:""}${C(b.message,300)}`);for(let h of b.detail.slice(0,2))i.push(`      ${h}`);o++}m.length>n&&(i.push(`  \u2026 ${m.length-n} more`),a+=m.length-n)}let f=r.length-o-a;return f>0&&i.push(`\u2026 and ${f} more`),i.join(`
-`)}l(cr,"formatFailures");function ur(t){let e=t.filter(i=>i.kind==="error").length,n=t.filter(i=>i.kind==="test").length,s=t.filter(i=>i.kind==="warning").length;return[e?N(e,"error"):"",n?N(n,"failing test"):"",s?N(s,"warning"):""].filter(Boolean).join(", ")||"no failures found in the output"}l(ur,"countLine");function mr(t){let e=t.trim(),n,s,r=/^(?:[\w.-]+@)?([\w.-]+):(?!\/\/)(.+)$/.exec(e),i=/^(?:https?|ssh|git|git\+ssh):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/.exec(e);if(i)n=i[1],s=i[2];else if(r&&!/^[A-Za-z]$/.test(r[1]))n=r[1],s=r[2];else return null;let o=s.replace(/\.git\/?$/,"").replace(/\/+$/,"").split("/").filter(Boolean);if(o.length<2)return null;let a=o.pop(),c=o.join("/"),u=n.replace(/^ssh\./,"");return{host:u,owner:c,repo:a,web:`https://${u}/${c}/${a}`}}l(mr,"parseRemote");function dr(t){return!!t&&/(?:^|\.)github\.com$/i.test(t.host)}l(dr,"isGitHub");function gr(t){let e=t.split("\0"),n=[];for(let s=0;s<e.length;s++){let r=e[s];if(r.length<4)continue;let i={index:r[0],worktree:r[1],path:r.slice(3)};(i.index==="R"||i.index==="C")&&(i.from=e[++s]),n.push(i)}return n}l(gr,"parseStatusZ");var hr="%x1e%H%x1f%s%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%b%x1f";function br(t){let e=[];for(let n of t.split("")){if(!n.trim())continue;let s=n.split("");if(s.length<8)continue;let r=(s[7]??"").split(`
-`).map(i=>i.trim()).filter(Boolean);e.push({hash:s[0].trim(),subject:s[1]??"",author:s[2]??"",email:s[3]??"",date:s[4]??"",refs:(s[5]??"").split(",").map(i=>i.trim()).filter(Boolean),body:(s[6]??"").trim(),files:r})}return e}l(br,"parseLog");function xr(t){let e=new Map;for(let s of t){let r=/^(.*?)(\d+\.\d+\.\d+(?:[-+][\w.]+)?)$/.exec(s.trim());r&&e.set(r[1],(e.get(r[1])??0)+1)}let n=[...e.entries()].sort((s,r)=>r[1]-s[1])[0];return{prefix:n?n[0]:"v"}}l(xr,"tagStyle");function yr(t,e){if(!t.startsWith(e.prefix))return null;let n=t.slice(e.prefix.length);return/^\d+\.\d+\.\d+(?:[-+][\w.]+)?$/.test(n)?n:null}l(yr,"versionFromTag");function wr(t){let e=Buffer.from(t,"utf8"),n=[],s=0;for(;s<e.length;){let r=e.indexOf(10,s);if(r===-1)break;let i=e.subarray(s,r).toString("utf8");s=r+1;let o=/^\S+ \S+ (\d+)$/.exec(i);if(!o){i.trim()&&n.push(null);continue}let a=Number(o[1]);n.push(e.subarray(s,s+a).toString("utf8")),s+=a+1}return n}l(wr,"parseCatFileBatch");var Ie=/\.(?:[cm]?[jt]sx?|vue|svelte)$/;function mn(t,e){let n=new Set;if(Ie.test(t)){for(let s of e.matchAll(/(?:^|[\s;})])(?:import|export)\s+(?:type\s+)?(?:[^'"`;]*?\sfrom\s+)?['"]([^'"\n]+)['"]/g))n.add(s[1]);for(let s of e.matchAll(/\b(?:require|import)\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g))n.add(s[1]);for(let s of e.matchAll(/\bvi\.mock\s*\(\s*['"]([^'"\n]+)['"]/g))n.add(s[1])}else if(/\.pyi?$/.test(t)){for(let s of e.matchAll(/^\s*from\s+(\.*[\w.]*)\s+import\s+([^\n#]+)/gm)){let r=s[1];if(/^\.+$/.test(r))for(let i of s[2].replace(/[()]/g,"").split(","))n.add(`${r}${i.trim().split(/\s+/)[0]}`);else n.add(r)}for(let s of e.matchAll(/^\s*import\s+([\w.]+(?:\s*,\s*[\w.]+)*)/gm))for(let r of s[1].split(","))n.add(r.trim())}else if(t.endsWith(".go")){for(let s of e.matchAll(/^import\s+(?:\w+\s+)?"([^"]+)"/gm))n.add(s[1]);for(let s of e.matchAll(/^import\s*\(([\s\S]*?)\)/gm))for(let r of s[1].matchAll(/"([^"]+)"/g))n.add(r[1])}return[...n]}l(mn,"importSpecifiers");var dn=["",".ts",".tsx",".mts",".cts",".js",".jsx",".mjs",".cjs",".vue",".svelte","/index.ts","/index.tsx","/index.js","/index.jsx","/index.mjs"];function ge(t){let e=[];for(let n of t.split("/"))n===""||n==="."||(n===".."?e.pop():e.push(n));return e.join("/")}l(ge,"normalize");var _=l(t=>t.includes("/")?t.slice(0,t.lastIndexOf("/")):"","dirOf");function de(t,e){let n=ge(t);for(let r of dn){let i=(n+r).replace(/^\//,"");if(i&&e.has(i))return i}let s=/^(.*)\.(m|c)?jsx?$/.exec(n);if(s){for(let r of[`.${s[2]??""}ts`,".tsx"])if(e.has(s[1]+r))return s[1]+r}return null}l(de,"tryJs");function gn(t,e,n){let{files:s}=n;if(Ie.test(t)){if(e.startsWith(".")){let r=de(`${_(t)}/${e}`,s);return r?[r]:[]}for(let[r,i]of Object.entries(n.aliases??{})){let o=r.endsWith("*"),a=o?r.slice(0,-1):r;if(o?!e.startsWith(a):e!==r)continue;let c=o?e.slice(a.length):"";for(let u of i){let f=de(u.replace("*",c),s);if(f)return[f]}}for(let[r,i]of Object.entries(n.packages??{})){if(e!==r&&!e.startsWith(`${r}/`))continue;let o=e.slice(r.length).replace(/^\//,"");for(let a of o?[`${i}/src/${o}`,`${i}/${o}`]:[`${i}/src/index`,`${i}/index`,`${i}/src/main`]){let c=de(a,s);if(c)return[c]}}return[]}if(/\.pyi?$/.test(t)){let r=/^\.*/.exec(e)[0].length,i=e.slice(r).replace(/\./g,"/"),o=[];if(r>0){let a=_(t);for(let c=1;c<r;c++)a=_(a);o.push(a)}else o.push("","src",_(t));for(let a of o){let c=ge(a?`${a}/${i}`:i);if(c){for(let u of[`${c}.py`,`${c}/__init__.py`,`${c}.pyi`])if(s.has(u))return[u]}}return[]}if(t.endsWith(".go")&&n.goModule&&(e===n.goModule||e.startsWith(`${n.goModule}/`))){let r=e.slice(n.goModule.length).replace(/^\//,"");return[...s].filter(i=>i.endsWith(".go")&&!i.endsWith("_test.go")&&_(i)===r)}return[]}l(gn,"resolveImport");function $r(t,e){let n=new Map;for(let s of t){let r=new Set;for(let i of mn(s.path,s.text))for(let o of gn(s.path,i,e))o!==s.path&&r.add(o);if(s.path.endsWith(".go"))for(let i of e.files)i!==s.path&&i.endsWith(".go")&&!i.endsWith("_test.go")&&_(i)===_(s.path)&&r.add(i);n.set(s.path,r)}return n}l($r,"buildImportGraph");function Sr(t,e){let n=new Map;for(let[i,o]of t)for(let a of o){let c=n.get(a)??new Set;c.add(i),n.set(a,c)}let s=new Set(e),r=[...e];for(;r.length;){let i=r.pop();for(let o of n.get(i)??[])s.has(o)||(s.add(o),r.push(o))}return s}l(Sr,"dependents");function Er(t){try{let e=t.replace(/("(?:\\.|[^"\\])*")|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,(i,o)=>o??"").replace(/,\s*([}\]])/g,"$1"),n=JSON.parse(e),s=(n.compilerOptions?.baseUrl??".").replace(/^\.\/?/,"").replace(/\/$/,""),r={};for(let[i,o]of Object.entries(n.compilerOptions?.paths??{}))r[i]=o.map(a=>ge(s?`${s}/${a}`:a.replace(/^\.\//,"")));return r}catch{return{}}}l(Er,"tsconfigAliases");function Cr(t){let e={};for(let n of t)if(!(!n.path.endsWith("package.json")||n.path==="package.json"||n.path.includes("node_modules/")))try{let s=JSON.parse(n.text).name;typeof s=="string"&&s&&(e[s]=_(n.path))}catch{}return e}l(Cr,"workspacePackages");function jr(t){return/^\s*module\s+(\S+)/m.exec(t)?.[1]??null}l(jr,"goModulePath");var hn={ts:"TypeScript",tsx:"TypeScript",mts:"TypeScript",cts:"TypeScript",js:"JavaScript",jsx:"JavaScript",mjs:"JavaScript",cjs:"JavaScript",vue:"Vue",svelte:"Svelte",astro:"Astro",py:"Python",pyi:"Python",go:"Go",rs:"Rust",java:"Java",kt:"Kotlin",kts:"Kotlin",scala:"Scala",cs:"C#",fs:"F#",rb:"Ruby",php:"PHP",swift:"Swift",m:"Objective-C",c:"C",h:"C",cc:"C++",cpp:"C++",cxx:"C++",hpp:"C++",dart:"Dart",ex:"Elixir",exs:"Elixir",erl:"Erlang",hs:"Haskell",lua:"Lua",r:"R",jl:"Julia",sql:"SQL",sh:"Shell",bash:"Shell",zsh:"Shell",ps1:"PowerShell",html:"HTML",css:"CSS",scss:"CSS",sass:"CSS",less:"CSS",md:"Markdown",mdx:"Markdown",json:"JSON",yaml:"YAML",yml:"YAML",toml:"TOML",ipynb:"Notebook"},bn=new Set(["TypeScript","JavaScript","Vue","Svelte","Astro","Python","Go","Rust","Java","Kotlin","Scala","C#","F#","Ruby","PHP","Swift","Objective-C","C","C++","Dart","Elixir","Erlang","Haskell","Lua","R","Julia","SQL","Shell","PowerShell"]);function xn(t){let e=/\.([A-Za-z0-9]+)$/.exec(t);return e?hn[e[1].toLowerCase()]??null:/(?:^|\/)(?:Dockerfile|Makefile|justfile)$/.test(t)?"Build":null}l(xn,"languageOf");function Pr(t){let e=xn(t);return e!==null&&bn.has(e)}l(Pr,"isCode");function Tr(t){let e=t.replace(/\\/g,"/").split("/");return e.length===1?"(root)":/^(?:packages|apps|libs|services|crates|modules|plugins|cmd|internal|pkg|projects|components)$/.test(e[0])&&e.length>2?`${e[0]}/${e[1]}`:e[0]}l(Tr,"areaOf");var De=l(async(t,e)=>{try{return JSON.parse(await t.read(e))}catch{return null}},"readJson"),j=l(async(t,e)=>await t.exists(e)?t.read(e).catch(()=>""):"","readText"),R=l(async(t,e)=>{for(let n of e)if(await t.exists(n))return n;return null},"any");async function yn(t){let e=await De(t,"package.json");if(!e)return null;let n="npm",s=typeof e.packageManager=="string"?/^(npm|pnpm|yarn|bun)@/.exec(e.packageManager)?.[1]:null;s?n=s:await t.exists("pnpm-lock.yaml")?n="pnpm":await t.exists("yarn.lock")?n="yarn":(await t.exists("bun.lock")||await t.exists("bun.lockb"))&&(n="bun");let r=e.scripts??{},i={...e.dependencies??{},...e.devDependencies??{}},o=l(x=>x in i,"has"),a=l(x=>`${n} run ${x}`,"run"),c=l((x,k)=>n==="pnpm"?`pnpm exec ${x} ${k}`:n==="yarn"?`yarn ${x} ${k}`:n==="bun"?`bunx ${x} ${k}`:`npx --no-install ${x} ${k}`,"exec"),u=l((...x)=>x.find(k=>typeof r[k]=="string"&&r[k].trim()!==""),"script"),f=[],p=l((x,k,w,S)=>f.push({task:x,ecosystem:"node",label:k,command:w,via:S}),"add"),m=l((x,...k)=>{let w=u(...k);return w&&p(x,`${n} run ${w}`,a(w),"script"),!!w},"fromScript"),b=o("@biomejs/biome")||await R(t,["biome.json","biome.jsonc"])!==null,g=o("prettier")&&(await R(t,[".prettierrc",".prettierrc.json",".prettierrc.yaml",".prettierrc.yml",".prettierrc.js",".prettierrc.cjs",".prettierrc.mjs","prettier.config.js","prettier.config.mjs","prettier.config.cjs",".prettierrc.toml"])!==null||"prettier"in e),d=o("eslint")&&await R(t,["eslint.config.js","eslint.config.mjs","eslint.config.cjs","eslint.config.ts",".eslintrc",".eslintrc.js",".eslintrc.cjs",".eslintrc.json",".eslintrc.yml",".eslintrc.yaml"])!==null;m("format","format","fmt","format:write","prettier:write")||(b&&o("@biomejs/biome")?p("format","biome format",c("biome","format --write ."),"tool"):g&&p("format","prettier",c("prettier","--write ."),"tool")),m("format-check","format:check","fmt:check","check:format","prettier:check","format-check")||(b&&o("@biomejs/biome")?p("format-check","biome format",c("biome","format ."),"tool"):g&&p("format-check","prettier --check",c("prettier","--check ."),"tool"));let h=u("lint");if(h?p("lint",`${n} run lint`,a("lint"),"script"):b&&o("@biomejs/biome")?p("lint","biome lint",c("biome","lint ."),"tool"):d&&p("lint","eslint",c("eslint","."),"tool"),!m("lint-fix","lint:fix","lint-fix","fix","lint:write")){let x=h?r[h]:"",k=l(w=>n==="npm"?` -- ${w}`:` ${w}`,"extra");/^\s*eslint\b/.test(x)?p("lint-fix",`${n} run lint --fix`,a("lint")+k("--fix"),"script"):/^\s*biome\s+(?:lint|check)\b/.test(x)?p("lint-fix",`${n} run lint --write`,a("lint")+k("--write"),"script"):b&&o("@biomejs/biome")?p("lint-fix","biome lint --write",c("biome","lint --write ."),"tool"):d&&p("lint-fix","eslint --fix",c("eslint",". --fix"),"tool")}return m("typecheck","typecheck","type-check","types","check-types","check:types","types:check","tsc","lint:types")||o("typescript")&&await t.exists("tsconfig.json")&&p("typecheck","tsc --noEmit",c("tsc","--noEmit"),"tool"),u("test")&&!/no test specified/.test(r.test??"")&&p("test",`${n} test`,n==="npm"?"npm test":`${n} test`,"script"),m("build","build"),p("install",`${n} install`,`${n} install`,"tool"),{pm:n,cmds:f}}l(yn,"node");async function wn(t,e){if(!await R(t,["pyproject.toml","setup.py","setup.cfg","requirements.txt","Pipfile"]))return null;let s=await j(t,"pyproject.toml"),r=[s,await j(t,"setup.cfg"),await j(t,"requirements.txt"),await j(t,"requirements-dev.txt"),await j(t,"dev-requirements.txt"),await j(t,"requirements/dev.txt"),await j(t,"Pipfile")].join(`
-`),i=l(g=>new RegExp(`(?:^|[\\s"'\\[,])${g}(?:[\\s"'<>=!~;\\[,\\]]|$)`,"m").test(r),"mentions"),o="";await t.exists("uv.lock")?o="uv run ":await t.exists("poetry.lock")||/\[tool\.poetry\]/.test(s)?o="poetry run ":await t.exists("pdm.lock")?o="pdm run ":await t.exists("Pipfile")?o="pipenv run ":await t.exists(".venv/bin")?o=".venv/bin/":await t.exists(".venv/Scripts")&&(o=".venv/Scripts/");let a=e==="win32"?"python":"python3",c=l((g,d)=>o&&!o.startsWith(".venv")?`${o}${g} ${d}`:o?`${o}${g} ${d}`:`${a} -m ${g} ${d}`,"mod"),u=[],f=l((g,d,h)=>u.push({task:g,ecosystem:"python",label:d,command:h.trim(),via:"tool"}),"add");if(i("ruff")||await R(t,["ruff.toml",".ruff.toml"])!==null||/\[tool\.ruff/.test(s)?(f("format","ruff format",c("ruff","format .")),f("format-check","ruff format --check",c("ruff","format --check .")),f("lint","ruff check",c("ruff","check .")),f("lint-fix","ruff check --fix",c("ruff","check --fix ."))):((i("black")||/\[tool\.black\]/.test(s))&&(f("format","black",c("black",".")),f("format-check","black --check",c("black","--check ."))),(i("flake8")||await t.exists(".flake8"))&&f("lint","flake8",c("flake8","."))),/\[tool\.mypy\]/.test(s)||await t.exists("mypy.ini")||/\[mypy\]/.test(r)||i("mypy")){let g=/^\s*files\s*=/m.test(r)?"":await t.exists("src")?"src":".";f("typecheck","mypy",c("mypy",g))}else(await t.exists("pyrightconfig.json")||/\[tool\.pyright\]/.test(s))&&f("typecheck","pyright",`${o.startsWith(".venv")||!o?"":o}pyright`);return i("pytest")||/\[tool\.pytest/.test(s)||await R(t,["pytest.ini","conftest.py","tests/conftest.py"])!==null?f("test","pytest",c("pytest","-q")):(await t.exists("tests")||await t.exists("test"))&&f("test","unittest",`${o.startsWith(".venv")?`${o}python`:a} -m unittest discover`),o==="uv run "?f("install","uv sync","uv sync"):o==="poetry run "?f("install","poetry install","poetry install"):await t.exists("requirements.txt")&&f("install","pip install",`${a} -m pip install -r requirements.txt`),u}l(wn,"python");async function kn(t){if(!await t.exists("Cargo.toml"))return null;let e=l((n,s,r)=>({task:n,ecosystem:"rust",label:s,command:r,via:"tool"}),"c");return[e("format","cargo fmt","cargo fmt"),e("format-check","cargo fmt --check","cargo fmt --check"),e("lint","cargo clippy","cargo clippy --all-targets"),e("lint-fix","cargo clippy --fix","cargo clippy --fix --allow-dirty --allow-staged --all-targets"),e("test","cargo test","cargo test"),e("build","cargo build","cargo build")]}l(kn,"rust");async function vn(t){if(!await t.exists("go.mod"))return null;let e=l((s,r,i,o={})=>({task:s,ecosystem:"go",label:r,command:i,via:"tool",...o}),"c"),n=[e("format","go fmt","go fmt ./..."),e("format-check","gofmt -l","gofmt -l .",{failWhenOutput:{ignore:"^(?:vendor|testdata)/"}}),e("lint","go vet","go vet ./..."),e("test","go test","go test ./..."),e("build","go build","go build ./...")];return await R(t,[".golangci.yml",".golangci.yaml",".golangci.toml",".golangci.json"])&&(n.push(e("lint","golangci-lint","golangci-lint run")),n.push(e("lint-fix","golangci-lint --fix","golangci-lint run --fix"))),n}l(vn,"go");async function $n(t){if(!await R(t,["deno.json","deno.jsonc"])||await t.exists("package.json"))return null;let e=l((n,s,r)=>({task:n,ecosystem:"deno",label:s,command:r,via:"tool"}),"c");return[e("format","deno fmt","deno fmt"),e("format-check","deno fmt --check","deno fmt --check"),e("lint","deno lint","deno lint"),e("test","deno test","deno test")]}l($n,"deno");async function Sn(t){let e=l((s,r,i,o)=>({task:r,ecosystem:s,label:i,command:o,via:"tool"}),"c");if(await t.exists("pom.xml")){let s=await t.exists("mvnw")?"./mvnw":"mvn",r=await j(t,"pom.xml"),i=[e("maven","test","mvn test",`${s} -q -B test`),e("maven","build","mvn package",`${s} -q -B -DskipTests package`)];return/spotless-maven-plugin/.test(r)&&(i.push(e("maven","format","spotless:apply",`${s} -q -B spotless:apply`)),i.push(e("maven","format-check","spotless:check",`${s} -q -B spotless:check`))),i}let n=await R(t,["build.gradle.kts","build.gradle"]);if(n){let s=await t.exists("gradlew")?"./gradlew":"gradle",r=await j(t,n),i=[e("gradle","test","gradle test",`${s} test`),e("gradle","build","gradle assemble",`${s} assemble`)];return/spotless/.test(r)&&(i.push(e("gradle","format","spotlessApply",`${s} spotlessApply`)),i.push(e("gradle","format-check","spotlessCheck",`${s} spotlessCheck`))),i}return null}l(Sn,"jvm");async function En(t){if(!(await t.list(".").catch(()=>[])).some(s=>/\.(?:sln|slnx|csproj|fsproj|vbproj)$/.test(s.name)))return null;let n=l((s,r,i)=>({task:s,ecosystem:"dotnet",label:r,command:i,via:"tool"}),"c");return[n("format","dotnet format","dotnet format"),n("format-check","dotnet format --verify-no-changes","dotnet format --verify-no-changes"),n("build","dotnet build","dotnet build"),n("test","dotnet test","dotnet test")]}l(En,"dotnet");async function Cn(t){if(!await t.exists("Gemfile"))return null;let e=`${await j(t,"Gemfile")}
-${await j(t,"Gemfile.lock")}`,n=l((r,i,o)=>({task:r,ecosystem:"ruby",label:i,command:o,via:"tool"}),"c"),s=[];return/\brubocop\b/.test(e)&&(s.push(n("lint","rubocop","bundle exec rubocop")),s.push(n("lint-fix","rubocop -a","bundle exec rubocop -a"))),await t.exists("spec")&&/\brspec\b/.test(e)?s.push(n("test","rspec","bundle exec rspec")):await t.exists("test")&&s.push(n("test","rake test","bundle exec rake test")),s.push(n("install","bundle install","bundle install")),s}l(Cn,"ruby");async function jn(t){let e=await De(t,"composer.json");if(!e)return null;let n=e.scripts??{},s=l((i,o,a,c="tool")=>({task:i,ecosystem:"php",label:o,command:a,via:c}),"c"),r=[];return"test"in n?r.push(s("test","composer test","composer test","script")):await R(t,["phpunit.xml","phpunit.xml.dist"])&&r.push(s("test","phpunit","vendor/bin/phpunit")),await R(t,["phpstan.neon","phpstan.neon.dist"])&&r.push(s("lint","phpstan","vendor/bin/phpstan analyse")),await R(t,[".php-cs-fixer.php",".php-cs-fixer.dist.php"])&&(r.push(s("format","php-cs-fixer","vendor/bin/php-cs-fixer fix")),r.push(s("format-check","php-cs-fixer --dry-run","vendor/bin/php-cs-fixer fix --dry-run --diff"))),r.push(s("install","composer install","composer install")),r}l(jn,"php");var Rn={test:"test",tests:"test",lint:"lint",fmt:"format",format:"format",typecheck:"typecheck","type-check":"typecheck",build:"build"};function An(t,e){let n=e==="make"?/^([A-Za-z0-9][\w.-]*)\s*:(?!=)/gm:/^@?([A-Za-z0-9][\w-]*)(?:\s+[^:\n]*)?:(?!=)/gm;return[...new Set([...t.matchAll(n)].map(s=>s[1]))]}l(An,"runnerTargets");async function Pn(t){let e=[];for(let[n,s]of[["Makefile","make"],["makefile","make"],["justfile","just"],["Justfile","just"]]){if(!await t.exists(n))continue;let r=An(await j(t,n),s);for(let i of r){let o=Rn[i];o&&e.push({task:o,ecosystem:s,label:`${s} ${i}`,command:`${s} ${i}`,via:"runner"})}break}return e}l(Pn,"runners");async function Lr(t,e="linux"){let n=[],s=[],r=null,i=await yn(t);i&&(n.push("node"),r=i.pm,s.push(...i.cmds));for(let[a,c]of[["deno",await $n(t)],["python",await wn(t,e)],["rust",await kn(t)],["go",await vn(t)],["jvm",await Sn(t)],["dotnet",await En(t)],["ruby",await Cn(t)],["php",await jn(t)]])c&&(n.push(a),s.push(...c));let o=new Set(s.map(a=>a.task));for(let a of await Pn(t))o.has(a.task)||(s.push(a),n.includes(a.ecosystem)||n.push(a.ecosystem));return{ecosystems:n,packageManager:r,commands:s}}l(Lr,"detectProject");function _r(t,e){return t.commands.filter(n=>n.task===e)}l(_r,"commandsFor");function Ir(t,e){return e===0?!1:e===127?!0:/: not found\s*$|command not found|is not recognized as an internal or external command|no such (?:command|subcommand)|not found in PATH|ENOENT|could not determine executable to run|Cannot find module ['"][^'"]*(?:biome|eslint|prettier|typescript|vitest|jest)|No module named (?:pytest|ruff|mypy|black|flake8)|error: no such command: `\w+`|executable file not found/i.test(t)}l(Ir,"looksMissing");function Oe(t){return t.split(/[^A-Za-z0-9]+/).flatMap(e=>e.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g)??[]).filter(Boolean)}l(Oe,"splitWords");function Tn(t){return/^[A-Z0-9]+$/.test(t)&&/[A-Z]/.test(t)&&t.length>1?"upper":/^[A-Z]/.test(t)?"capital":"lower"}l(Tn,"styleOf");function J(t,e){return e==="upper"?t.toUpperCase():e==="capital"?t.charAt(0).toUpperCase()+t.slice(1).toLowerCase():t.toLowerCase()}l(J,"applyStyle");function Y(t){let e=t.toLowerCase();return/(?:s|x|z|ch|sh)$/.test(e)?`${t}es`:/[^aeiou]y$/.test(e)?`${t.slice(0,-1)}ies`:`${t}s`}l(Y,"pluralize");function Fe(t){let e=[],n=/([_-]*)([A-Za-z0-9]+)/g;for(let s of t.matchAll(n))(s[2].match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g)??[]).forEach((i,o)=>{e.push({sep:o===0?s[1]:"",word:i})});return e}l(Fe,"pieces");function Fr(t){if(/\.(?:py|pyi|rb|rs|ex|exs|sql|erl|lua)$/.test(t))return"snake";if(/\.(?:css|scss|sass|less|styl)$/.test(t))return"kebab"}l(Fr,"loneStyleFor");function zr(t,e,n=!0){let s=Oe(t),r=Oe(e);if(s.length===0||r.length===0)throw new Error("Both names need at least one letter or digit");return{from:s,to:r,plurals:n,toTyped:e}}l(zr,"renameRule");function Mn(t,e){let n=Fe(t),s=e.from.map(p=>p.toLowerCase()),r=Y(s[s.length-1]),i=/[A-Z]/.test(t)&&!/[a-z]/.test(t),o=n.slice(1).find(p=>p.sep)?.sep??"",a=!1,c=[];for(let p=0;p<n.length;){let m=!1;if(!(p+s.length<=n.length&&s.every((w,S)=>{let P=n[p+S];if(S>0&&P.sep!==n[p+1].sep)return!1;let E=P.word.toLowerCase();return E===w?!0:S===s.length-1&&e.plurals!==!1&&E===r?(m=!0,!0):!1}))){c.push(n[p]),p++;continue}a=!0;let g=n.slice(p,p+s.length),d=g.map(w=>Tn(w.word)),h=i||d.every(w=>w==="upper"),y=g.length===n.length,x,k;if(h)x=e.to.map(w=>w.toUpperCase()),k=(g.length>1?g[1].sep:o)||"_";else if(y&&s.length===1&&e.toTyped&&d[0]==="lower"){let w=e.loneStyle==="snake"?"_":e.loneStyle==="kebab"?"-":null,S=w?e.to.map((E,T)=>({sep:T===0?"":w,word:E.toLowerCase()})):/\s/.test(e.toTyped.trim())?e.to.map((E,T)=>({sep:"",word:T===0?E:J(E,"capital")})):Fe(e.toTyped);x=S.map((E,T)=>T===0?E.word.toLowerCase():E.word),k="";let P=S.map(E=>E.sep);m&&(x[x.length-1]=Y(x[x.length-1])),x.forEach((E,T)=>{c.push({sep:T===0?g[0].sep:P[T],word:E})}),p+=s.length;continue}else k=g.length>1?g[1].sep:o,x=e.to.map((w,S)=>S===0?J(w,d[0]):k===""?J(w,"capital"):J(w,d[Math.min(S,d.length-1)]));m&&(x[x.length-1]=h?Y(x[x.length-1]).toUpperCase():Y(x[x.length-1])),x.forEach((w,S)=>{c.push({sep:S===0?g[0].sep:k,word:w})}),p+=s.length}if(!a)return null;let u=/^[_-]*/.exec(t)[0],f=c.map((p,m)=>m===0?p.word:p.sep+p.word).join("");return u+f}l(Mn,"renameToken");var Nn=/[A-Za-z0-9]+(?:[_-]+[A-Za-z0-9]+)*/g;function ze(t,e){let n=new Map,s=0,r=e.from[0].toLowerCase();return t.toLowerCase().includes(r)?{text:t.replace(Nn,o=>{if(!o.toLowerCase().includes(r))return o;let a=Mn(o,e);if(a===null||a===o)return o;s++;let c=n.get(o);return c?c.count++:n.set(o,{to:a,count:1}),a}),count:s,changes:n}:{text:t,count:s,changes:n}}l(ze,"renameInText");function Zr(t,e){return t.split("/").map(n=>{let s=n.indexOf(".",1),r=s===-1?n:n.slice(0,s),i=s===-1?"":n.slice(s);return ze(r,e).text+i}).join("/")}l(Zr,"renamePath");function Br(t,e){let n={...e,from:e.to,to:["x"],toTyped:"x"};return ze(t,n).count}l(Br,"existingUses");var Ln=/(?:^|\/)(?:examples?|samples?|demos?|playgrounds?|fixtures?|benchmarks?|benchsuite|e2e)\//i;function Ve(t){return B(t)==="test"||Ln.test(t)}l(Ve,"isAuxiliary");var _n=new Set(["if","for","while","switch","catch","return","new","function","else","do","try","with","await","typeof","super","constructor"]),I=l(t=>(t[1]??"").length>0,"indented"),We=[{re:/^(\s*)(export\s+(?:default\s+)?)?(?:declare\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/,kind:"function",name:3,exported:l(t=>!!t[2],"exported")},{re:/^(\s*)(export\s+(?:default\s+)?)?(?:declare\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/,kind:"class",name:3,exported:l(t=>!!t[2],"exported")},{re:/^(\s*)(export\s+)?(?:declare\s+)?(?:interface|type|enum)\s+([A-Za-z_$][\w$]*)/,kind:"type",name:3,exported:l(t=>!!t[2],"exported")},{re:/^(\s*)(export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)/,kind:"function",name:3,exported:l(t=>!!t[2],"exported")},{re:/^()((?:module\.)?exports\.)([A-Za-z_$][\w$]*)\s*=(?!=)/,kind:"function",name:3,exported:l(()=>!0,"exported")},{re:/^()([A-Za-z_$][\w$]*(?:\.prototype)?)\.([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?function\b/,kind:"method",name:3,exported:l(()=>!0,"exported"),member:l(()=>!0,"member")},{re:/^(\s*)(export\s+)(?:const|let)\s+([A-Za-z_$][\w$]*)/,kind:"const",name:3,exported:l(()=>!0,"exported")},{re:/^(\s+)(?:(?:public|private|protected|static|readonly|async|override|get|set|abstract)\s+)*\*?([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\(([^)]*)\)\s*(?::\s*[^{;=]+)?\{\s*$/,kind:"method",name:2,exported:l(t=>!/^\s*(?:private|protected)\b/.test(t[0]),"exported"),member:l(()=>!0,"member")}],In=[{re:/^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/,kind:"function",name:2,exported:l((t,e)=>!e.startsWith("_"),"exported"),member:I},{re:/^(\s*)class\s+([A-Za-z_]\w*)/,kind:"class",name:2,exported:l((t,e)=>!e.startsWith("_"),"exported"),member:I}],Dn=[{re:/^func\s+\((?:\w+\s+)?\*?(\w+)(?:\[[^\]]*\])?\)\s+([A-Za-z_]\w*)\s*[([]/,kind:"method",name:2,exported:l((t,e)=>/^[A-Z]/.test(e),"exported"),member:l(()=>!0,"member")},{re:/^func\s+([A-Za-z_]\w*)\s*[([]/,kind:"function",name:1,exported:l((t,e)=>/^[A-Z]/.test(e),"exported")},{re:/^type\s+([A-Za-z_]\w*)\s+(?:struct|interface)\b/,kind:"type",name:1,exported:l((t,e)=>/^[A-Z]/.test(e),"exported")}],On=[{re:/^(\s*)(pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:const\s+)?(?:unsafe\s+)?(?:extern\s+"[^"]*"\s+)?fn\s+([A-Za-z_]\w*)/,kind:"function",name:3,exported:l(t=>!!t[2],"exported"),member:I},{re:/^(\s*)(pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait|union)\s+([A-Za-z_]\w*)/,kind:"type",name:3,exported:l(t=>!!t[2],"exported")},{re:/^(\s*)(pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*\{/,kind:"module",name:3,exported:l(t=>!!t[2],"exported")}],Fn=[{re:/^(\s*)((?:public|internal|private|protected|abstract|final|static|sealed|data|open|partial|inner)\s+)*(?:class|interface|enum|record|struct|object)\s+([A-Za-z_]\w*)/,kind:"class",name:3,exported:l(t=>!/\bprivate\b/.test(t[0]),"exported"),member:I},{re:/^(\s*)((?:public|private|internal|protected|override|suspend|inline|open|abstract)\s+)*fun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?([A-Za-z_]\w*)\s*\(/,kind:"function",name:3,exported:l(t=>!/\bprivate\b/.test(t[0]),"exported"),member:I},{re:/^(\s+)((?:public|private|protected|internal|static|final|abstract|override|virtual|async|synchronized)\s+)+[\w<>[\],.?\s]*?\b([A-Za-z_]\w*)\s*\([^;]*$/,kind:"method",name:3,exported:l(t=>/\b(?:public|internal)\b/.test(t[0]),"exported"),member:l(()=>!0,"member")}],zn=[{re:/^(\s*)def\s+(?:self\.)?([A-Za-z_]\w*[?!=]?)/,kind:"function",name:2,exported:l(()=>!0,"exported"),member:I},{re:/^(\s*)(?:class|module)\s+([A-Z][\w:]*)/,kind:"class",name:2,exported:l(()=>!0,"exported")}],Zn=[{re:/^(\s*)(?:(?:public|private|protected|static|final|abstract)\s+)*function\s+([A-Za-z_]\w*)/,kind:"function",name:2,exported:l(t=>!/\bprivate\b/.test(t[0]),"exported"),member:I},{re:/^(\s*)(?:(?:abstract|final)\s+)?(?:class|interface|trait|enum)\s+([A-Za-z_]\w*)/,kind:"class",name:2,exported:l(()=>!0,"exported")}];function Bn(t){let e=/\.([A-Za-z0-9]+)$/.exec(t)?.[1]?.toLowerCase()??"";return["ts","tsx","js","jsx","mjs","cjs","mts","cts","vue","svelte"].includes(e)?We:e==="py"||e==="pyi"?In:e==="go"?Dn:e==="rs"?On:["java","kt","kts","cs","scala"].includes(e)?Fn:e==="rb"?zn:e==="php"?Zn:null}l(Bn,"patternsFor");function Vn(t){return C(t.trim().replace(/\s*\{\s*$/,"").replace(/\s*=>\s*\{?\s*$/," =>").replace(/:\s*$/,"").replace(/\s+/g," "),140)}l(Vn,"signatureOf");function Ur(t,e){let n=new Map;for(let o of e.matchAll(/[A-Za-z_$][\w$]*/g))n.set(o[0],(n.get(o[0])??0)+1);let s=Bn(t),r=[],i=new Set;if(s){let o=e.split(/\r?\n/),a=!1;for(let c=0;c<o.length;c++){let u=o[c];if(a){u.includes("*/")&&(a=!1);continue}if(/^\s*\/\*/.test(u)&&!u.includes("*/")){a=!0;continue}if(!(/^\s*(?:\/\/|#|\*)/.test(u)&&!/^\s*#\[/.test(u)))for(let f of s){let p=f.re.exec(u);if(!p)continue;let m=p[f.name];if(_n.has(m))break;/^\s/.test(u)||i.add(r.length),r.push({name:m,kind:f.kind,line:c+1,signature:Vn(u),exported:f.exported(p,m),member:f.member?.(p)??!1});break}}}return s===We&&!/^\s*export\s/m.test(e)&&/\b(?:module\.)?exports\b/.test(e)&&r.forEach((o,a)=>{i.has(a)&&!o.member&&(o.exported=!0)}),{path:t,defs:r,idents:n}}l(Ur,"extractSymbols");var Ze=new Set(["main","init","run","get","set","test","it","describe","setup","teardown","toString","render","handler","default","index","config","options","props","Props","State","Error","value","name","data","type","id","self","this","new","call","apply","update","create","delete","close","open","start","stop","load","save","parse","format"]);function Wn(t,e,n={}){let s=n.damping??.85,r=t.length,i=new Map;if(r===0)return i;let o=new Set((n.focus??[]).filter(u=>t.includes(u))),a=new Map(t.map(u=>[u,o.size?o.has(u)?.5/o.size+.5/r:.5/r:1/r]));for(let u of t)i.set(u,1/r);let c=new Map;for(let u of t){let f=0;for(let p of e.get(u)?.values()??[])f+=p;c.set(u,f)}for(let u=0;u<(n.iterations??40);u++){let f=0;for(let m of t)c.get(m)||(f+=i.get(m));let p=new Map(t.map(m=>[m,(1-s+s*f)*a.get(m)]));for(let m of t){let b=c.get(m);if(!b)continue;let g=i.get(m);for(let[d,h]of e.get(m))p.set(d,p.get(d)+s*g*h/b)}for(let m of t)i.set(m,p.get(m))}return i}l(Wn,"pageRank");var Be=l(t=>t.includes("/")?t.slice(0,t.lastIndexOf("/")):"","dirOf");function qr(t,e={}){let n=new Map;for(let c of t)for(let u of c.defs)u.member&&n.set(u.name,(n.get(u.name)??0)+1);let s=new Map;for(let c of t)for(let u of c.defs){if(u.name.length<3||Ze.has(u.name)||!u.exported||u.member&&(u.name.length<5||n.get(u.name)>1))continue;let f=s.get(u.name)??new Set;f.add(c.path),s.set(u.name,f)}for(let[c,u]of s)u.size>5&&s.delete(c);let r=new Map;for(let c of t)if(c.path.endsWith(".go"))for(let u of c.defs){if(u.exported||u.name.length<3||Ze.has(u.name))continue;let f=`${Be(c.path)}\0${u.name}`,p=r.get(f)??new Set;p.add(c.path),r.set(f,p)}let i=new Map,o=new Map;for(let c of t){let u=new Map,f=Ve(c.path),p=f?.25:1;for(let[m,b]of c.idents){let g=s.get(m)??(c.path.endsWith(".go")?r.get(`${Be(c.path)}\0${m}`):void 0);if(g)for(let d of g){if(d===c.path||(u.set(d,(u.get(d)??0)+p*Math.sqrt(b)/g.size),f))continue;let h=`${d}\0${m}`,y=o.get(h)??new Set;y.add(c.path),o.set(h,y)}}i.set(c.path,u)}let a=Wn(t.map(c=>c.path),i,e);return t.map(c=>({path:c.path,rank:a.get(c.path)??0,defs:c.defs.map(u=>({def:u,usedBy:o.get(`${c.path}\0${u.name}`)?.size??0}))})).sort((c,u)=>u.rank-c.rank||(c.path<u.path?-1:1))}l(qr,"rankFiles");function Kr(t,e={}){let n=e.budget??8e3,s=e.perFile??10,r=[],i=0,o=0,a=t.filter(c=>c.defs.length>0&&(e.tests||!Ve(c.path)));for(let c of a){let u=c.defs.filter(g=>!g.def.member&&(g.def.exported||g.usedBy>0)).sort((g,d)=>d.usedBy-g.usedBy||g.def.line-d.def.line).slice(0,s),f=c.defs.filter(g=>g.def.member&&g.def.exported&&g.usedBy>0).sort((g,d)=>d.usedBy-g.usedBy).slice(0,Math.max(0,s-u.length)),p=[...u,...f].sort((g,d)=>g.def.line-d.def.line);if(p.length===0)continue;let m=[c.path,...p.map(g=>`${g.def.member?"    ":"  "}${g.def.signature}${g.usedBy>1?`  (used in ${g.usedBy} files)`:""}`)],b=m.reduce((g,d)=>g+d.length+1,0);if(i+b>n&&o>0)break;r.push(...m),i+=b,o++}return{text:r.join(`
-`),files:o,omitted:a.length-o}}l(Kr,"renderRepoMap");var X="0|[1-9]\\d*",He=`(?:${X}|\\d*[A-Za-z-][0-9A-Za-z-]*)`,Hn=new RegExp(`^v?(${X})\\.(${X})\\.(${X})(?:-(${He}(?:\\.${He})*))?(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$`);function Xr(t){let e=Hn.exec(t.trim());if(!e)return null;let n=l(r=>Number.parseInt(r,10),"n"),s=[n(e[1]),n(e[2]),n(e[3])];return s.some(r=>!Number.isSafeInteger(r))?null:{major:s[0],minor:s[1],patch:s[2],prerelease:e[4]?e[4].split(".").map(r=>/^\d+$/.test(r)?n(r):r):[],build:e[5]?e[5].split("."):[]}}l(Xr,"parseSemver");function Qr(t){let e=`${t.major}.${t.minor}.${t.patch}`;return t.prerelease.length&&(e+=`-${t.prerelease.join(".")}`),t.build.length&&(e+=`+${t.build.join(".")}`),e}l(Qr,"formatSemver");function Gn(t,e){for(let r of["major","minor","patch"])if(t[r]!==e[r])return t[r]-e[r];let n=t.prerelease,s=e.prerelease;if(!n.length||!s.length)return s.length-n.length;for(let r=0;r<Math.max(n.length,s.length);r++){let i=n[r],o=s[r];if(i===void 0)return-1;if(o===void 0)return 1;if(i!==o)return typeof i=="number"&&typeof o=="number"?i-o:typeof i=="number"?-1:typeof o=="number"?1:i<o?-1:1}return 0}l(Gn,"compareSemver");function Un(t,e,n){let s={major:t.major,minor:t.minor,patch:t.patch},i=t.prerelease.length>0&&(e==="patch"||e==="minor"&&t.patch===0||e==="major"&&t.minor===0&&t.patch===0),o={...s};if(i||(e==="major"?o={major:t.major+1,minor:0,patch:0}:e==="minor"?o={major:t.major,minor:t.minor+1,patch:0}:o={major:t.major,minor:t.minor,patch:t.patch+1}),!n)return{...o,prerelease:[],build:[]};let a=i&&t.prerelease[0]===n&&typeof t.prerelease[1]=="number",c={...o,prerelease:a?[n,t.prerelease[1]+1]:[n,0],build:[]};return i&&Gn(c,t)<=0?Un({...t,prerelease:[],build:[]},e,n):c}l(Un,"bumpSemver");function ei(t,e){let n=null,s={patch:1,minor:2,major:3},r=l(i=>{(!n||s[i]>s[n])&&(n=i)},"raise");for(let i of t)i.breaking?r(e.major===0?"minor":"major"):i.type==="feat"?r("minor"):(i.type==="fix"||i.type==="perf"||i.type==="revert"||i.type===null)&&r("patch");return n}l(ei,"inferBump");var si="1.1.0";export{re as ColumnProfile,G as CsvParser,ie as CsvProfiler,Z as DistinctCounter,pe as Drain,sr as ENV_FILES,nr as EXAMPLE_FILES,ne as HyperLogLog,si as KIT_VERSION,hr as LOG_FORMAT,fe as LogReader,ke as OUT_DIR,tr as PROVIDED,H as Reservoir,W as RunningStats,Q as SECTION_ORDER,V as TopValues,Rs as VERSION_LOCKFILES,js as VERSION_MANIFESTS,ss as addEntries,Tr as areaOf,$r as buildImportGraph,Un as bumpSemver,Je as cancelReverts,Jn as changelogEntries,te as cleanLines,C as clip,_r as commandsFor,Zs as commitStyle,Gn as compareSemver,ur as countLine,is as cutRelease,Sr as dependents,Lr as detectProject,Ns as diffDeps,Xs as envFileKeys,er as envUsages,Br as existingUses,ar as extractFailures,Ur as extractSymbols,Dt as fairShares,Ss as findVersion,cs as formatBytes,cr as formatFailures,A as formatNumber,ws as formatProfile,Qr as formatSemver,jr as goModulePath,mn as importSpecifiers,ei as inferBump,Ve as isAuxiliary,Pr as isCode,Es as isDynamicPythonVersion,rs as isEmptyRelease,Fs as isGenerated,dr as isGitHub,Os as isLockfile,Ms as isManifest,qe as isNoise,Ke as isReleaseCommit,kt as jsonStringSpans,xn as languageOf,ue as levelOf,Fr as loneStyleFor,wt as looksLikeHeader,Ir as looksMissing,ve as markdownTable,Zt as mask,Ee as murmur3,ns as newChangelog,z as normalizeEntry,Wn as pageRank,wr as parseCatFileBatch,es as parseChangelog,Kn as parseCommit,ct as parseCsv,Ds as parseDiff,Ht as parseLine,br as parseLog,mr as parseRemote,Xr as parseSemver,gr as parseStatusZ,B as pathKind,N as plural,Y as pluralize,M as posixPath,ys as profileCsv,Cs as pythonVersionSource,qs as rankClusters,qr as rankFiles,Pt as readDeps,$e as relativeTo,ot as releaseHeading,os as releaseNotes,ze as renameInText,Zr as renamePath,zr as renameRule,Mn as renameToken,ts as renderChangelog,Kr as renderRepoMap,$s as replaceSpans,ps as reportFiles,gn as resolveImport,An as runnerTargets,Qs as scanTarget,Vs as scopeFromPaths,Se as seededRandom,ut as sniffDelimiter,Oe as splitWords,lt as stripAnsi,zs as summarizeDiff,Us as summarizeLog,It as symbolChanges,xr as tagStyle,lr as tail,Ks as templateText,us as textTable,$t as tomlString,Er as tsconfigAliases,Bs as typeFromPaths,se as typeOf,we as unreleased,yr as versionFromTag,oe as versionKind,Cr as workspacePackages,Ne as worstLevel};
+
+// ../kit/src/conventional.ts
+var HEADER = /^([A-Za-z][\w-]*)(?:\(([^()\r\n]*)\))?(!)?:[ \t]+(.+)$/;
+var FOOTER = /^(BREAKING[ -]CHANGE|[A-Za-z][\w-]*)(?::[ \t]+| #)(.*)$/;
+function parseCommit(raw) {
+  const subject = raw.subject.trim();
+  const body = (raw.body ?? "").replace(/\r\n/g, "\n").trim();
+  const out = {
+    ...raw,
+    subject,
+    type: null,
+    scope: null,
+    breaking: false,
+    breakingNote: null,
+    description: subject,
+    footers: [],
+    refs: [],
+    reverts: null
+  };
+  const m = HEADER.exec(subject);
+  if (m) {
+    out.type = m[1].toLowerCase();
+    out.scope = m[2]?.trim() || null;
+    out.breaking = m[3] === "!";
+    out.description = m[4].trim();
+    if (out.breaking) out.breakingNote = out.description;
+  }
+  const paragraphs = body.split(/\n{2,}/);
+  const last = paragraphs.length > 0 ? paragraphs[paragraphs.length - 1] : "";
+  const lines = last.split("\n");
+  if (lines.length > 0 && FOOTER.test(lines[0])) {
+    for (const line of lines) {
+      const f = FOOTER.exec(line);
+      if (f) out.footers.push({ token: f[1], value: f[2].trim() });
+      else if (out.footers.length > 0) {
+        const prev = out.footers[out.footers.length - 1];
+        prev.value = `${prev.value}
+${line.trim()}`.trim();
+      }
+    }
+  }
+  for (const f of out.footers) {
+    if (/^BREAKING[ -]CHANGE$/.test(f.token)) {
+      out.breaking = true;
+      out.breakingNote = f.value || out.breakingNote;
+    }
+  }
+  const refs = /* @__PURE__ */ new Set();
+  for (const r of `${subject}
+${body}`.matchAll(/(?:^|[\s(,])(?:[\w.-]+\/[\w.-]+)?#(\d+)\b/g))
+    refs.add(r[1]);
+  out.refs = [...refs];
+  const sha = /This reverts commit ([0-9a-f]{7,40})/i.exec(body)?.[1];
+  const gitRevert = /^Revert "(.+)"$/.exec(subject);
+  if (out.type === "revert" || gitRevert) {
+    out.type = "revert";
+    out.reverts = {};
+    if (sha) out.reverts.hash = sha.toLowerCase();
+    const header = gitRevert ? gitRevert[1] : out.description.replace(/^"(.+)"$/, "$1");
+    if (header) out.reverts.header = header;
+  }
+  return out;
+}
+function isNoise(c) {
+  const s = c.subject;
+  return /^Merge (?:pull request|branch|remote-tracking branch|tag)\b/.test(s) || /^(?:fixup|squash|amend)! /.test(s) || /^wip\b/i.test(s) || isReleaseCommit(c);
+}
+function isReleaseCommit(c) {
+  const s = c.subject.trim();
+  if (c.type === "release" || c.type === "chore" && c.scope === "release") return true;
+  return /^v?\d+\.\d+\.\d+(?:[-+][\w.]+)?$/.test(s) || /^(?:release|bump version|version bump|prepare release)\b.*\d+\.\d+\.\d+/i.test(s);
+}
+function cancelReverts(commits) {
+  const gone = /* @__PURE__ */ new Set();
+  for (const r of commits) {
+    if (gone.has(r) || !r.reverts) continue;
+    const target = commits.find(
+      (c) => c !== r && !gone.has(c) && (r.reverts.hash && c.hash.toLowerCase().startsWith(r.reverts.hash) || !r.reverts.hash && r.reverts.header === c.subject)
+    );
+    if (target) {
+      gone.add(r);
+      gone.add(target);
+    }
+  }
+  return commits.filter((c) => !gone.has(c));
+}
+var SECTION_ORDER = {
+  keepachangelog: ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"],
+  conventional: [
+    "\u26A0 BREAKING CHANGES",
+    "Features",
+    "Bug Fixes",
+    "Performance Improvements",
+    "Reverts",
+    "Documentation",
+    "Code Refactoring",
+    "Tests",
+    "Build System",
+    "Continuous Integration",
+    "Miscellaneous Chores",
+    "Styles",
+    "Other Changes"
+  ],
+  flat: [""]
+};
+var MAINTENANCE = /* @__PURE__ */ new Set(["docs", "style", "refactor", "test", "tests", "build", "ci", "chore"]);
+var CONVENTIONAL_TITLES = {
+  feat: "Features",
+  fix: "Bug Fixes",
+  perf: "Performance Improvements",
+  revert: "Reverts",
+  docs: "Documentation",
+  refactor: "Code Refactoring",
+  test: "Tests",
+  tests: "Tests",
+  build: "Build System",
+  ci: "Continuous Integration",
+  chore: "Miscellaneous Chores",
+  style: "Styles"
+};
+function keepSection(c) {
+  const d = c.description.toLowerCase();
+  if (/\b(?:security|vulnerab|cve-\d|xss|csrf|injection)\b/.test(d)) return "Security";
+  if (/^(?:deprecate)/.test(d)) return "Deprecated";
+  if (/^(?:remove|drop|delete)\b/.test(d)) return "Removed";
+  if (c.type === "fix") return "Fixed";
+  if (c.type === "feat") return "Added";
+  return "Changed";
+}
+function sentence(text) {
+  const t = text.trim().replace(/\s+/g, " ");
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+function linkRefs(text, web) {
+  if (!web) return text;
+  const issues = /gitlab/i.test(web) ? `${web}/-/issues` : `${web}/issues`;
+  return text.replace(
+    /(^|[\s(])#(\d+)\b/g,
+    (_, pre, n) => `${pre}[#${n}](${issues}/${n})`
+  );
+}
+function changelogEntries(commits, opts) {
+  const includeOther = opts.includeOther ?? true;
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const c of cancelReverts(commits.filter((c2) => !isNoise(c2)))) {
+    if (c.type === null && !includeOther) continue;
+    if (c.type && MAINTENANCE.has(c.type) && !opts.includeMaintenance && !c.breaking) continue;
+    if (c.type && !MAINTENANCE.has(c.type) && !CONVENTIONAL_TITLES[c.type] && !c.breaking) {
+      if (!opts.includeMaintenance) continue;
+    }
+    let section;
+    if (opts.dialect === "flat") section = "";
+    else if (opts.dialect === "keepachangelog") section = keepSection(c);
+    else if (c.breaking) section = "\u26A0 BREAKING CHANGES";
+    else section = c.type ? CONVENTIONAL_TITLES[c.type] ?? "Other Changes" : "Other Changes";
+    const text = c.breaking && c.breakingNote ? c.breakingNote : c.description;
+    let line = sentence(text);
+    if (c.scope) line = `**${c.scope}:** ${line}`;
+    if (c.breaking && opts.dialect !== "conventional") line = `**Breaking:** ${line}`;
+    line = linkRefs(line, opts.web);
+    const key = normalizeEntry(line);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ section, text: line, breaking: c.breaking, hash: c.hash });
+  }
+  return out.sort((a, b) => Number(b.breaking) - Number(a.breaking));
+}
+function normalizeEntry(text) {
+  return text.toLowerCase().replace(/\[(#\d+)\]\([^)]*\)/g, "$1").replace(/\(?#\d+\)?/g, "").replace(/[`*_.,:;!?()[\]"']/g, "").replace(/\s+/g, " ").trim();
+}
+
+// ../kit/src/changelog.ts
+var RELEASE_HEADING = /^##\s+(?!#)/;
+var VERSION_IN = /\[?v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\]?/;
+var LINK_DEF = /^\[[^\]]+\]:\s*\S+/;
+function detectDialect(releases) {
+  const titles = releases.flatMap((r) => [...r.groups.keys()]).filter(Boolean);
+  if (titles.length === 0) {
+    const anyBullets = releases.some((r) => (r.groups.get("")?.length ?? 0) > 0);
+    return anyBullets ? "flat" : "keepachangelog";
+  }
+  const keep = new Set(SECTION_ORDER.keepachangelog);
+  const keepHits = titles.filter((t) => keep.has(t)).length;
+  return keepHits >= titles.length / 2 ? "keepachangelog" : "conventional";
+}
+function parseChangelog(text) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  while (lines.length && lines[lines.length - 1] === "") lines.pop();
+  const links = [];
+  while (lines.length && (LINK_DEF.test(lines[lines.length - 1]) || lines[lines.length - 1] === "")) {
+    const l = lines.pop();
+    if (l) links.unshift(l);
+  }
+  const preamble = [];
+  const releases = [];
+  let cur = null;
+  let group = null;
+  let item = null;
+  const flush = () => {
+    if (cur && item && group !== null) cur.groups.get(group).push(item.join("\n"));
+    item = null;
+  };
+  for (const line of lines) {
+    if (RELEASE_HEADING.test(line)) {
+      flush();
+      const version = VERSION_IN.exec(line)?.[1] ?? null;
+      cur = {
+        heading: line,
+        version,
+        unreleased: /unreleased/i.test(line),
+        intro: [],
+        groups: /* @__PURE__ */ new Map(),
+        outro: []
+      };
+      releases.push(cur);
+      group = null;
+      continue;
+    }
+    if (!cur) {
+      preamble.push(line);
+      continue;
+    }
+    const h3 = /^###\s+(.+?)\s*$/.exec(line);
+    if (h3) {
+      flush();
+      group = h3[1];
+      if (!cur.groups.has(group)) cur.groups.set(group, []);
+      continue;
+    }
+    const bullet = /^[-*+]\s+/.test(line);
+    if (bullet) {
+      flush();
+      if (group === null) {
+        group = "";
+        if (!cur.groups.has("")) cur.groups.set("", []);
+      }
+      item = [line.replace(/^[*+]\s+/, "- ")];
+      continue;
+    }
+    if (item && /^\s+\S/.test(line)) {
+      item.push(line);
+      continue;
+    }
+    flush();
+    if (line.trim() === "") continue;
+    if (cur.groups.size === 0) cur.intro.push(line);
+    else cur.outro.push(line);
+  }
+  flush();
+  return { preamble, releases, links, dialect: detectDialect(releases) };
+}
+function renderRelease(r, dialect) {
+  const out = [r.heading, ""];
+  if (r.intro.length) out.push(...r.intro, "");
+  const known = SECTION_ORDER[dialect];
+  const titles = [...r.groups.keys()].filter((t) => (r.groups.get(t)?.length ?? 0) > 0);
+  titles.sort((a, b) => {
+    const ia = known.indexOf(a);
+    const ib = known.indexOf(b);
+    return (ia === -1 ? 999 : ia) - (ib === -1 ? 999 : ib);
+  });
+  for (const t of titles) {
+    if (t) out.push(`### ${t}`, "");
+    out.push(...r.groups.get(t), "");
+  }
+  if (r.outro.length) out.push(...r.outro, "");
+  return out;
+}
+function renderChangelog(doc) {
+  const out = [];
+  const pre = [...doc.preamble];
+  while (pre.length && pre[pre.length - 1] === "") pre.pop();
+  if (pre.length) out.push(...pre, "");
+  for (const r of doc.releases) out.push(...renderRelease(r, doc.dialect));
+  while (out.length && out[out.length - 1] === "") out.pop();
+  if (doc.links.length) out.push("", ...doc.links);
+  return `${out.join("\n")}
+`;
+}
+function newChangelog() {
+  return {
+    preamble: [
+      "# Changelog",
+      "",
+      "Notable changes to this project, newest first. The format follows",
+      "[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow",
+      "[Semantic Versioning](https://semver.org/spec/v2.0.0.html)."
+    ],
+    releases: [],
+    links: [],
+    dialect: "keepachangelog"
+  };
+}
+function unreleasedHeading(doc) {
+  return doc.dialect === "keepachangelog" ? "## [Unreleased]" : "## Unreleased";
+}
+function unreleased(doc) {
+  let r = doc.releases.find((x) => x.unreleased);
+  if (!r) {
+    r = {
+      heading: unreleasedHeading(doc),
+      version: null,
+      unreleased: true,
+      intro: [],
+      groups: /* @__PURE__ */ new Map(),
+      outro: []
+    };
+    doc.releases.unshift(r);
+  }
+  return r;
+}
+function writtenEntries(doc) {
+  const s = /* @__PURE__ */ new Set();
+  for (const r of doc.releases)
+    for (const items of r.groups.values())
+      for (const item of items) s.add(normalizeEntry(item.replace(/^-\s+/, "")));
+  return s;
+}
+function addEntries(doc, entries) {
+  const r = unreleased(doc);
+  const written = writtenEntries(doc);
+  const added = [];
+  const fresh = entries.filter((e) => !written.has(normalizeEntry(e.text)));
+  const bySection = /* @__PURE__ */ new Map();
+  for (const e of fresh) {
+    const section = doc.dialect === "flat" ? "" : e.section;
+    if (!bySection.has(section)) bySection.set(section, []);
+    bySection.get(section).push(`- ${e.text}`);
+    written.add(normalizeEntry(e.text));
+    added.push(e);
+  }
+  for (const [section, items] of bySection) {
+    const existing = r.groups.get(section) ?? [];
+    r.groups.set(section, [...items, ...existing]);
+  }
+  return added;
+}
+function isEmptyRelease(r) {
+  return [...r.groups.values()].every((items) => items.length === 0);
+}
+function compareUrl(web, from, to) {
+  if (!from) return /gitlab/i.test(web) ? `${web}/-/tags/${to}` : `${web}/releases/tag/${to}`;
+  return /gitlab/i.test(web) ? `${web}/-/compare/${from}...${to}` : `${web}/compare/${from}...${to}`;
+}
+function releaseHeading(doc, info, unreleasedText) {
+  const sample = doc.releases.find((r) => !r.unreleased && r.version);
+  const url = info.web ? compareUrl(info.web, info.previousTag, info.tag) : null;
+  if (sample) {
+    let h = sample.heading.replace(sample.version, info.version);
+    h = h.replace(/\d{4}-\d{2}-\d{2}/, info.date);
+    h = h.replace(/\]\((https?:\/\/[^)]+)\)/, url ? `](${url})` : "]");
+    return h;
+  }
+  if (unreleasedText && /\d+\.\d+\.\d+/.test(unreleasedText)) {
+    return unreleasedText.replace(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?/, info.version).replace(/unreleased/i, info.date);
+  }
+  if (doc.dialect === "conventional")
+    return url ? `## [${info.version}](${url}) (${info.date})` : `## ${info.version} (${info.date})`;
+  return `## [${info.version}] - ${info.date}`;
+}
+function cutRelease(doc, info) {
+  const r = unreleased(doc);
+  const old = r.heading;
+  r.heading = releaseHeading(doc, info, old);
+  r.unreleased = false;
+  r.version = info.version;
+  if (doc.dialect === "keepachangelog") {
+    const i = doc.releases.indexOf(r);
+    doc.releases.splice(i, 0, {
+      heading: /^##\s+\[/.test(old) ? old : "## [Unreleased]",
+      version: null,
+      unreleased: true,
+      intro: [],
+      groups: /* @__PURE__ */ new Map(),
+      outro: []
+    });
+  }
+  const usesRefs = doc.links.length > 0 || /^##\s+\[[^\]]+\](?!\()/.test(r.heading);
+  if (info.web && usesRefs) {
+    const key = (l) => /^\[([^\]]+)\]:/.exec(l)?.[1]?.toLowerCase();
+    const others = doc.links.filter(
+      (l) => !["unreleased", info.version.toLowerCase()].includes(key(l) ?? "")
+    );
+    const unrel = doc.links.find((l) => key(l) === "unreleased");
+    const fresh = [];
+    if (unrel || doc.dialect === "keepachangelog")
+      fresh.push(
+        `[${unrel ? /^\[([^\]]+)\]/.exec(unrel)[1] : "Unreleased"}]: ${compareUrl(info.web, info.tag, "HEAD")}`
+      );
+    fresh.push(`[${info.version}]: ${compareUrl(info.web, info.previousTag, info.tag)}`);
+    doc.links = [...fresh, ...others];
+  }
+  return r;
+}
+function releaseNotes(r, dialect) {
+  const lines = renderRelease(r, dialect).slice(2);
+  while (lines.length && lines[lines.length - 1] === "") lines.pop();
+  return lines.join("\n").replace(/^### /gm, "## ");
+}
+
+// ../kit/src/text.ts
+var ANSI = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\u001b[@-_]/g;
+function stripAnsi(text) {
+  return text.replace(ANSI, "");
+}
+function cleanLines(text) {
+  return stripAnsi(text).replace(/\r\n/g, "\n").split("\n").map((line) => {
+    const i = line.lastIndexOf("\r");
+    return (i === -1 ? line : line.slice(i + 1)).replace(/\s+$/, "");
+  });
+}
+function clip(text, max) {
+  if (text.length <= max) return text;
+  return `${text.slice(0, Math.max(0, max - 1))}\u2026`;
+}
+function plural(n, word, many = `${word}s`) {
+  return `${n} ${n === 1 ? word : many}`;
+}
+function formatBytes(n) {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let v = n;
+  let u = 0;
+  while (v >= 1024 && u < units.length - 1) {
+    v /= 1024;
+    u++;
+  }
+  return `${u === 0 ? v : v.toFixed(v >= 10 ? 0 : 1)} ${units[u]}`;
+}
+function formatNumber(n) {
+  if (!Number.isFinite(n)) return String(n);
+  const rounded = Math.abs(n) >= 1e3 ? Math.round(n * 100) / 100 : Number(n.toPrecision(6));
+  return rounded.toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+function textTable(rows, align = []) {
+  if (rows.length === 0) return "";
+  const widths = [];
+  for (const r of rows)
+    r.forEach((c, i) => {
+      widths[i] = Math.max(widths[i] ?? 0, c.length);
+    });
+  return rows.map(
+    (r) => r.map(
+      (c, i) => i === r.length - 1 && align[i] !== "right" ? c : align[i] === "right" ? c.padStart(widths[i]) : c.padEnd(widths[i])
+    ).join("  ").replace(/\s+$/, "")
+  ).join("\n");
+}
+function markdownTable(header, rows) {
+  const esc = (c) => c.replace(/\|/g, "\\|").replace(/\n/g, " ");
+  return [
+    `| ${header.map(esc).join(" | ")} |`,
+    `| ${header.map(() => "---").join(" | ")} |`,
+    ...rows.map((r) => `| ${r.map(esc).join(" | ")} |`)
+  ].join("\n");
+}
+function posixPath(p) {
+  return p.replace(/\\/g, "/").replace(/^\.\//, "");
+}
+function relativeTo(path, root) {
+  const p = posixPath(path);
+  const r = posixPath(root).replace(/\/+$/, "");
+  if (!r) return p;
+  const lowerP = p.toLowerCase();
+  const lowerR = r.toLowerCase();
+  const drive = /^[a-z]:\//.test(lowerR);
+  if ((drive ? lowerP : p).startsWith(`${drive ? lowerR : r}/`)) return p.slice(r.length + 1);
+  const bash = drive ? `/${lowerR[0]}${r.slice(2)}` : null;
+  if (bash && p.toLowerCase().startsWith(`${bash.toLowerCase()}/`)) return p.slice(bash.length + 1);
+  return p;
+}
+function seededRandom(seed = 2654435769) {
+  let x = seed >>> 0 || 1;
+  return () => {
+    x ^= x << 13;
+    x >>>= 0;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    x >>>= 0;
+    return x / 4294967296;
+  };
+}
+var OUT_DIR = ".reflex/out";
+function reportFiles(name, markdown) {
+  return [
+    { path: `${OUT_DIR}/.gitignore`, content: "*\n" },
+    {
+      path: `${OUT_DIR}/${name}.md`,
+      content: markdown.endsWith("\n") ? markdown : `${markdown}
+`
+    }
+  ];
+}
+
+// ../kit/src/sketch.ts
+function murmur3(text, seed = 0) {
+  let h = seed >>> 0;
+  const len = text.length;
+  let i = 0;
+  const c1 = 3432918353;
+  const c2 = 461845907;
+  while (i + 1 < len) {
+    let k = text.charCodeAt(i) & 65535 | (text.charCodeAt(i + 1) & 65535) << 16;
+    i += 2;
+    k = Math.imul(k, c1);
+    k = k << 15 | k >>> 17;
+    k = Math.imul(k, c2);
+    h ^= k;
+    h = h << 13 | h >>> 19;
+    h = Math.imul(h, 5) + 3864292196 | 0;
+  }
+  if (i < len) {
+    let k = text.charCodeAt(i) & 65535;
+    k = Math.imul(k, c1);
+    k = k << 15 | k >>> 17;
+    k = Math.imul(k, c2);
+    h ^= k;
+  }
+  h ^= len;
+  h ^= h >>> 16;
+  h = Math.imul(h, 2246822507);
+  h ^= h >>> 13;
+  h = Math.imul(h, 3266489909);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+var HyperLogLog = class {
+  p;
+  m;
+  registers;
+  constructor(p = 14) {
+    this.p = p;
+    this.m = 1 << p;
+    this.registers = new Uint8Array(this.m);
+  }
+  add(value) {
+    const idx = murmur3(value, 1540483477) >>> 32 - this.p;
+    const w = murmur3(value, 461845907);
+    const rank = w === 0 ? 33 : Math.clz32(w) + 1;
+    if (rank > this.registers[idx]) this.registers[idx] = rank;
+  }
+  estimate() {
+    let sum = 0;
+    let zeros = 0;
+    for (let i = 0; i < this.m; i++) {
+      sum += 2 ** -this.registers[i];
+      if (this.registers[i] === 0) zeros++;
+    }
+    const alpha = 0.7213 / (1 + 1.079 / this.m);
+    const raw = alpha * this.m * this.m / sum;
+    if (raw <= 2.5 * this.m && zeros > 0) return Math.round(this.m * Math.log(this.m / zeros));
+    return Math.round(raw);
+  }
+};
+var DistinctCounter = class {
+  exact = /* @__PURE__ */ new Set();
+  hll = new HyperLogLog();
+  exactLimit;
+  constructor(exactLimit = 5e4) {
+    this.exactLimit = exactLimit;
+  }
+  add(value) {
+    this.hll.add(value);
+    if (this.exact) {
+      this.exact.add(value);
+      if (this.exact.size > this.exactLimit) this.exact = null;
+    }
+  }
+  get isExact() {
+    return this.exact !== null;
+  }
+  count() {
+    return this.exact ? this.exact.size : this.hll.estimate();
+  }
+};
+var TopValues = class {
+  counts = /* @__PURE__ */ new Map();
+  errors = /* @__PURE__ */ new Map();
+  exact = true;
+  k;
+  exactLimit;
+  constructor(k = 64, exactLimit = 1e4) {
+    this.k = k;
+    this.exactLimit = exactLimit;
+  }
+  add(value) {
+    const c = this.counts.get(value);
+    if (c !== void 0) {
+      this.counts.set(value, c + 1);
+      return;
+    }
+    if (this.exact && this.counts.size < this.exactLimit) {
+      this.counts.set(value, 1);
+      return;
+    }
+    if (this.exact) this.shrink();
+    let minKey = "";
+    let min = Number.POSITIVE_INFINITY;
+    for (const [k, v] of this.counts) {
+      if (v < min) {
+        min = v;
+        minKey = k;
+      }
+    }
+    this.counts.delete(minKey);
+    this.errors.delete(minKey);
+    this.counts.set(value, min + 1);
+    this.errors.set(value, min);
+  }
+  /** Keep the top `k` counts when switching from exact counting to Space-Saving. */
+  shrink() {
+    this.exact = false;
+    const top = [...this.counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, this.k);
+    const floor = top.length ? top[top.length - 1][1] : 0;
+    this.counts = new Map(top);
+    this.errors = new Map(top.map(([k]) => [k, floor]));
+  }
+  get isExact() {
+    return this.exact;
+  }
+  top(n) {
+    return [...this.counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, n).map(([value, count]) => ({ value, count, error: this.errors.get(value) ?? 0 }));
+  }
+};
+var RunningStats = class {
+  count = 0;
+  mean = 0;
+  m2 = 0;
+  min = Number.POSITIVE_INFINITY;
+  max = Number.NEGATIVE_INFINITY;
+  sum = 0;
+  add(x) {
+    this.count++;
+    const d = x - this.mean;
+    this.mean += d / this.count;
+    this.m2 += d * (x - this.mean);
+    if (x < this.min) this.min = x;
+    if (x > this.max) this.max = x;
+    this.sum += x;
+  }
+  /** Sample standard deviation. */
+  stddev() {
+    return this.count > 1 ? Math.sqrt(this.m2 / (this.count - 1)) : 0;
+  }
+};
+var Reservoir = class {
+  items = [];
+  n = 0;
+  rand;
+  size;
+  constructor(size = 1e4, seed = 42) {
+    this.size = size;
+    this.rand = seededRandom(seed);
+  }
+  add(x) {
+    this.n++;
+    if (this.items.length < this.size) {
+      this.items.push(x);
+      return;
+    }
+    const j = Math.floor(this.rand() * this.n);
+    if (j < this.size) this.items[j] = x;
+  }
+  get isExact() {
+    return this.n <= this.size;
+  }
+  /** Quantiles by linear interpolation between closest ranks. */
+  quantiles(qs) {
+    const s = [...this.items].sort((a, b) => a - b);
+    if (s.length === 0) return qs.map(() => Number.NaN);
+    return qs.map((q) => {
+      const pos = (s.length - 1) * q;
+      const lo = Math.floor(pos);
+      const hi = Math.ceil(pos);
+      return s[lo] + (s[hi] - s[lo]) * (pos - lo);
+    });
+  }
+};
+
+// ../kit/src/csv.ts
+var CsvParser = class {
+  field = "";
+  row = [];
+  quoted = false;
+  /** Just saw a quote inside a quoted field (either an escape or the closing quote). */
+  quote = false;
+  started = false;
+  pendingCR = false;
+  delimiter;
+  constructor(delimiter = ",") {
+    this.delimiter = delimiter;
+  }
+  /** Parse a chunk; returns the rows it completed. */
+  push(chunk, rows = []) {
+    let text = chunk;
+    if (!this.started) {
+      this.started = true;
+      if (text.charCodeAt(0) === 65279) text = text.slice(1);
+    }
+    const d = this.delimiter;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (this.pendingCR) {
+        this.pendingCR = false;
+        if (c === "\n") continue;
+      }
+      if (this.quoted) {
+        if (this.quote) {
+          this.quote = false;
+          if (c === '"') {
+            this.field += '"';
+            continue;
+          }
+          this.quoted = false;
+        } else if (c === '"') {
+          this.quote = true;
+          continue;
+        } else {
+          this.field += c;
+          continue;
+        }
+      }
+      if (c === '"' && this.field === "") {
+        this.quoted = true;
+        continue;
+      }
+      if (c === d) {
+        this.row.push(this.field);
+        this.field = "";
+      } else if (c === "\n" || c === "\r") {
+        this.row.push(this.field);
+        this.field = "";
+        rows.push(this.row);
+        this.row = [];
+        if (c === "\r") this.pendingCR = true;
+      } else this.field += c;
+    }
+    return rows;
+  }
+  /** Finish: the last row if the text did not end with a newline. */
+  end(rows = []) {
+    if (this.quote) {
+      this.quote = false;
+      this.quoted = false;
+    }
+    if (this.field !== "" || this.row.length > 0 || this.quoted) {
+      this.row.push(this.field);
+      rows.push(this.row);
+    }
+    this.field = "";
+    this.row = [];
+    this.quoted = false;
+    return rows;
+  }
+};
+function parseCsv(text, delimiter = ",") {
+  const p = new CsvParser(delimiter);
+  const rows = p.push(text);
+  p.end(rows);
+  return rows.filter((r) => !(r.length === 1 && r[0] === ""));
+}
+function sniffDelimiter(sample, candidates = [",", ";", "	", "|"]) {
+  let best = ",";
+  let bestScore = -1;
+  for (const d of candidates) {
+    const rows = parseCsv(sample, d).slice(0, 50);
+    if (rows.length === 0) continue;
+    const counted = rows.length > 2 ? rows.slice(0, -1) : rows;
+    const counts = /* @__PURE__ */ new Map();
+    for (const r of counted) counts.set(r.length, (counts.get(r.length) ?? 0) + 1);
+    const [mode, freq] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (mode < 2) continue;
+    const score = freq / counted.length * Math.log2(mode + 1);
+    if (score > bestScore) {
+      bestScore = score;
+      best = d;
+    }
+  }
+  return best;
+}
+var NULLS = /* @__PURE__ */ new Set(["", "na", "n/a", "null", "none", "nan", "nil", "-", "#n/a", "undefined"]);
+var BOOLS = /* @__PURE__ */ new Set(["true", "false", "yes", "no", "t", "f", "y", "n"]);
+var INT = /^[+-]?\d+$/;
+var INT_GROUPED = /^[+-]?\d{1,3}(?:,\d{3})+$/;
+var NUM = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+var CURRENCY = /^[+-]?[$€£¥₹]\s?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$|^[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s?[$€£¥₹]$/;
+var PERCENT = /^[+-]?(?:\d+\.?\d*|\.\d+)\s?%$/;
+var ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+var SLASH_DATE = /^(\d{1,2})[/.](\d{1,2})[/.](\d{4})$/;
+function typeOf(raw) {
+  const v = raw.trim();
+  if (NULLS.has(v.toLowerCase())) return { type: "empty" };
+  if (INT.test(v) && v.replace(/^[+-]/, "").length <= 15) {
+    if (/^[+-]?0\d/.test(v)) return { type: "string" };
+    return { type: "integer", num: Number(v) };
+  }
+  if (INT_GROUPED.test(v)) return { type: "integer", num: Number(v.replace(/,/g, "")) };
+  if (NUM.test(v)) return { type: "number", num: Number(v) };
+  if (CURRENCY.test(v)) return { type: "number", num: Number(v.replace(/[^\d.+-]/g, "")) };
+  if (PERCENT.test(v)) return { type: "number", num: Number(v.replace(/[%\s]/g, "")) };
+  if (BOOLS.has(v.toLowerCase())) return { type: "boolean" };
+  if (ISO_DATE.test(v)) {
+    const t = Date.parse(v.length === 10 ? `${v}T00:00:00Z` : v.replace(" ", "T"));
+    if (!Number.isNaN(t)) return { type: "date", time: t };
+  }
+  const s = SLASH_DATE.exec(v);
+  if (s) {
+    const a = Number(s[1]);
+    const b = Number(s[2]);
+    const [month, day] = a <= 12 ? [a, b] : [b, a];
+    if (month >= 1 && month <= 12 && day >= 1 && day <= 31) {
+      return { type: "date", time: Date.UTC(Number(s[3]), month - 1, day) };
+    }
+  }
+  return { type: "string" };
+}
+var ColumnProfile = class {
+  name;
+  count = 0;
+  empty = 0;
+  types = {
+    empty: 0,
+    boolean: 0,
+    integer: 0,
+    number: 0,
+    date: 0,
+    string: 0
+  };
+  stats = new RunningStats();
+  sample = new Reservoir(1e4);
+  distinct = new DistinctCounter();
+  top = new TopValues();
+  minLength = Number.POSITIVE_INFINITY;
+  maxLength = 0;
+  minTime = Number.POSITIVE_INFINITY;
+  maxTime = Number.NEGATIVE_INFINITY;
+  trues = 0;
+  constructor(name) {
+    this.name = name;
+  }
+  add(raw) {
+    this.count++;
+    const t = typeOf(raw);
+    this.types[t.type]++;
+    if (t.type === "empty") {
+      this.empty++;
+      return;
+    }
+    const v = raw.trim();
+    this.distinct.add(v);
+    this.top.add(v);
+    this.minLength = Math.min(this.minLength, v.length);
+    this.maxLength = Math.max(this.maxLength, v.length);
+    if (t.num !== void 0 && Number.isFinite(t.num)) {
+      this.stats.add(t.num);
+      this.sample.add(t.num);
+    }
+    if (t.time !== void 0) {
+      this.minTime = Math.min(this.minTime, t.time);
+      this.maxTime = Math.max(this.maxTime, t.time);
+    }
+    if (t.type === "boolean" && /^(?:true|yes|t|y)$/i.test(v)) this.trues++;
+  }
+  /** The column's type: the most specific one covering at least 95% of the non-empty values. */
+  type() {
+    const filled = this.count - this.empty;
+    if (filled === 0) return "empty";
+    const need = filled * 0.95;
+    if (this.types.integer >= need) return "integer";
+    if (this.types.integer + this.types.number >= need) return "number";
+    if (this.types.boolean >= need) return "boolean";
+    if (this.types.date >= need) return "date";
+    return "string";
+  }
+  /** Values that do not fit the column's type (typos, stray text in a number column). */
+  outliers() {
+    const t = this.type();
+    const filled = this.count - this.empty;
+    if (t === "integer") return filled - this.types.integer;
+    if (t === "number") return filled - this.types.integer - this.types.number;
+    if (t === "boolean") return filled - this.types.boolean;
+    if (t === "date") return filled - this.types.date;
+    return 0;
+  }
+};
+function looksLikeHeader(first, rest) {
+  if (first.length === 0) return false;
+  const firstTypes = first.map((v) => typeOf(v).type);
+  if (firstTypes.some((t) => t !== "string")) return false;
+  if (new Set(first.map((v) => v.trim().toLowerCase())).size !== first.length) return false;
+  if (rest.length === 0) return true;
+  for (let c = 0; c < first.length; c++) {
+    const below = rest.map((r) => typeOf(r[c] ?? "").type).filter((t) => t !== "empty");
+    if (below.length && below.filter((t) => t !== "string").length / below.length > 0.8)
+      return true;
+  }
+  const avg = (xs) => xs.reduce((a, x) => a + x.length, 0) / Math.max(1, xs.length);
+  const seen = new Set(rest.flat().map((v) => v.trim().toLowerCase()));
+  return first.every((v) => !seen.has(v.trim().toLowerCase())) && avg(first) <= avg(rest.flat()) * 1.5;
+}
+var CsvProfiler = class {
+  parser = null;
+  delimiter;
+  buffered = "";
+  columns = [];
+  header = null;
+  rows = 0;
+  ragged = 0;
+  rowDistinct = new DistinctCounter(2e5);
+  width = 0;
+  headerOverride;
+  constructor(opts = {}) {
+    this.delimiter = opts.delimiter ?? null;
+    this.headerOverride = opts.header;
+  }
+  push(chunk) {
+    if (!this.parser) {
+      this.buffered += chunk;
+      if (this.buffered.length < 64 * 1024) return;
+      this.start();
+      return;
+    }
+    this.consume(this.parser.push(chunk));
+  }
+  start() {
+    const sample = this.buffered;
+    this.buffered = "";
+    this.delimiter ??= sniffDelimiter(sample.slice(0, 64 * 1024));
+    this.parser = new CsvParser(this.delimiter);
+    this.consume(this.parser.push(sample));
+  }
+  pendingHead = [];
+  consume(rows) {
+    for (const r of rows) {
+      if (r.length === 1 && r[0].trim() === "") continue;
+      if (this.header === null) {
+        this.pendingHead.push(r);
+        if (this.pendingHead.length < 20) continue;
+        this.decideHeader();
+        continue;
+      }
+      this.addRow(r);
+    }
+  }
+  decideHeader() {
+    const [first, ...rest] = this.pendingHead;
+    if (!first) return;
+    this.header = this.headerOverride ?? looksLikeHeader(first, rest);
+    this.width = first.length;
+    const names = this.header ? first.map((n, i) => n.trim() || `column ${i + 1}`) : first.map((_, i) => `column ${i + 1}`);
+    this.columns = names.map((n) => new ColumnProfile(n));
+    const body = this.header ? rest : this.pendingHead;
+    this.pendingHead = [];
+    for (const r of body) this.addRow(r);
+  }
+  addRow(r) {
+    this.rows++;
+    if (r.length !== this.width) this.ragged++;
+    this.rowDistinct.add(r.join(""));
+    for (let i = 0; i < this.columns.length; i++) this.columns[i].add(r[i] ?? "");
+  }
+  finish() {
+    if (!this.parser) this.start();
+    this.consume(this.parser.end());
+    if (this.header === null) this.decideHeader();
+    const distinct = this.rowDistinct.count();
+    return {
+      delimiter: this.delimiter ?? ",",
+      header: this.header ?? false,
+      rows: this.rows,
+      ragged: this.ragged,
+      duplicates: Math.max(0, this.rows - distinct),
+      duplicatesExact: this.rowDistinct.isExact,
+      columns: this.columns
+    };
+  }
+};
+function profileCsv(text, opts = {}) {
+  const p = new CsvProfiler(opts);
+  p.push(text);
+  return p.finish();
+}
+var iso = (t) => new Date(t).toISOString().slice(0, 10);
+function formatProfile(p, name = "file") {
+  const delim = p.delimiter === "	" ? "tab" : p.delimiter === "," ? "comma" : `"${p.delimiter}"`;
+  const out = [
+    `${name}: ${formatNumber(p.rows)} rows \xD7 ${p.columns.length} columns (${delim}-separated${p.header ? ", with a header" : ", no header"})`,
+    ""
+  ];
+  const rows = p.columns.map((c) => {
+    const t = c.type();
+    const filled = c.count - c.empty;
+    const nullPct = c.count ? Math.round(c.empty / c.count * 100) : 0;
+    const distinct = `${c.distinct.isExact ? "" : "\u2248"}${formatNumber(c.distinct.count())}`;
+    let summary = "";
+    if ((t === "integer" || t === "number") && c.stats.count) {
+      const [p50, p95] = c.sample.quantiles([0.5, 0.95]);
+      const approx = c.sample.isExact ? "" : "\u2248";
+      summary = `min ${formatNumber(c.stats.min)}, median ${approx}${formatNumber(p50)}, p95 ${approx}${formatNumber(p95)}, max ${formatNumber(c.stats.max)}, mean ${formatNumber(c.stats.mean)}`;
+    } else if (t === "date" && Number.isFinite(c.minTime)) {
+      summary = `${iso(c.minTime)} to ${iso(c.maxTime)}`;
+    } else if (t === "boolean") {
+      summary = `${Math.round(c.trues / Math.max(1, filled) * 100)}% true`;
+    } else if (filled) {
+      const top = c.top.top(3).map((x) => `${clip(x.value, 24)} (${c.top.isExact ? "" : "\u2248"}${formatNumber(x.count)})`);
+      summary = `${c.distinct.count() === filled ? "all distinct; " : ""}top: ${top.join(", ")}`;
+      if (c.maxLength > 40) summary += `; length ${c.minLength} to ${c.maxLength}`;
+    }
+    return [c.name, t, `${nullPct}%`, distinct, summary];
+  });
+  out.push(markdownTable(["column", "type", "empty", "distinct", "values"], rows));
+  const notes = [];
+  for (const c of p.columns) {
+    const bad = c.outliers();
+    if (bad > 0)
+      notes.push(
+        `${c.name}: ${plural(bad, "value")} that ${bad === 1 ? "is" : "are"} not ${c.type()}`
+      );
+    if (c.empty === c.count && c.count > 0) notes.push(`${c.name}: always empty`);
+    else if (c.distinct.count() === 1 && c.count - c.empty > 1)
+      notes.push(`${c.name}: the same value in every row`);
+  }
+  const keys = p.columns.filter(
+    (c) => c.empty === 0 && c.distinct.isExact && c.distinct.count() === p.rows && p.rows > 1
+  );
+  if (keys.length) notes.push(`Possible unique key: ${keys.map((k) => k.name).join(", ")}`);
+  if (p.ragged)
+    notes.push(`${plural(p.ragged, "row")} with a different number of fields than the header`);
+  if (p.duplicates)
+    notes.push(`${p.duplicatesExact ? "" : "\u2248"}${plural(p.duplicates, "duplicate row")}`);
+  if (notes.length) out.push("", "Notes:", ...notes.map((n) => `- ${n}`));
+  return out.join("\n");
+}
+
+// ../kit/src/versionfiles.ts
+function replaceSpans(text, spans, next) {
+  let out = text;
+  for (const s of [...spans].sort((a, b) => b.start - a.start))
+    out = out.slice(0, s.start) + next + out.slice(s.end);
+  return out;
+}
+function jsonStringSpans(text, paths) {
+  const wanted = new Set(paths.map((p) => JSON.stringify(p)));
+  const found = /* @__PURE__ */ new Map();
+  let i = 0;
+  const ws = () => {
+    while (i < text.length && /\s/.test(text[i])) i++;
+  };
+  const str = () => {
+    if (text[i] !== '"') throw new Error("string expected");
+    const start = ++i;
+    while (i < text.length && text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+    if (i >= text.length) throw new Error("unterminated string");
+    const end = i++;
+    return { start, end, value: JSON.parse(text.slice(start - 1, end + 1)) };
+  };
+  const value = (path) => {
+    ws();
+    const c = text[i];
+    if (c === "{") {
+      i++;
+      ws();
+      if (text[i] === "}") {
+        i++;
+        return;
+      }
+      for (; ; ) {
+        ws();
+        const key = str().value;
+        ws();
+        if (text[i++] !== ":") throw new Error(": expected");
+        value([...path, key]);
+        ws();
+        if (text[i] === ",") {
+          i++;
+          continue;
+        }
+        if (text[i++] !== "}") throw new Error("} expected");
+        return;
+      }
+    }
+    if (c === "[") {
+      i++;
+      ws();
+      if (text[i] === "]") {
+        i++;
+        return;
+      }
+      for (let k = 0; ; k++) {
+        value([...path, k]);
+        ws();
+        if (text[i] === ",") {
+          i++;
+          continue;
+        }
+        if (text[i++] !== "]") throw new Error("] expected");
+        return;
+      }
+    }
+    if (c === '"') {
+      const s = str();
+      const key = JSON.stringify(path);
+      if (wanted.has(key)) found.set(key, s);
+      return;
+    }
+    const m = /^(?:-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(text.slice(i, i + 64));
+    if (!m) throw new Error("value expected");
+    i += m[0].length;
+  };
+  try {
+    if (text.charCodeAt(0) === 65279) i = 1;
+    value([]);
+    ws();
+    if (i !== text.length) return null;
+    return found;
+  } catch {
+    return null;
+  }
+}
+function jsonVersion(text, paths) {
+  const spans = jsonStringSpans(text, paths);
+  if (!spans || spans.size === 0) return null;
+  const first = spans.get(JSON.stringify(paths[0])) ?? [...spans.values()][0];
+  return {
+    version: first.value,
+    spans: [...spans.values()].filter((s) => s.value === first.value)
+  };
+}
+function tomlLines(text) {
+  const out = [];
+  let table = "";
+  let block = -1;
+  let offset = 0;
+  let blocks = 0;
+  for (const line of text.split("\n")) {
+    const arr = /^\s*\[\[\s*([^\]]+?)\s*\]\]/.exec(line);
+    const tab = /^\s*\[\s*([^\]]+?)\s*\]/.exec(line);
+    if (arr) {
+      table = arr[1];
+      block = blocks++;
+    } else if (tab) {
+      table = tab[1];
+      block = -1;
+    }
+    out.push({ table, block, start: offset, text: line });
+    offset += line.length + 1;
+  }
+  return out;
+}
+function tomlKeySpan(line, key) {
+  const m = new RegExp(`^(\\s*${key.replace(/\./g, "\\.")}\\s*=\\s*)(["'])([^"'\\n]*)\\2`).exec(
+    line.text
+  );
+  if (!m) return null;
+  const start = line.start + m[1].length + 1;
+  return { start, end: start + m[3].length, value: m[3] };
+}
+function tomlVersion(text, table) {
+  for (const l of tomlLines(text)) {
+    if (l.table !== table || l.block !== -1) continue;
+    const s = tomlKeySpan(l, "version");
+    if (s) return { version: s.value, spans: [s] };
+  }
+  return null;
+}
+function lockPackageVersion(text, name) {
+  const lines = tomlLines(text).filter((l) => l.table === "package" && l.block >= 0);
+  const byBlock = /* @__PURE__ */ new Map();
+  for (const l of lines) byBlock.set(l.block, [...byBlock.get(l.block) ?? [], l]);
+  for (const block of byBlock.values()) {
+    const n = block.map((l) => tomlKeySpan(l, "name")).find(Boolean);
+    if (n?.value !== name) continue;
+    const sourceLine = block.find((l) => /^\s*source\s*=/.test(l.text));
+    if (sourceLine && !/(?:editable|virtual)\s*=\s*"\."/.test(sourceLine.text)) continue;
+    const v = block.map((l) => tomlKeySpan(l, "version")).find(Boolean);
+    if (v) return { version: v.value, spans: [v] };
+  }
+  return null;
+}
+function tomlString(text, table, key) {
+  for (const l of tomlLines(text)) {
+    if (l.table !== table || l.block !== -1) continue;
+    const s = tomlKeySpan(l, key);
+    if (s) return s.value;
+  }
+  return null;
+}
+function regexVersion(text, re) {
+  const m = re.exec(text);
+  if (!m || m.index === void 0) return null;
+  const v = m[2];
+  const start = m.index + m[1].length;
+  return { version: v, spans: [{ start, end: start + v.length }] };
+}
+function maskXml(text, tags) {
+  let out = text;
+  for (const t of tags) {
+    out = out.replace(new RegExp(`<${t}\\b[\\s\\S]*?</${t}>`, "g"), (m) => " ".repeat(m.length));
+  }
+  return out;
+}
+function versionKind(path) {
+  const name = path.replace(/\\/g, "/").split("/").pop() ?? "";
+  if (name === "package.json") return "package.json";
+  if (name === "package-lock.json" || name === "npm-shrinkwrap.json") return "package-lock.json";
+  if (name === "pyproject.toml") return "pyproject.toml";
+  if (name === "Cargo.toml") return "Cargo.toml";
+  if (name === "Cargo.lock") return "Cargo.lock";
+  if (name === "uv.lock") return "uv.lock";
+  if (/\.(?:cs|fs|vb)proj$/.test(name) || name === "Directory.Build.props") return "csproj";
+  if (name === "pom.xml") return "pom.xml";
+  if (name === "build.gradle" || name === "build.gradle.kts") return "gradle";
+  if (name === "gradle.properties") return "gradle.properties";
+  if (name === "setup.cfg") return "setup.cfg";
+  if (name === "setup.py") return "setup.py";
+  if (name === "deno.json" || name === "deno.jsonc" || name === "jsr.json") return "deno.json";
+  if (/^(?:VERSION|version)(?:\.txt)?$/.test(name)) return "VERSION";
+  if (name.endsWith(".py")) return "python-module";
+  return null;
+}
+function findVersion(path, text, packageName) {
+  const kind = versionKind(path);
+  switch (kind) {
+    case "package.json":
+    case "deno.json":
+      return jsonVersion(text, [["version"]]);
+    case "package-lock.json":
+      return jsonVersion(text, [["version"], ["packages", "", "version"]]);
+    case "pyproject.toml":
+      return tomlVersion(text, "project") ?? tomlVersion(text, "tool.poetry");
+    case "Cargo.toml":
+      return tomlVersion(text, "package") ?? tomlVersion(text, "workspace.package");
+    case "Cargo.lock":
+    case "uv.lock":
+      return packageName ? lockPackageVersion(text, packageName) : null;
+    case "csproj":
+      return regexVersion(text, /(<(?:Version|VersionPrefix)>\s*)([^<\s]+)/);
+    case "pom.xml":
+      return regexVersion(
+        maskXml(text, [
+          "parent",
+          "dependencies",
+          "dependencyManagement",
+          "build",
+          "profiles",
+          "plugins",
+          "reporting"
+        ]),
+        /(<version>\s*)([^<\s]+)/
+      );
+    case "gradle":
+      return regexVersion(text, /(^version\s*=?\s*['"])([^'"\n]+)/m);
+    case "gradle.properties":
+      return regexVersion(text, /(^version\s*=\s*)(\S+)/m);
+    case "setup.cfg": {
+      const lines = tomlLines(text).filter((l) => l.table === "metadata");
+      for (const l of lines) {
+        const m = /^(\s*version\s*=\s*)(\S+)\s*$/.exec(l.text);
+        if (m && !m[2].startsWith("attr:") && !m[2].startsWith("file:")) {
+          const start = l.start + m[1].length;
+          return { version: m[2], spans: [{ start, end: start + m[2].length }] };
+        }
+      }
+      return null;
+    }
+    case "setup.py":
+      return regexVersion(text, /(\bversion\s*=\s*['"])([^'"\n]+)/);
+    case "python-module":
+      return regexVersion(text, /(^__version__\s*(?::\s*str\s*)?=\s*['"])([^'"\n]+)/m);
+    case "VERSION": {
+      const m = /^(\s*)(\S+)\s*$/.exec(text);
+      if (!m) return null;
+      return { version: m[2], spans: [{ start: m[1].length, end: m[1].length + m[2].length }] };
+    }
+    default:
+      return null;
+  }
+}
+function isDynamicPythonVersion(pyproject) {
+  const lines = tomlLines(pyproject).filter((l) => l.table === "project");
+  const joined = lines.map((l) => l.text).join("\n");
+  return /^\s*dynamic\s*=\s*\[[^\]]*["']version["']/m.test(joined);
+}
+function pythonVersionSource(pyproject) {
+  const hatch = tomlString(pyproject, "tool.hatch.version", "path");
+  if (hatch) return hatch;
+  const lines = tomlLines(pyproject).filter((l) => l.table === "tool.setuptools.dynamic");
+  for (const l of lines) {
+    const m = /^\s*version\s*=\s*\{\s*attr\s*=\s*["']([\w.]+)\.__version__["']/.exec(l.text);
+    if (m) return `${m[1].replace(/\./g, "/")}/__init__.py`;
+  }
+  return null;
+}
+var VERSION_MANIFESTS = [
+  "package.json",
+  "pyproject.toml",
+  "Cargo.toml",
+  "deno.json",
+  "jsr.json",
+  "pom.xml",
+  "build.gradle.kts",
+  "build.gradle",
+  "gradle.properties",
+  "Directory.Build.props",
+  "setup.cfg",
+  "setup.py",
+  "VERSION",
+  "version.txt"
+];
+var VERSION_LOCKFILES = [
+  "package-lock.json",
+  "npm-shrinkwrap.json",
+  "Cargo.lock",
+  "uv.lock"
+];
+
+// ../kit/src/deps.ts
+function fromPackageJson(text) {
+  const out = /* @__PURE__ */ new Map();
+  try {
+    const j = JSON.parse(text);
+    for (const key of [
+      "dependencies",
+      "devDependencies",
+      "peerDependencies",
+      "optionalDependencies"
+    ])
+      for (const [k, v] of Object.entries(j[key] ?? {}))
+        out.set(k, String(v));
+  } catch {
+  }
+  return out;
+}
+function pep508(spec) {
+  const m = /^\s*([A-Za-z0-9][\w.-]*)(?:\[[^\]]*\])?\s*([^;#]*)/.exec(spec);
+  return m ? [m[1].toLowerCase().replace(/_/g, "-"), m[2].trim()] : null;
+}
+function fromRequirements(text) {
+  const out = /* @__PURE__ */ new Map();
+  for (const line of text.split(/\r?\n/)) {
+    if (/^\s*(?:#|-|$)/.test(line)) continue;
+    const d = pep508(line);
+    if (d) out.set(d[0], d[1]);
+  }
+  return out;
+}
+function fromPyproject(text) {
+  const out = /* @__PURE__ */ new Map();
+  let table = "";
+  let collecting = false;
+  for (const line of text.split(/\r?\n/)) {
+    const h = /^\s*\[([^\]]+)\]\s*$/.exec(line);
+    if (h && !collecting) {
+      table = h[1].trim();
+      continue;
+    }
+    if (collecting) {
+      for (const s of line.matchAll(/["']([^"']+)["']/g)) {
+        const d = pep508(s[1]);
+        if (d) out.set(d[0], d[1]);
+      }
+      if (line.includes("]")) collecting = false;
+      continue;
+    }
+    const arr = /^\s*([\w-]+)\s*=\s*\[(.*)$/.exec(line);
+    if (arr && (table === "project" && arr[1] === "dependencies" || table === "project.optional-dependencies" || table === "dependency-groups")) {
+      for (const s of arr[2].matchAll(/["']([^"']+)["']/g)) {
+        const d = pep508(s[1]);
+        if (d) out.set(d[0], d[1]);
+      }
+      collecting = !arr[2].includes("]");
+      continue;
+    }
+    if (/^tool\.poetry\.(?:dev-|group\.[\w-]+\.)?dependencies$/.test(table)) {
+      const m = /^\s*([A-Za-z0-9][\w.-]*)\s*=\s*(?:["']([^"']+)["']|\{[^}]*version\s*=\s*["']([^"']+)["'])/.exec(
+        line
+      );
+      if (m && m[1] !== "python") out.set(m[1].toLowerCase(), m[2] ?? m[3] ?? "");
+    }
+  }
+  return out;
+}
+function fromCargo(text) {
+  const out = /* @__PURE__ */ new Map();
+  let inDeps = false;
+  for (const line of text.split(/\r?\n/)) {
+    const h = /^\s*\[([^\]]+)\]/.exec(line);
+    if (h) {
+      inDeps = /(?:^|\.)(?:dev-|build-)?dependencies$/.test(h[1].trim());
+      continue;
+    }
+    if (!inDeps) continue;
+    const m = /^\s*([A-Za-z0-9][\w-]*)\s*=\s*(?:"([^"]+)"|\{[^}]*?version\s*=\s*"([^"]+)"[^}]*\}|\{[^}]*\})/.exec(
+      line
+    );
+    if (m) out.set(m[1], m[2] ?? m[3] ?? "(path or git)");
+  }
+  return out;
+}
+function fromGoMod(text) {
+  const out = /* @__PURE__ */ new Map();
+  for (const m of text.matchAll(
+    /^\s*(?:require\s+)?([\w.-]+\.[\w./-]+)\s+(v[\w.+-]+)(?:\s*\/\/\s*indirect)?\s*$/gm
+  ))
+    out.set(m[1], m[2]);
+  return out;
+}
+function readDeps(path, text) {
+  const name = path.split("/").pop() ?? "";
+  if (name === "package.json") return fromPackageJson(text);
+  if (/^requirements[\w.-]*\.txt$/.test(name)) return fromRequirements(text);
+  if (versionKind(path) === "pyproject.toml") return fromPyproject(text);
+  if (name === "Cargo.toml") return fromCargo(text);
+  if (name === "go.mod") return fromGoMod(text);
+  return null;
+}
+function isManifest(path) {
+  return readDeps(path, "") !== null;
+}
+function diffDeps(before, after) {
+  const added = [];
+  const removed = [];
+  const changed = [];
+  for (const [k, v] of after) {
+    if (!before.has(k)) added.push({ name: k, from: null, to: v });
+    else if (before.get(k) !== v) changed.push({ name: k, from: before.get(k), to: v });
+  }
+  for (const [k, v] of before) if (!after.has(k)) removed.push({ name: k, from: v, to: null });
+  const byName = (a, b) => a.name < b.name ? -1 : 1;
+  return {
+    added: added.sort(byName),
+    removed: removed.sort(byName),
+    changed: changed.sort(byName)
+  };
+}
+
+// ../kit/src/diffsum.ts
+var unquote = (p) => p.startsWith('"') ? JSON.parse(p) : p;
+function parseDiff(text) {
+  const files = [];
+  let cur = null;
+  let hunk = null;
+  for (const line of text.replace(/\r\n/g, "\n").split("\n")) {
+    if (line.startsWith("diff --git ")) {
+      const m = /^diff --git ("?a\/.+?"?) ("?b\/.+"?)$/.exec(line);
+      const b = m ? unquote(m[2]).replace(/^b\//, "") : line.slice(11);
+      cur = {
+        path: b,
+        oldPath: null,
+        status: "modified",
+        binary: false,
+        added: 0,
+        removed: 0,
+        hunks: []
+      };
+      files.push(cur);
+      hunk = null;
+      continue;
+    }
+    if (!cur) continue;
+    if (hunk === null) {
+      if (line.startsWith("new file mode")) cur.status = "added";
+      else if (line.startsWith("deleted file mode")) cur.status = "deleted";
+      else if (line.startsWith("rename from ")) {
+        cur.status = "renamed";
+        cur.oldPath = unquote(line.slice(12));
+      } else if (line.startsWith("copy from ")) {
+        cur.status = "copied";
+        cur.oldPath = unquote(line.slice(10));
+      } else if (line.startsWith("Binary files ") || line === "GIT binary patch") cur.binary = true;
+      else if (line.startsWith("+++ ") && line !== "+++ /dev/null")
+        cur.path = unquote(line.slice(4)).replace(/^b\//, "");
+    }
+    const h = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@ ?(.*)$/.exec(line);
+    if (h) {
+      hunk = { header: line, context: h[1].trim(), lines: [] };
+      cur.hunks.push(hunk);
+      continue;
+    }
+    if (!hunk) continue;
+    if (line.startsWith("+")) {
+      cur.added++;
+      hunk.lines.push(line);
+    } else if (line.startsWith("-")) {
+      cur.removed++;
+      hunk.lines.push(line);
+    } else if (line.startsWith(" ") || line === "") hunk.lines.push(line);
+  }
+  for (const f of files) f.path = posixPath(f.path);
+  return files;
+}
+var LOCKFILE = /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|Pipfile\.lock|pdm\.lock|go\.sum|composer\.lock|Gemfile\.lock|mix\.lock|pubspec\.lock|packages\.lock\.json|flake\.lock)$/;
+var GENERATED = /(?:^|\/)(?:dist|build|out|vendor|node_modules|\.next|coverage|__snapshots__|target|bin\/Release|obj)\/|\.(?:min\.(?:js|css)|map|snap|pb\.go|g\.dart|generated\.\w+)$|_pb2\.py$/;
+var DOC = /(?:^|\/)(?:docs?|documentation)\/|\.(?:md|mdx|rst|adoc|txt)$|(?:^|\/)(?:README|CHANGELOG|CONTRIBUTING|LICENSE|NOTICE)(?:\.\w+)?$/i;
+var TEST = /(?:^|\/)(?:tests?|__tests__|spec|specs|testdata|fixtures|e2e)\/|(?:\.|_)(?:test|spec)\.\w+$|(?:^|\/)test_[^/]+\.py$|_test\.go$|Tests?\.(?:cs|java|kt)$/;
+var CI = /(?:^|\/)(?:\.github\/workflows|\.circleci|\.gitlab-ci\.yml|\.buildkite|azure-pipelines\.yml|Jenkinsfile|\.travis\.yml)/;
+var BUILD = /(?:^|\/)(?:package\.json|pnpm-workspace\.yaml|tsconfig[\w.-]*\.json|vite\.config\.\w+|webpack\.config\.\w+|rollup\.config\.\w+|esbuild\.\w+|Dockerfile|docker-compose\.ya?ml|Makefile|justfile|pyproject\.toml|setup\.(?:py|cfg)|requirements[\w.-]*\.txt|Cargo\.toml|go\.mod|pom\.xml|build\.gradle(?:\.kts)?|\.nvmrc|\.node-version|\.tool-versions)$/;
+function isLockfile(p) {
+  return LOCKFILE.test(p);
+}
+function isGenerated(p) {
+  return GENERATED.test(p);
+}
+function pathKind(p) {
+  if (LOCKFILE.test(p)) return "lock";
+  if (GENERATED.test(p)) return "generated";
+  if (CI.test(p)) return "ci";
+  if (TEST.test(p)) return "test";
+  if (DOC.test(p)) return "doc";
+  if (BUILD.test(p)) return "build";
+  return "source";
+}
+var DECLS = [
+  /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/,
+  /^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/,
+  /^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>/,
+  /^\s*(?:export\s+)?(?:interface|type|enum)\s+([A-Za-z_$][\w$]*)/,
+  /^\s*(?:async\s+)?def\s+([A-Za-z_]\w*)/,
+  /^\s*class\s+([A-Za-z_]\w*)\s*[(:]/,
+  /^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)/,
+  /^\s*type\s+([A-Za-z_]\w*)\s+(?:struct|interface)\b/,
+  /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:const\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_]\w*)/,
+  /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait|mod)\s+([A-Za-z_]\w*)/,
+  /^\s*(?:public|private|protected|internal)\s+(?:static\s+|final\s+|abstract\s+|override\s+|virtual\s+|async\s+|sealed\s+)*(?:class|interface|enum|record|struct)\s+([A-Za-z_]\w*)/,
+  /^\s*(?:public|private|protected|internal)\s+(?:static\s+|final\s+|abstract\s+|override\s+|virtual\s+|async\s+|synchronized\s+)*[\w<>[\],.?\s]+?\s+([A-Za-z_]\w*)\s*\([^;]*$/,
+  /^\s*def\s+(?:self\.)?([A-Za-z_]\w*[?!]?)/
+];
+function declName(line) {
+  for (const re of DECLS) {
+    const m = re.exec(line);
+    if (m?.[1] && !["if", "for", "while", "switch", "return", "new", "else"].includes(m[1]))
+      return m[1];
+  }
+  return null;
+}
+function symbolChanges(file) {
+  const plus = /* @__PURE__ */ new Set();
+  const minus = /* @__PURE__ */ new Set();
+  const touched = /* @__PURE__ */ new Set();
+  for (const h of file.hunks) {
+    if (h.context) {
+      const name = declName(h.context) ?? h.context.replace(/[({].*$/, "").trim().split(/\s+/).pop();
+      if (name && name.length <= 60) touched.add(name);
+    }
+    for (const l of h.lines) {
+      if (l[0] !== "+" && l[0] !== "-") continue;
+      const n = declName(l.slice(1));
+      if (n) (l[0] === "+" ? plus : minus).add(n);
+    }
+  }
+  const changed = [...plus].filter((n) => minus.has(n));
+  return {
+    added: [...plus].filter((n) => !minus.has(n)),
+    removed: [...minus].filter((n) => !plus.has(n)),
+    changed,
+    touched: [...touched].filter((n) => !plus.has(n) && !minus.has(n))
+  };
+}
+function weightOf(f) {
+  if (f.binary) return 0;
+  const k = pathKind(f.path);
+  if (k === "lock" || k === "generated") return 0;
+  if (k === "doc") return 0.6;
+  if (k === "test") return 0.8;
+  return 1;
+}
+function fairShares(demands, weights, budget) {
+  const share = demands.map(() => 0);
+  let left = budget;
+  let open = demands.map((d, i) => d > 0 && (weights[i] ?? 0) > 0 ? i : -1).filter((i) => i >= 0);
+  while (left > 1 && open.length) {
+    const wsum = open.reduce((a, i) => a + weights[i], 0);
+    let used = 0;
+    const next = [];
+    for (const i of open) {
+      const give = Math.min(demands[i] - share[i], left * weights[i] / wsum);
+      share[i] += give;
+      used += give;
+      if (share[i] < demands[i] - 0.5) next.push(i);
+    }
+    left -= used;
+    if (used < 0.5) break;
+    open = next;
+  }
+  return share.map((s) => Math.floor(s));
+}
+function statusWord(f) {
+  if (f.status === "renamed") return `renamed from ${f.oldPath}`;
+  if (f.status === "copied") return `copied from ${f.oldPath}`;
+  return f.status === "modified" ? "" : f.status;
+}
+function summarizeDiff(files, opts = {}) {
+  const budget = opts.budget ?? 6e3;
+  const maxLine = opts.maxLine ?? 160;
+  const out = [];
+  const totalAdded = files.reduce((a, f) => a + f.added, 0);
+  const totalRemoved = files.reduce((a, f) => a + f.removed, 0);
+  out.push(
+    `${files.length} file${files.length === 1 ? "" : "s"} changed, +${totalAdded} -${totalRemoved}`
+  );
+  for (const f of files) {
+    const kind = pathKind(f.path);
+    const tags = [
+      statusWord(f),
+      f.binary ? "binary" : "",
+      kind === "lock" ? "lockfile" : "",
+      kind === "generated" ? "generated" : ""
+    ].filter(Boolean).join(", ");
+    out.push(`  ${f.path}  +${f.added} -${f.removed}${tags ? `  (${tags})` : ""}`);
+  }
+  const symbols = [];
+  for (const f of files) {
+    if (weightOf(f) === 0) continue;
+    const s = symbolChanges(f);
+    const parts = [
+      s.added.length ? `added ${s.added.slice(0, 8).join(", ")}` : "",
+      s.removed.length ? `removed ${s.removed.slice(0, 8).join(", ")}` : "",
+      s.changed.length ? `changed ${s.changed.slice(0, 8).join(", ")}` : "",
+      s.touched.length ? `edited in ${s.touched.slice(0, 6).join(", ")}` : ""
+    ].filter(Boolean);
+    if (parts.length) symbols.push(`  ${f.path}: ${parts.join("; ")}`);
+  }
+  if (symbols.length) out.push("", "Symbols:", ...symbols);
+  const bodies = files.map(
+    (f) => f.hunks.map((h) => ({
+      head: `@@ ${h.context}`.trimEnd(),
+      lines: h.lines.filter((l) => (l[0] === "+" || l[0] === "-") && l.slice(1).trim() !== "").map((l) => l.length > maxLine ? `${l.slice(0, maxLine)}\u2026` : l)
+    }))
+  );
+  const sizes = bodies.map(
+    (hs) => hs.reduce((a, h) => a + h.head.length + 1 + h.lines.reduce((b, l) => b + l.length + 1, 0), 0)
+  );
+  const demand = sizes.map(
+    (s) => Math.sqrt(s) * Math.sqrt(Math.max(1, budget / Math.max(1, files.length)))
+  );
+  const shares = fairShares(
+    demand.map((d, i) => Math.min(d, sizes[i])),
+    files.map(weightOf),
+    budget
+  );
+  const leftover = budget - shares.reduce((a, b) => a + b, 0);
+  let spare = leftover;
+  for (let i = 0; i < files.length && spare > 0; i++) {
+    if (weightOf(files[i]) === 0) continue;
+    const want = sizes[i] - shares[i];
+    if (want > 0) {
+      const give = Math.min(want, spare);
+      shares[i] += give;
+      spare -= give;
+    }
+  }
+  const body = [];
+  files.forEach((f, i) => {
+    let left = shares[i];
+    if (left <= 0 || bodies[i].length === 0) return;
+    const chunk = [`--- ${f.path}`];
+    let shown = 0;
+    let total = 0;
+    for (const h of bodies[i]) {
+      total += h.lines.length;
+      if (left <= 0) continue;
+      if (h.head !== "@@") chunk.push(h.head);
+      for (const l of h.lines) {
+        if (left - (l.length + 1) < 0) break;
+        chunk.push(l);
+        left -= l.length + 1;
+        shown++;
+      }
+    }
+    if (shown < total) chunk.push(`\u2026 ${total - shown} more changed lines`);
+    if (shown > 0) body.push(...chunk);
+  });
+  if (body.length) out.push("", "Changes:", ...body);
+  return out.join("\n");
+}
+var CC = /^([a-z]+)(?:\(([^)]+)\))?!?: (.+)$/;
+function commitStyle(history) {
+  const subjects = history.map((h) => h.subject.trim()).filter((s) => s && !/^Merge /.test(s));
+  const n = Math.max(1, subjects.length);
+  const cc = subjects.map((s) => CC.exec(s)).filter((m) => !!m);
+  const texts = subjects.map((s) => CC.exec(s)?.[3] ?? s);
+  const types = /* @__PURE__ */ new Map();
+  for (const m of cc) types.set(m[1], (types.get(m[1]) ?? 0) + 1);
+  const lengths = subjects.map((s) => s.length).sort((a, b) => a - b);
+  return {
+    conventional: cc.length / n,
+    scoped: cc.length ? cc.filter((m) => m[2]).length / cc.length : 0,
+    lowercase: texts.filter((t) => /^[a-z]/.test(t)).length / n,
+    period: subjects.filter((s) => s.endsWith(".")).length / n,
+    medianLength: lengths.length ? lengths[Math.floor(lengths.length / 2)] : 50,
+    types: [...types.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t),
+    examples: subjects.slice(0, 8)
+  };
+}
+function typeFromPaths(paths, whitespaceOnly = false) {
+  if (paths.length === 0) return null;
+  if (whitespaceOnly) return "style";
+  const kinds = new Set(paths.map(pathKind));
+  const only = (...k) => [...kinds].every((x) => k.includes(x));
+  if (only("doc")) return "docs";
+  if (only("test")) return "test";
+  if (only("ci")) return "ci";
+  if (only("lock", "build") && kinds.has("lock")) return "build";
+  return null;
+}
+var STRUCTURAL = /^(?:packages|apps|libs|services|crates|modules|plugins|cmd|internal|pkg|projects|components)\/([^/]+)\//;
+function scopeFromPaths(paths, history) {
+  if (paths.length === 0) return null;
+  const votes = /* @__PURE__ */ new Map();
+  for (const h of history) {
+    const m = CC.exec(h.subject.trim());
+    if (!m?.[2]) continue;
+    const scope = m[2];
+    for (const f of h.files) {
+      const parts = posixPath(f).split("/");
+      for (let d = 1; d <= Math.min(parts.length, 4); d++) {
+        const key = parts.slice(0, d).join("/");
+        const v = votes.get(key) ?? /* @__PURE__ */ new Map();
+        v.set(scope, (v.get(scope) ?? 0) + 1);
+        votes.set(key, v);
+      }
+    }
+  }
+  const picks = /* @__PURE__ */ new Map();
+  let voters = 0;
+  for (const p of paths) {
+    const parts = posixPath(p).split("/");
+    const minDepth = STRUCTURAL.test(posixPath(p)) ? 2 : 1;
+    for (let d = Math.min(parts.length, 4); d >= minDepth; d--) {
+      const v = votes.get(parts.slice(0, d).join("/"));
+      if (!v) continue;
+      const total = [...v.values()].reduce((a, b) => a + b, 0);
+      const [scope, count] = [...v.entries()].sort((a, b) => b[1] - a[1])[0];
+      if (count / total >= 0.5) {
+        picks.set(scope, (picks.get(scope) ?? 0) + 1);
+        voters++;
+      }
+      break;
+    }
+  }
+  if (voters > 0) {
+    const [best, count] = [...picks.entries()].sort((a, b) => b[1] - a[1])[0];
+    if (count / paths.length >= 0.75) return best;
+  }
+  const structural = new Set(paths.map((p) => STRUCTURAL.exec(posixPath(p))?.[1] ?? null));
+  if (structural.size === 1) {
+    const only = [...structural][0];
+    if (only) return only;
+  }
+  return null;
+}
+
+// ../kit/src/drain.ts
+var LEVELS = [
+  [/^(?:fatal|crit(?:ical)?|panic|emerg(?:ency)?|alert|severe)$/i, "fatal"],
+  [/^(?:err(?:or)?|e)$/i, "error"],
+  [/^(?:warn(?:ing)?|w)$/i, "warn"],
+  [/^(?:info|information|notice|i)$/i, "info"],
+  [/^(?:debug|dbg|d|fine)$/i, "debug"],
+  [/^(?:trace|verbose|finer|finest|v)$/i, "trace"]
+];
+function levelOf(word) {
+  if (typeof word === "number") {
+    if (word >= 60) return "fatal";
+    if (word >= 50) return "error";
+    if (word >= 40) return "warn";
+    if (word >= 30) return "info";
+    if (word >= 20) return "debug";
+    return "trace";
+  }
+  if (!word) return "unknown";
+  for (const [re, l] of LEVELS) if (re.test(word)) return l;
+  return "unknown";
+}
+var MASKS = [
+  [/\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?/g, "<TS>"],
+  [/\b\d{2}:\d{2}:\d{2}(?:[.,]\d+)?\b/g, "<TIME>"],
+  [/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, "<UUID>"],
+  [/\bhttps?:\/\/[^\s"'<>]+/g, "<URL>"],
+  [/\b[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b/g, "<EMAIL>"],
+  [/\b(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?\b/g, "<IP>"],
+  [/\b0x[0-9a-f]+\b/gi, "<HEX>"],
+  [/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{12,}\b/gi, "<HEX>"],
+  [/(?<![\w.])-?\d+(?:\.\d+)?(?:ms|s|m|h|kb|mb|gb|b|%)?\b/gi, "<NUM>"]
+];
+function mask(message) {
+  let m = message;
+  for (const [re, token] of MASKS) m = m.replace(re, token);
+  return m;
+}
+var PREFIX_TIME = /^\[?(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)\]?\s*/;
+var SYSLOG_TIME = /^([A-Z][a-z]{2}\s+\d{1,2}\s\d{2}:\d{2}:\d{2})\s+/;
+var PREFIX_LEVEL = /^(?:\[\s*|<)?(FATAL|CRITICAL|CRIT|PANIC|SEVERE|ERROR|ERR|WARNING|WARN|NOTICE|INFO|DEBUG|TRACE|VERBOSE|[EWIDV])(?:\s*\]|>)?(?:\s*[:|-]\s*|\s+)/i;
+function parseTime(s) {
+  const t = Date.parse(s.replace(" ", "T").replace(",", "."));
+  return Number.isNaN(t) ? null : t;
+}
+function parseLine(line) {
+  const trimmed = line.trim();
+  if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+    try {
+      const o = JSON.parse(trimmed);
+      const msg = o.msg ?? o.message ?? o.event ?? o.text ?? o.log;
+      if (typeof msg === "string") {
+        const lv = o.level ?? o.severity ?? o.lvl ?? o.levelname;
+        const ts = o.time ?? o.timestamp ?? o.ts ?? o["@timestamp"] ?? o.date;
+        const err = o.err ?? o.error;
+        const errText = typeof err === "string" ? err : err?.message;
+        return {
+          raw: line,
+          message: errText && !msg.includes(errText) ? `${msg}: ${errText}` : msg,
+          level: levelOf(typeof lv === "string" ? lv : typeof lv === "number" ? lv : void 0),
+          time: typeof ts === "number" ? ts > 1e12 ? ts : ts * 1e3 : typeof ts === "string" ? parseTime(ts) : null,
+          extra: 0
+        };
+      }
+    } catch {
+    }
+  }
+  let rest = trimmed;
+  let time = null;
+  const t = PREFIX_TIME.exec(rest) ?? SYSLOG_TIME.exec(rest);
+  if (t) {
+    time = parseTime(t[1]);
+    rest = rest.slice(t[0].length);
+  }
+  let level = "unknown";
+  const l = PREFIX_LEVEL.exec(rest);
+  if (l) {
+    level = levelOf(l[1]);
+    rest = rest.slice(l[0].length);
+  } else {
+    const kv = /\b(?:level|lvl|severity)[=:]\s*"?(\w+)/i.exec(rest.slice(0, 120));
+    const word = /\b(FATAL|CRITICAL|ERROR|WARN(?:ING)?|INFO|DEBUG|TRACE)\b/.exec(rest.slice(0, 80));
+    level = levelOf(kv?.[1] ?? word?.[1]);
+  }
+  return { raw: line, message: rest, level, time, extra: 0 };
+}
+function isContinuation(line) {
+  return /^\s+\S/.test(line) || /^(?:Caused by:|Traceback \(most recent|\.\.\. \d+ more|During handling of the above)/.test(
+    line
+  ) || /^\s*at\s+\S/.test(line) || // A qualified exception name on its own line (Java, Kotlin, C#) belongs to the error above.
+  /^(?:[a-z_][\w$]*\.)+[A-Z][\w$]*(?:Exception|Error|Throwable)\b/.test(line);
+}
+var WILD = "<*>";
+var hasDigit = (s) => /\d/.test(s);
+var Drain = class {
+  root = { children: /* @__PURE__ */ new Map(), clusters: [] };
+  depth;
+  st;
+  maxChildren;
+  nextId = 1;
+  all = [];
+  constructor(opts = {}) {
+    this.depth = opts.depth ?? 4;
+    this.st = opts.similarity ?? 0.4;
+    this.maxChildren = opts.maxChildren ?? 100;
+  }
+  tokens(message) {
+    return mask(message).split(/\s+/).filter(Boolean);
+  }
+  leaf(tokens) {
+    const lengthKey = String(tokens.length);
+    let node2 = this.root.children.get(lengthKey) ?? { children: /* @__PURE__ */ new Map(), clusters: [] };
+    this.root.children.set(lengthKey, node2);
+    const prefix = Math.min(this.depth - 2, tokens.length);
+    for (let i = 0; i < prefix; i++) {
+      const tok = tokens[i];
+      let key = hasDigit(tok) || tok.startsWith("<") ? WILD : tok;
+      if (!node2.children.has(key) && node2.children.size >= this.maxChildren) key = WILD;
+      let next = node2.children.get(key);
+      if (!next) {
+        next = { children: /* @__PURE__ */ new Map(), clusters: [] };
+        node2.children.set(key, next);
+      }
+      node2 = next;
+    }
+    return node2;
+  }
+  similarity(template, tokens) {
+    let same = 0;
+    for (let i = 0; i < template.length; i++)
+      if (template[i] === tokens[i] && template[i] !== WILD) same++;
+    return same / template.length;
+  }
+  /** Add one entry and return its cluster. */
+  add(entry) {
+    const tokens = this.tokens(entry.message);
+    if (tokens.length === 0) tokens.push("<EMPTY>");
+    const node2 = this.leaf(tokens);
+    let best = null;
+    let bestSim = -1;
+    for (const c of node2.clusters) {
+      const s = this.similarity(c.template, tokens);
+      const wild = c.template.filter((t) => t === WILD).length;
+      if (s > bestSim || s === bestSim && best && wild > best.template.filter((t) => t === WILD).length) {
+        best = c;
+        bestSim = s;
+      }
+    }
+    let cluster;
+    if (best && bestSim >= this.st) {
+      cluster = best;
+      for (let i = 0; i < tokens.length; i++) {
+        if (cluster.template[i] !== tokens[i] && cluster.template[i] !== WILD)
+          cluster.template[i] = WILD;
+      }
+    } else {
+      cluster = {
+        id: this.nextId++,
+        template: tokens,
+        count: 0,
+        levels: {},
+        first: null,
+        last: null,
+        example: clip(entry.raw.trim(), 300),
+        values: /* @__PURE__ */ new Map()
+      };
+      if (entry.firstExtra) cluster.exampleExtra = clip(entry.firstExtra.trim(), 200);
+      node2.clusters.push(cluster);
+      this.all.push(cluster);
+    }
+    cluster.count++;
+    cluster.levels[entry.level] = (cluster.levels[entry.level] ?? 0) + 1;
+    if (entry.time !== null) {
+      cluster.first = cluster.first === null ? entry.time : Math.min(cluster.first, entry.time);
+      cluster.last = cluster.last === null ? entry.time : Math.max(cluster.last, entry.time);
+    }
+    const words = entry.message.split(/\s+/).filter(Boolean);
+    if (words.length === cluster.template.length) {
+      cluster.template.forEach((t, i) => {
+        if (t !== WILD && !t.startsWith("<")) return;
+        const set = cluster.values.get(i) ?? /* @__PURE__ */ new Set();
+        if (set.size < 5) set.add(clip(words[i], 40));
+        cluster.values.set(i, set);
+      });
+    }
+    return cluster;
+  }
+};
+function summarizeLog(text, opts = {}) {
+  const reader = new LogReader(opts);
+  for (const line of text.replace(/\r\n/g, "\n").split("\n")) reader.push(line);
+  return reader.finish();
+}
+var LogReader = class {
+  drain;
+  pending = null;
+  lines = 0;
+  entries = 0;
+  levels = {};
+  first = null;
+  last = null;
+  constructor(opts = {}) {
+    this.drain = new Drain(opts);
+  }
+  push(line) {
+    this.lines++;
+    if (line.trim() === "") return;
+    if (this.pending && isContinuation(line)) {
+      this.pending.extra++;
+      if (this.pending.extra === 1) this.pending.firstExtra = line;
+      return;
+    }
+    this.flush();
+    this.pending = parseLine(line);
+  }
+  flush() {
+    const e = this.pending;
+    if (!e) return;
+    this.pending = null;
+    this.entries++;
+    const level = e.level === "unknown" && e.extra > 0 && /error|exception|fail/i.test(e.message) ? "error" : e.level;
+    this.levels[level] = (this.levels[level] ?? 0) + 1;
+    if (e.time !== null) {
+      this.first = this.first === null ? e.time : Math.min(this.first, e.time);
+      this.last = this.last === null ? e.time : Math.max(this.last, e.time);
+    }
+    this.drain.add({ ...e, level });
+  }
+  finish() {
+    this.flush();
+    return {
+      lines: this.lines,
+      entries: this.entries,
+      levels: this.levels,
+      first: this.first,
+      last: this.last,
+      clusters: [...this.drain.all]
+    };
+  }
+};
+var SEVERITY = ["fatal", "error", "warn", "info", "debug", "trace", "unknown"];
+function worstLevel(c) {
+  return SEVERITY.find((l) => (c.levels[l] ?? 0) > 0) ?? "unknown";
+}
+function rankClusters(clusters) {
+  return [...clusters].sort(
+    (a, b) => SEVERITY.indexOf(worstLevel(a)) - SEVERITY.indexOf(worstLevel(b)) || b.count - a.count
+  );
+}
+function templateText(c) {
+  return c.template.join(" ");
+}
+
+// ../kit/src/envscan.ts
+function envFileKeys(text) {
+  const keys = [];
+  const seen = /* @__PURE__ */ new Set();
+  let inMultiline = null;
+  for (const line of text.replace(/\r\n/g, "\n").split("\n")) {
+    if (inMultiline) {
+      if (line.includes(inMultiline)) inMultiline = null;
+      continue;
+    }
+    const m = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const value = m[2].trim();
+    const q = /^(["'`])/.exec(value)?.[1];
+    if (q && (value.length === 1 || !value.slice(1).includes(q))) inMultiline = q;
+    if (!seen.has(m[1])) {
+      seen.add(m[1]);
+      keys.push(m[1]);
+    }
+  }
+  return keys;
+}
+var NAME = "([A-Z_][A-Z0-9_]*)";
+var USAGE = [
+  // JavaScript / TypeScript
+  new RegExp(`process\\.env\\.${NAME}`, "g"),
+  new RegExp(`process\\.env\\[\\s*['"\`]${NAME}['"\`]\\s*\\]`, "g"),
+  new RegExp(`import\\.meta\\.env\\.${NAME}`, "g"),
+  new RegExp(`Deno\\.env\\.get\\(\\s*['"\`]${NAME}['"\`]`, "g"),
+  new RegExp(`Bun\\.env\\.${NAME}`, "g"),
+  // Python
+  new RegExp(`os\\.environ\\[\\s*['"]${NAME}['"]\\s*\\]`, "g"),
+  new RegExp(`os\\.environ\\.get\\(\\s*['"]${NAME}['"]`, "g"),
+  new RegExp(`os\\.getenv\\(\\s*['"]${NAME}['"]`, "g"),
+  new RegExp(`env\\(\\s*['"]${NAME}['"]`, "g"),
+  // django-environ, Laravel
+  // Go, Rust, Java, C#, Ruby, PHP, Elixir
+  new RegExp(`os\\.(?:Getenv|LookupEnv)\\(\\s*"${NAME}"`, "g"),
+  new RegExp(`env::var(?:_os)?\\(\\s*"${NAME}"`, "g"),
+  new RegExp(`env!\\(\\s*"${NAME}"`, "g"),
+  new RegExp(`System\\.getenv\\(\\s*"${NAME}"`, "g"),
+  new RegExp(`Environment\\.GetEnvironmentVariable\\(\\s*"${NAME}"`, "g"),
+  new RegExp(`ENV\\[\\s*['"]${NAME}['"]\\s*\\]`, "g"),
+  new RegExp(`ENV\\.fetch\\(\\s*['"]${NAME}['"]`, "g"),
+  new RegExp(`getenv\\(\\s*['"]${NAME}['"]`, "g"),
+  new RegExp(`\\$_(?:ENV|SERVER)\\[\\s*['"]${NAME}['"]\\s*\\]`, "g"),
+  new RegExp(`System\\.get_env\\(\\s*"${NAME}"`, "g")
+];
+var INTERPOLATION = new RegExp(`\\$\\{${NAME}(?::?[-?=+][^}]*)?\\}`, "g");
+var CODE_EXT = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|go|rs|java|kt|kts|scala|cs|rb|php|ex|exs|swift|dart)$/;
+var CONFIG_FILE = /(?:^|\/)(?:docker-compose[\w.-]*\.ya?ml|compose[\w.-]*\.ya?ml)$/;
+function scanTarget(path) {
+  return CODE_EXT.test(path) || CONFIG_FILE.test(path);
+}
+function envUsages(path, text) {
+  const out = /* @__PURE__ */ new Set();
+  if (CODE_EXT.test(path))
+    for (const re of USAGE) for (const m of text.matchAll(re)) out.add(m[1]);
+  if (CONFIG_FILE.test(path)) for (const m of text.matchAll(INTERPOLATION)) out.add(m[1]);
+  return out;
+}
+var PROVIDED = /* @__PURE__ */ new Set([
+  "NODE_ENV",
+  "PATH",
+  "HOME",
+  "USER",
+  "PWD",
+  "SHELL",
+  "TMPDIR",
+  "TEMP",
+  "TMP",
+  "CI",
+  "PORT",
+  "HOSTNAME",
+  "LANG",
+  "TERM",
+  "TZ",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "USERPROFILE",
+  "GITHUB_ACTIONS",
+  "GITHUB_TOKEN",
+  "VERCEL",
+  "VERCEL_ENV",
+  "VERCEL_URL",
+  "NETLIFY",
+  "DEV",
+  "PROD",
+  "MODE",
+  "SSR",
+  "BASE_URL",
+  "DEBUG"
+]);
+var EXAMPLE_FILES = [
+  ".env.example",
+  ".env.sample",
+  ".env.template",
+  ".env.dist",
+  ".env.defaults",
+  "example.env",
+  ".env.local.example"
+];
+var ENV_FILES = [".env", ".env.local", ".env.development", ".env.development.local"];
+
+// ../kit/src/failures.ts
+var num = (s) => s === void 0 ? void 0 : Number.parseInt(s, 10);
+var PATH = String.raw`(?:[A-Za-z]:)?[^\s:()'"<>|*?]*?[\w-]\.[A-Za-z][\w]{0,9}`;
+var tsc = (lines) => {
+  const out = [];
+  const a = new RegExp(
+    String.raw`^(${PATH})\((\d+),(\d+)\): (error|warning) ([A-Z]+\d+): (.*?)(?: \[[^\]]*\])?$`
+  );
+  const b = new RegExp(String.raw`^(${PATH}):(\d+):(\d+) - (error|warning) (TS\d+): (.*)$`);
+  for (const l of lines) {
+    const m = a.exec(l) ?? b.exec(l);
+    if (!m) continue;
+    out.push({
+      kind: m[4] === "warning" ? "warning" : "error",
+      source: m[5].startsWith("TS") ? "tsc" : "compiler",
+      file: m[1],
+      line: num(m[2]),
+      col: num(m[3]),
+      code: m[5],
+      message: m[6].trim(),
+      detail: []
+    });
+  }
+  return out;
+};
+var eslint = (lines) => {
+  const out = [];
+  let file = null;
+  const fileLine = new RegExp(`^(${PATH})$`);
+  const finding = /^\s+(\d+):(\d+)\s+(error|warning)\s+(.+?)(?:\s{2,}([@\w/-]+))?$/;
+  for (const l of lines) {
+    if (fileLine.test(l.trim()) && !l.startsWith(" ")) {
+      file = l.trim();
+      continue;
+    }
+    const m = finding.exec(l);
+    if (m && file) {
+      out.push({
+        kind: m[3] === "warning" ? "warning" : "error",
+        source: "eslint",
+        file,
+        line: num(m[1]),
+        col: num(m[2]),
+        code: m[5],
+        message: m[4].trim(),
+        detail: []
+      });
+    } else if (l.trim() === "") file = null;
+  }
+  return out;
+};
+var biome = (lines) => {
+  const out = [];
+  const head = new RegExp(String.raw`^(${PATH}):(\d+):(\d+) (\S+)(?: .*)?━+$`);
+  for (let i = 0; i < lines.length; i++) {
+    const m = head.exec(lines[i]);
+    if (!m) continue;
+    let message = "";
+    let warn = false;
+    for (let j = i + 1; j < Math.min(lines.length, i + 8); j++) {
+      const t = lines[j].trim();
+      const x = /^([×!ℹ])\s+(.+)$/.exec(t);
+      if (x) {
+        message = x[2];
+        warn = x[1] === "!";
+        break;
+      }
+    }
+    out.push({
+      kind: warn ? "warning" : "error",
+      source: "biome",
+      file: m[1],
+      line: num(m[2]),
+      col: num(m[3]),
+      code: m[4],
+      message: message || m[4],
+      detail: []
+    });
+  }
+  return out;
+};
+var colon = (lines) => {
+  const out = [];
+  const re = new RegExp(
+    String.raw`^(${PATH}):(\d+):(?:(\d+):)?\s+(?:(error|warning|note|fatal error)\s*:\s*)?(.+)$`
+  );
+  for (const l of lines) {
+    const m = re.exec(l);
+    if (!m) continue;
+    if (m[4] === "note") continue;
+    let message = m[5].trim();
+    if (message.startsWith("- ")) continue;
+    const warning = m[4] === "warning" || /^\w*Warning\b/.test(message);
+    let code;
+    const ruff = /^([A-Z]{1,4}\d{2,4})\s+(?:\[\*\]\s+)?(.+)$/.exec(message);
+    if (ruff) {
+      code = ruff[1];
+      message = ruff[2];
+    }
+    const mypy = /^(.+?)\s+\[([\w-]+)\]$/.exec(message);
+    if (mypy) {
+      message = mypy[1];
+      code = mypy[2];
+    }
+    out.push({
+      kind: warning ? "warning" : "error",
+      source: "compiler",
+      file: m[1].trim(),
+      line: num(m[2]),
+      col: num(m[3]),
+      code,
+      message,
+      detail: []
+    });
+  }
+  return out;
+};
+var pyright = (lines) => {
+  const out = [];
+  const re = new RegExp(
+    String.raw`^\s*(${PATH}):(\d+):(\d+) - (error|warning): (.+?)(?: \((\w+)\))?$`
+  );
+  for (const l of lines) {
+    const m = re.exec(l);
+    if (m && !m[1].endsWith(".ts") && !m[1].endsWith(".tsx"))
+      out.push({
+        kind: m[4] === "warning" ? "warning" : "error",
+        source: "pyright",
+        file: m[1],
+        line: num(m[2]),
+        col: num(m[3]),
+        code: m[6],
+        message: m[5],
+        detail: []
+      });
+  }
+  return out;
+};
+var rust = (lines) => {
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(error|warning)(?:\[(E\d+|[\w:]+)\])?: (.+)$/.exec(lines[i]);
+    if (!m) continue;
+    if (/^(?:could not compile|aborting due to|\d+ warnings? emitted|build failed)/.test(m[3]))
+      continue;
+    const loc = lines.slice(i + 1, i + 4).map((l) => /^\s*--> (.+?):(\d+):(\d+)$/.exec(l)).find(Boolean);
+    if (!loc) continue;
+    out.push({
+      kind: m[1] === "warning" ? "warning" : "error",
+      source: "rustc",
+      file: loc[1],
+      line: num(loc[2]),
+      col: num(loc[3]),
+      code: m[2],
+      message: m[3],
+      detail: []
+    });
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const newer = /^thread '(.+?)' panicked at (.+?):(\d+):(\d+):$/.exec(lines[i]);
+    const older = /^thread '(.+?)' panicked at '(.*)', (.+?):(\d+):(\d+)$/.exec(lines[i]);
+    if (newer) {
+      const detail = lines.slice(i + 1, i + 5).filter((l) => l.trim() && !/^note: /.test(l));
+      out.push({
+        kind: "test",
+        source: "cargo test",
+        test: newer[1],
+        file: newer[2],
+        line: num(newer[3]),
+        col: num(newer[4]),
+        message: detail[0]?.trim() ?? "panicked",
+        detail: detail.slice(1, 4).map((l) => l.trim())
+      });
+    } else if (older) {
+      out.push({
+        kind: "test",
+        source: "cargo test",
+        test: older[1],
+        file: older[3],
+        line: num(older[4]),
+        col: num(older[5]),
+        message: older[2],
+        detail: []
+      });
+    }
+  }
+  return out;
+};
+var goTest = (lines) => {
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^\s*--- FAIL: (\S+)/.exec(lines[i]);
+    if (!m) continue;
+    const detail = [];
+    let file;
+    let line;
+    for (let j = i + 1; j < lines.length && j < i + 20; j++) {
+      const l = lines[j];
+      if (/^\s*--- (?:FAIL|PASS|SKIP):|^(?:FAIL|ok|PASS)\b|^=== RUN/.test(l)) break;
+      const loc = /^\s+(\S+\.go):(\d+): (.*)$/.exec(l);
+      if (loc && !file) {
+        file = loc[1];
+        line = num(loc[2]);
+        detail.push(loc[3]);
+      } else if (l.trim()) detail.push(l.trim());
+    }
+    out.push({
+      kind: "test",
+      source: "go test",
+      test: m[1],
+      file,
+      line,
+      message: detail[0] ?? "failed",
+      detail: detail.slice(1, 5)
+    });
+  }
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^panic: /.test(lines[i])) continue;
+    const loc = lines.slice(i + 1, i + 30).map((l) => /^\s+(\S+\.go):(\d+)/.exec(l)).find((x) => x && !x[1].includes("/runtime/"));
+    out.push({
+      kind: "error",
+      source: "go",
+      file: loc?.[1],
+      line: num(loc?.[2]),
+      message: lines[i].trim(),
+      detail: []
+    });
+  }
+  return out;
+};
+var pytest = (lines) => {
+  const out = [];
+  const blocks = /* @__PURE__ */ new Map();
+  for (let i = 0; i < lines.length; i++) {
+    const h = /^_{3,} (.+?) _{3,}$/.exec(lines[i]);
+    if (!h) continue;
+    const detail = [];
+    let file;
+    let line;
+    for (let j = i + 1; j < lines.length; j++) {
+      const l = lines[j];
+      if (/^_{3,} .+ _{3,}$/.test(l) || /^={3,}/.test(l)) break;
+      const e = /^E\s+(.*)$/.exec(l);
+      if (e && e[1].trim()) detail.push(e[1].trim());
+      const loc = /^(\S+\.py):(\d+): (\w+)$/.exec(l);
+      if (loc) {
+        file = loc[1];
+        line = num(loc[2]);
+      }
+    }
+    blocks.set(h[1].replace(/^(?:ERROR (?:at|collecting) )/, ""), { detail, file, line });
+  }
+  for (const l of lines) {
+    const f = /^(FAILED|ERROR) (\S+?)(?:::(\S+))?(?: - (.*))?$/.exec(l);
+    if (!f) continue;
+    const testName = f[3] ?? f[2];
+    const short = testName.split("::").pop().replace(/\[.*\]$/, "");
+    const block = blocks.get(testName.replace(/::/g, ".")) ?? blocks.get(short) ?? [...blocks.entries()].find(([k]) => k.endsWith(short))?.[1];
+    out.push({
+      kind: f[1] === "ERROR" ? "error" : "test",
+      source: "pytest",
+      test: f[3] ? `${f[2]}::${f[3]}` : f[2],
+      file: block?.file ?? f[2],
+      line: block?.line,
+      message: (f[4] ?? block?.detail[0] ?? "failed").trim(),
+      detail: (block?.detail ?? []).filter((d) => d !== f[4]).slice(0, 4)
+    });
+  }
+  return out;
+};
+var INTERESTING = /error|expected|received|assert|to(?:Be|Equal|Match|Contain|Throw)|should|❯|^\s*at\s|\bdiff\b|^[-+] /i;
+var jsTests = (lines) => {
+  const out = [];
+  let currentFile;
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const fileHead = /^\s*FAIL\s+(\S+)\s*$/.exec(l);
+    if (fileHead) currentFile = fileHead[1];
+    const vit = /^\s*FAIL\s+(\S+?)\s+>\s+(.+)$/.exec(l);
+    const jest = /^\s*● (?!Console\b)(.+)$/.exec(l);
+    if (!vit && !jest) continue;
+    const testName = vit ? vit[2].trim() : jest[1].replace(/ › /g, " > ");
+    const file = vit ? vit[1] : currentFile;
+    const detail = [];
+    let loc;
+    for (let j = i + 1; j < lines.length && j < i + 40; j++) {
+      const x = lines[j];
+      if (/^\s*FAIL\s|^\s*● |^ ?⎯{3,}|^\s*(?:Test Files|Tests|Test Suites):/.test(x)) break;
+      const at = /(?:❯|at)\s+(?:.*?\()?((?:[A-Za-z]:)?[^\s()]+?\.[cm]?[jt]sx?):(\d+):(\d+)\)?\s*$/.exec(x);
+      if (at && !loc && !/node_modules|node:internal/.test(at[1]))
+        loc = { file: at[1], line: num(at[2]), col: num(at[3]) };
+      const t = x.trim();
+      if (t && INTERESTING.test(t) && !/node_modules|node:internal/.test(t) && !/^at\s/.test(t))
+        detail.push(t);
+    }
+    out.push({
+      kind: "test",
+      source: vit ? "vitest" : "jest",
+      test: testName,
+      file: loc?.file ?? file,
+      line: loc?.line,
+      col: loc?.col,
+      message: detail[0] ?? "failed",
+      detail: detail.slice(1, 5)
+    });
+  }
+  return out;
+};
+var traceback = (lines) => {
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^Traceback \(most recent call last\):/.test(lines[i])) continue;
+    let file;
+    let line;
+    let j = i + 1;
+    for (; j < lines.length; j++) {
+      const f = /^\s+File "(.+?)", line (\d+)/.exec(lines[j]);
+      if (f) {
+        if (!/site-packages|<frozen/.test(f[1])) {
+          file = f[1];
+          line = num(f[2]);
+        }
+        continue;
+      }
+      if (/^\S/.test(lines[j])) break;
+    }
+    const msg = lines[j]?.trim();
+    if (msg) out.push({ kind: "error", source: "python", file, line, message: msg, detail: [] });
+  }
+  return out;
+};
+var jvm = (lines) => {
+  const out = [];
+  for (const l of lines) {
+    const mvn = /^\[ERROR\] (.+?\.(?:java|kt|scala|groovy)):\[(\d+),(\d+)\] (.+)$/.exec(l);
+    if (mvn) {
+      out.push({
+        kind: "error",
+        source: "maven",
+        file: mvn[1],
+        line: num(mvn[2]),
+        col: num(mvn[3]),
+        message: mvn[4],
+        detail: []
+      });
+      continue;
+    }
+    const kt = /^e: (?:file:\/\/)?(.+?\.kts?):(\d+):(\d+) (.+)$/.exec(l);
+    if (kt) {
+      out.push({
+        kind: "error",
+        source: "kotlin",
+        file: kt[1],
+        line: num(kt[2]),
+        col: num(kt[3]),
+        message: kt[4],
+        detail: []
+      });
+      continue;
+    }
+    const test = /^\[ERROR\]\s+(?:Failures|Errors)?:?\s*([\w.$]+)\.(\w+):(\d+)\s+(.+)$/.exec(l);
+    if (test)
+      out.push({
+        kind: "test",
+        source: "maven",
+        test: `${test[1]}.${test[2]}`,
+        message: test[4],
+        detail: []
+      });
+    const gradle = /^([\w.$]+) > (.+?) FAILED$/.exec(l.trim());
+    if (gradle)
+      out.push({
+        kind: "test",
+        source: "gradle",
+        test: `${gradle[1]} > ${gradle[2]}`,
+        message: "failed",
+        detail: []
+      });
+  }
+  return out;
+};
+var dotnetTest = (lines) => {
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^\s*Failed (\S+) \[/.exec(lines[i]);
+    if (!m) continue;
+    const detail = [];
+    for (let j = i + 1; j < lines.length && j < i + 12; j++) {
+      const t = lines[j].trim();
+      if (/^(?:Failed|Passed) \S+ \[/.test(t)) break;
+      if (t && t !== "Error Message:" && t !== "Stack Trace:") detail.push(t);
+    }
+    out.push({
+      kind: "test",
+      source: "dotnet",
+      test: m[1],
+      message: detail[0] ?? "failed",
+      detail: detail.slice(1, 4)
+    });
+  }
+  return out;
+};
+var annotations = (lines) => lines.map((l) => /^##\[(error|warning)\](.*)$/.exec(l.trim())).filter((m) => !!m).filter((m) => !/^Process completed with exit code/.test(m[2])).map((m) => ({
+  kind: m[1] === "warning" ? "warning" : "error",
+  source: "actions",
+  message: m[2].trim(),
+  detail: []
+}));
+var PARSERS = [
+  tsc,
+  eslint,
+  biome,
+  pyright,
+  colon,
+  rust,
+  goTest,
+  pytest,
+  jsTests,
+  traceback,
+  jvm,
+  dotnetTest,
+  annotations
+];
+function generic(lines) {
+  const out = [];
+  const bad = /\b(?:error|failed|failure|fatal|exception|panic|cannot|could not|not found|denied|refused|timed? ?out)\b/i;
+  const benign = /\b0 (?:errors?|failed|failures)\b|\bno errors?\b|warnings? as errors|--?\w*error/i;
+  for (let i = 0; i < lines.length && out.length < 20; i++) {
+    const l = lines[i].trim();
+    if (!l || !bad.test(l) || benign.test(l)) continue;
+    out.push({
+      kind: "error",
+      source: "output",
+      message: clip(l, 240),
+      detail: lines.slice(i + 1, i + 3).map((x) => x.trim()).filter(Boolean).map((x) => clip(x, 200))
+    });
+  }
+  return out;
+}
+function extractFailures(output, opts = {}) {
+  const lines = cleanLines(output);
+  const seen = /* @__PURE__ */ new Set();
+  const found = [];
+  for (const p of PARSERS) {
+    for (const f of p(lines)) {
+      if (f.file) f.file = opts.root ? relativeTo(f.file, opts.root) : f.file.replace(/\\/g, "/");
+      const key = `${f.kind}|${f.file ?? ""}|${f.line ?? ""}|${f.test ?? ""}|${f.message}`;
+      const loose = `${f.file ?? ""}|${f.line ?? ""}|${f.message}`;
+      if (seen.has(key) || f.source === "compiler" && seen.has(loose)) continue;
+      seen.add(key);
+      seen.add(loose);
+      found.push(f);
+    }
+  }
+  const testAt = new Set(
+    found.filter((f) => f.kind === "test" && f.file && f.line).map((f) => `${f.file}|${f.line}`)
+  );
+  const result = found.filter(
+    (f) => !(f.source === "compiler" && testAt.has(`${f.file}|${f.line}`))
+  );
+  return result.length ? result : generic(lines);
+}
+function tail(output, n = 15) {
+  const lines = cleanLines(output).filter((l) => l.trim() !== "");
+  return lines.slice(-n);
+}
+function formatFailures(failures, limits = {}) {
+  const perFile = limits.perFile ?? 5;
+  const total = limits.total ?? 40;
+  const shown = failures.filter((f) => f.kind !== "warning" || limits.warnings);
+  const out = [];
+  let printed = 0;
+  let noted = 0;
+  const tests = shown.filter((f) => f.kind === "test");
+  for (const t of tests) {
+    if (printed >= total) break;
+    const where = t.file ? `${t.file}${t.line ? `:${t.line}` : ""}` : "";
+    out.push(`\u2717 ${t.test ?? "test"}${where ? `  (${where})` : ""}`);
+    out.push(`    ${clip(t.message, 300)}`);
+    for (const d of t.detail.slice(0, 3)) out.push(`    ${clip(d, 200)}`);
+    printed++;
+  }
+  const byFile = /* @__PURE__ */ new Map();
+  for (const f of shown.filter((x) => x.kind !== "test")) {
+    const k = f.file ?? "";
+    byFile.set(k, [...byFile.get(k) ?? [], f]);
+  }
+  for (const [file, list] of byFile) {
+    if (printed >= total) break;
+    if (file) out.push(file);
+    for (const f of list.slice(0, perFile)) {
+      if (printed >= total) break;
+      const pos = f.line ? `${f.line}${f.col ? `:${f.col}` : ""}` : "";
+      const label = [pos, f.kind === "warning" ? "warning" : "", f.code ?? ""].filter(Boolean).join("  ");
+      out.push(`  ${label ? `${label}  ` : ""}${clip(f.message, 300)}`);
+      for (const d of f.detail.slice(0, 2)) out.push(`      ${d}`);
+      printed++;
+    }
+    if (list.length > perFile) {
+      out.push(`  \u2026 ${list.length - perFile} more`);
+      noted += list.length - perFile;
+    }
+  }
+  const hidden = shown.length - printed - noted;
+  if (hidden > 0) out.push(`\u2026 and ${hidden} more`);
+  return out.join("\n");
+}
+function countLine(failures) {
+  const e = failures.filter((f) => f.kind === "error").length;
+  const t = failures.filter((f) => f.kind === "test").length;
+  const w = failures.filter((f) => f.kind === "warning").length;
+  const parts = [
+    e ? plural(e, "error") : "",
+    t ? plural(t, "failing test") : "",
+    w ? plural(w, "warning") : ""
+  ].filter(Boolean);
+  return parts.join(", ") || "no failures found in the output";
+}
+
+// ../kit/src/git.ts
+function parseRemote(url) {
+  const u = url.trim();
+  let host;
+  let path;
+  const scp = /^(?:[\w.-]+@)?([\w.-]+):(?!\/\/)(.+)$/.exec(u);
+  const proto = /^(?:https?|ssh|git|git\+ssh):\/\/(?:[^@/]+@)?([^/:]+)(?::\d+)?\/(.+)$/.exec(u);
+  if (proto) {
+    host = proto[1];
+    path = proto[2];
+  } else if (scp && !/^[A-Za-z]$/.test(scp[1])) {
+    host = scp[1];
+    path = scp[2];
+  } else return null;
+  const parts = path.replace(/\.git\/?$/, "").replace(/\/+$/, "").split("/").filter(Boolean);
+  if (parts.length < 2) return null;
+  const repo = parts.pop();
+  const owner = parts.join("/");
+  const webHost = host.replace(/^ssh\./, "");
+  return { host: webHost, owner, repo, web: `https://${webHost}/${owner}/${repo}` };
+}
+function isGitHub(r) {
+  return !!r && /(?:^|\.)github\.com$/i.test(r.host);
+}
+function parseStatusZ(text) {
+  const parts = text.split("\0");
+  const out = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.length < 4) continue;
+    const e = { index: p[0], worktree: p[1], path: p.slice(3) };
+    if (e.index === "R" || e.index === "C") e.from = parts[++i];
+    out.push(e);
+  }
+  return out;
+}
+var LOG_FORMAT = "%x1e%H%x1f%s%x1f%an%x1f%ae%x1f%aI%x1f%D%x1f%b%x1f";
+function parseLog(text) {
+  const out = [];
+  for (const chunk of text.split("")) {
+    if (!chunk.trim()) continue;
+    const f = chunk.split("");
+    if (f.length < 8) continue;
+    const files = (f[7] ?? "").split("\n").map((s) => s.trim()).filter(Boolean);
+    out.push({
+      hash: f[0].trim(),
+      subject: f[1] ?? "",
+      author: f[2] ?? "",
+      email: f[3] ?? "",
+      date: f[4] ?? "",
+      refs: (f[5] ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+      body: (f[6] ?? "").trim(),
+      files
+    });
+  }
+  return out;
+}
+function tagStyle(tags) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const t of tags) {
+    const m = /^(.*?)(\d+\.\d+\.\d+(?:[-+][\w.]+)?)$/.exec(t.trim());
+    if (m) counts.set(m[1], (counts.get(m[1]) ?? 0) + 1);
+  }
+  const best = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+  return { prefix: best ? best[0] : "v" };
+}
+function versionFromTag(tag, style) {
+  if (!tag.startsWith(style.prefix)) return null;
+  const v = tag.slice(style.prefix.length);
+  return /^\d+\.\d+\.\d+(?:[-+][\w.]+)?$/.test(v) ? v : null;
+}
+function parseCatFileBatch(stdout) {
+  const buf = Buffer.from(stdout, "utf8");
+  const out = [];
+  let i = 0;
+  while (i < buf.length) {
+    const nl = buf.indexOf(10, i);
+    if (nl === -1) break;
+    const header = buf.subarray(i, nl).toString("utf8");
+    i = nl + 1;
+    const m = /^\S+ \S+ (\d+)$/.exec(header);
+    if (!m) {
+      if (header.trim()) out.push(null);
+      continue;
+    }
+    const size = Number(m[1]);
+    out.push(buf.subarray(i, i + size).toString("utf8"));
+    i += size + 1;
+  }
+  return out;
+}
+
+// ../kit/src/imports.ts
+var JS_EXT = /\.(?:[cm]?[jt]sx?|vue|svelte)$/;
+function importSpecifiers(path, text) {
+  const out = /* @__PURE__ */ new Set();
+  if (JS_EXT.test(path)) {
+    for (const m of text.matchAll(
+      /(?:^|[\s;})])(?:import|export)\s+(?:type\s+)?(?:[^'"`;]*?\sfrom\s+)?['"]([^'"\n]+)['"]/g
+    ))
+      out.add(m[1]);
+    for (const m of text.matchAll(/\b(?:require|import)\s*\(\s*['"]([^'"\n]+)['"]\s*\)/g))
+      out.add(m[1]);
+    for (const m of text.matchAll(/\bvi\.mock\s*\(\s*['"]([^'"\n]+)['"]/g)) out.add(m[1]);
+  } else if (/\.pyi?$/.test(path)) {
+    for (const m of text.matchAll(/^\s*from\s+(\.*[\w.]*)\s+import\s+([^\n#]+)/gm)) {
+      const base = m[1];
+      if (/^\.+$/.test(base))
+        for (const n of m[2].replace(/[()]/g, "").split(","))
+          out.add(`${base}${n.trim().split(/\s+/)[0]}`);
+      else out.add(base);
+    }
+    for (const m of text.matchAll(/^\s*import\s+([\w.]+(?:\s*,\s*[\w.]+)*)/gm))
+      for (const n of m[1].split(",")) out.add(n.trim());
+  } else if (path.endsWith(".go")) {
+    for (const m of text.matchAll(/^import\s+(?:\w+\s+)?"([^"]+)"/gm)) out.add(m[1]);
+    for (const block of text.matchAll(/^import\s*\(([\s\S]*?)\)/gm))
+      for (const m of block[1].matchAll(/"([^"]+)"/g)) out.add(m[1]);
+  }
+  return [...out];
+}
+var JS_TRY = [
+  "",
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".vue",
+  ".svelte",
+  "/index.ts",
+  "/index.tsx",
+  "/index.js",
+  "/index.jsx",
+  "/index.mjs"
+];
+function normalize(p) {
+  const out = [];
+  for (const seg of p.split("/")) {
+    if (seg === "" || seg === ".") continue;
+    if (seg === "..") out.pop();
+    else out.push(seg);
+  }
+  return out.join("/");
+}
+var dirOf = (p) => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+function tryJs(base, files) {
+  const b = normalize(base);
+  for (const ext of JS_TRY) {
+    const c = (b + ext).replace(/^\//, "");
+    if (c && files.has(c)) return c;
+  }
+  const m = /^(.*)\.(m|c)?jsx?$/.exec(b);
+  if (m) {
+    for (const ext of [`.${m[2] ?? ""}ts`, ".tsx"]) if (files.has(m[1] + ext)) return m[1] + ext;
+  }
+  return null;
+}
+function resolveImport(from, spec, ctx) {
+  const { files } = ctx;
+  if (JS_EXT.test(from)) {
+    if (spec.startsWith(".")) {
+      const hit = tryJs(`${dirOf(from)}/${spec}`, files);
+      return hit ? [hit] : [];
+    }
+    for (const [alias, targets] of Object.entries(ctx.aliases ?? {})) {
+      const star = alias.endsWith("*");
+      const prefix = star ? alias.slice(0, -1) : alias;
+      if (star ? !spec.startsWith(prefix) : spec !== alias) continue;
+      const rest = star ? spec.slice(prefix.length) : "";
+      for (const t of targets) {
+        const hit = tryJs(t.replace("*", rest), files);
+        if (hit) return [hit];
+      }
+    }
+    for (const [name, dir] of Object.entries(ctx.packages ?? {})) {
+      if (spec !== name && !spec.startsWith(`${name}/`)) continue;
+      const sub = spec.slice(name.length).replace(/^\//, "");
+      for (const base of sub ? [`${dir}/src/${sub}`, `${dir}/${sub}`] : [`${dir}/src/index`, `${dir}/index`, `${dir}/src/main`]) {
+        const hit = tryJs(base, files);
+        if (hit) return [hit];
+      }
+    }
+    return [];
+  }
+  if (/\.pyi?$/.test(from)) {
+    const dots = /^\.*/.exec(spec)[0].length;
+    const mod = spec.slice(dots).replace(/\./g, "/");
+    const bases = [];
+    if (dots > 0) {
+      let d = dirOf(from);
+      for (let i = 1; i < dots; i++) d = dirOf(d);
+      bases.push(d);
+    } else bases.push("", "src", dirOf(from));
+    for (const b of bases) {
+      const p = normalize(b ? `${b}/${mod}` : mod);
+      if (!p) continue;
+      for (const cand of [`${p}.py`, `${p}/__init__.py`, `${p}.pyi`])
+        if (files.has(cand)) return [cand];
+    }
+    return [];
+  }
+  if (from.endsWith(".go") && ctx.goModule && (spec === ctx.goModule || spec.startsWith(`${ctx.goModule}/`))) {
+    const dir = spec.slice(ctx.goModule.length).replace(/^\//, "");
+    return [...files].filter(
+      (f) => f.endsWith(".go") && !f.endsWith("_test.go") && dirOf(f) === dir
+    );
+  }
+  return [];
+}
+function buildImportGraph(sources, ctx) {
+  const g = /* @__PURE__ */ new Map();
+  for (const s of sources) {
+    const deps = /* @__PURE__ */ new Set();
+    for (const spec of importSpecifiers(s.path, s.text))
+      for (const r of resolveImport(s.path, spec, ctx)) if (r !== s.path) deps.add(r);
+    if (s.path.endsWith(".go")) {
+      for (const f of ctx.files)
+        if (f !== s.path && f.endsWith(".go") && !f.endsWith("_test.go") && dirOf(f) === dirOf(s.path))
+          deps.add(f);
+    }
+    g.set(s.path, deps);
+  }
+  return g;
+}
+function dependents(graph, changed) {
+  const reverse = /* @__PURE__ */ new Map();
+  for (const [file, deps] of graph)
+    for (const d of deps) {
+      const s = reverse.get(d) ?? /* @__PURE__ */ new Set();
+      s.add(file);
+      reverse.set(d, s);
+    }
+  const seen = new Set(changed);
+  const queue = [...changed];
+  while (queue.length) {
+    const f = queue.pop();
+    for (const user of reverse.get(f) ?? []) {
+      if (seen.has(user)) continue;
+      seen.add(user);
+      queue.push(user);
+    }
+  }
+  return seen;
+}
+function tsconfigAliases(text) {
+  try {
+    const clean = text.replace(
+      /("(?:\\.|[^"\\])*")|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+      (_, str) => str ?? ""
+    ).replace(/,\s*([}\]])/g, "$1");
+    const json = JSON.parse(clean);
+    const base = (json.compilerOptions?.baseUrl ?? ".").replace(/^\.\/?/, "").replace(/\/$/, "");
+    const out = {};
+    for (const [k, v] of Object.entries(json.compilerOptions?.paths ?? {}))
+      out[k] = v.map((t) => normalize(base ? `${base}/${t}` : t.replace(/^\.\//, "")));
+    return out;
+  } catch {
+    return {};
+  }
+}
+function workspacePackages(manifests) {
+  const out = {};
+  for (const m of manifests) {
+    if (!m.path.endsWith("package.json") || m.path === "package.json" || m.path.includes("node_modules/"))
+      continue;
+    try {
+      const name = JSON.parse(m.text).name;
+      if (typeof name === "string" && name) out[name] = dirOf(m.path);
+    } catch {
+    }
+  }
+  return out;
+}
+function goModulePath(text) {
+  return /^\s*module\s+(\S+)/m.exec(text)?.[1] ?? null;
+}
+
+// ../kit/src/lang.ts
+var BY_EXT = {
+  ts: "TypeScript",
+  tsx: "TypeScript",
+  mts: "TypeScript",
+  cts: "TypeScript",
+  js: "JavaScript",
+  jsx: "JavaScript",
+  mjs: "JavaScript",
+  cjs: "JavaScript",
+  vue: "Vue",
+  svelte: "Svelte",
+  astro: "Astro",
+  py: "Python",
+  pyi: "Python",
+  go: "Go",
+  rs: "Rust",
+  java: "Java",
+  kt: "Kotlin",
+  kts: "Kotlin",
+  scala: "Scala",
+  cs: "C#",
+  fs: "F#",
+  rb: "Ruby",
+  php: "PHP",
+  swift: "Swift",
+  m: "Objective-C",
+  c: "C",
+  h: "C",
+  cc: "C++",
+  cpp: "C++",
+  cxx: "C++",
+  hpp: "C++",
+  dart: "Dart",
+  ex: "Elixir",
+  exs: "Elixir",
+  erl: "Erlang",
+  hs: "Haskell",
+  lua: "Lua",
+  r: "R",
+  jl: "Julia",
+  sql: "SQL",
+  sh: "Shell",
+  bash: "Shell",
+  zsh: "Shell",
+  ps1: "PowerShell",
+  html: "HTML",
+  css: "CSS",
+  scss: "CSS",
+  sass: "CSS",
+  less: "CSS",
+  md: "Markdown",
+  mdx: "Markdown",
+  json: "JSON",
+  yaml: "YAML",
+  yml: "YAML",
+  toml: "TOML",
+  ipynb: "Notebook"
+};
+var CODE = /* @__PURE__ */ new Set([
+  "TypeScript",
+  "JavaScript",
+  "Vue",
+  "Svelte",
+  "Astro",
+  "Python",
+  "Go",
+  "Rust",
+  "Java",
+  "Kotlin",
+  "Scala",
+  "C#",
+  "F#",
+  "Ruby",
+  "PHP",
+  "Swift",
+  "Objective-C",
+  "C",
+  "C++",
+  "Dart",
+  "Elixir",
+  "Erlang",
+  "Haskell",
+  "Lua",
+  "R",
+  "Julia",
+  "SQL",
+  "Shell",
+  "PowerShell"
+]);
+function languageOf(path) {
+  const m = /\.([A-Za-z0-9]+)$/.exec(path);
+  if (!m) return /(?:^|\/)(?:Dockerfile|Makefile|justfile)$/.test(path) ? "Build" : null;
+  return BY_EXT[m[1].toLowerCase()] ?? null;
+}
+function isCode(path) {
+  const l = languageOf(path);
+  return l !== null && CODE.has(l);
+}
+function areaOf(path) {
+  const parts = path.replace(/\\/g, "/").split("/");
+  if (parts.length === 1) return "(root)";
+  if (/^(?:packages|apps|libs|services|crates|modules|plugins|cmd|internal|pkg|projects|components)$/.test(
+    parts[0]
+  ) && parts.length > 2)
+    return `${parts[0]}/${parts[1]}`;
+  return parts[0];
+}
+
+// ../kit/src/project.ts
+var readJson = async (io, p) => {
+  try {
+    return JSON.parse(await io.read(p));
+  } catch {
+    return null;
+  }
+};
+var readText = async (io, p) => await io.exists(p) ? io.read(p).catch(() => "") : "";
+var any = async (io, paths) => {
+  for (const p of paths) if (await io.exists(p)) return p;
+  return null;
+};
+async function node(io) {
+  const pkg = await readJson(io, "package.json");
+  if (!pkg) return null;
+  let pm = "npm";
+  const declared = typeof pkg.packageManager === "string" ? /^(npm|pnpm|yarn|bun)@/.exec(pkg.packageManager)?.[1] : null;
+  if (declared) pm = declared;
+  else if (await io.exists("pnpm-lock.yaml")) pm = "pnpm";
+  else if (await io.exists("yarn.lock")) pm = "yarn";
+  else if (await io.exists("bun.lock") || await io.exists("bun.lockb")) pm = "bun";
+  const scripts = pkg.scripts ?? {};
+  const deps = {
+    ...pkg.dependencies ?? {},
+    ...pkg.devDependencies ?? {}
+  };
+  const has = (d) => d in deps;
+  const run = (s) => `${pm} run ${s}`;
+  const exec = (bin, args) => pm === "pnpm" ? `pnpm exec ${bin} ${args}` : pm === "yarn" ? `yarn ${bin} ${args}` : pm === "bun" ? `bunx ${bin} ${args}` : `npx --no-install ${bin} ${args}`;
+  const script = (...names) => names.find((n) => typeof scripts[n] === "string" && scripts[n].trim() !== "");
+  const cmds = [];
+  const add = (task, label, command, via) => cmds.push({ task, ecosystem: "node", label, command, via });
+  const fromScript = (task, ...names) => {
+    const s = script(...names);
+    if (s) add(task, `${pm} run ${s}`, run(s), "script");
+    return !!s;
+  };
+  const biome2 = has("@biomejs/biome") || await any(io, ["biome.json", "biome.jsonc"]) !== null;
+  const prettier = has("prettier") && (await any(io, [
+    ".prettierrc",
+    ".prettierrc.json",
+    ".prettierrc.yaml",
+    ".prettierrc.yml",
+    ".prettierrc.js",
+    ".prettierrc.cjs",
+    ".prettierrc.mjs",
+    "prettier.config.js",
+    "prettier.config.mjs",
+    "prettier.config.cjs",
+    ".prettierrc.toml"
+  ]) !== null || "prettier" in pkg);
+  const eslint2 = has("eslint") && await any(io, [
+    "eslint.config.js",
+    "eslint.config.mjs",
+    "eslint.config.cjs",
+    "eslint.config.ts",
+    ".eslintrc",
+    ".eslintrc.js",
+    ".eslintrc.cjs",
+    ".eslintrc.json",
+    ".eslintrc.yml",
+    ".eslintrc.yaml"
+  ]) !== null;
+  if (!fromScript("format", "format", "fmt", "format:write", "prettier:write")) {
+    if (biome2 && has("@biomejs/biome"))
+      add("format", "biome format", exec("biome", "format --write ."), "tool");
+    else if (prettier) add("format", "prettier", exec("prettier", "--write ."), "tool");
+  }
+  if (!fromScript(
+    "format-check",
+    "format:check",
+    "fmt:check",
+    "check:format",
+    "prettier:check",
+    "format-check"
+  )) {
+    if (biome2 && has("@biomejs/biome"))
+      add("format-check", "biome format", exec("biome", "format ."), "tool");
+    else if (prettier)
+      add("format-check", "prettier --check", exec("prettier", "--check ."), "tool");
+  }
+  const lintScript = script("lint");
+  if (lintScript) add("lint", `${pm} run lint`, run("lint"), "script");
+  else if (biome2 && has("@biomejs/biome"))
+    add("lint", "biome lint", exec("biome", "lint ."), "tool");
+  else if (eslint2) add("lint", "eslint", exec("eslint", "."), "tool");
+  if (!fromScript("lint-fix", "lint:fix", "lint-fix", "fix", "lint:write")) {
+    const body = lintScript ? scripts[lintScript] : "";
+    const extra = (s) => pm === "npm" ? ` -- ${s}` : ` ${s}`;
+    if (/^\s*eslint\b/.test(body))
+      add("lint-fix", `${pm} run lint --fix`, run("lint") + extra("--fix"), "script");
+    else if (/^\s*biome\s+(?:lint|check)\b/.test(body))
+      add("lint-fix", `${pm} run lint --write`, run("lint") + extra("--write"), "script");
+    else if (biome2 && has("@biomejs/biome"))
+      add("lint-fix", "biome lint --write", exec("biome", "lint --write ."), "tool");
+    else if (eslint2) add("lint-fix", "eslint --fix", exec("eslint", ". --fix"), "tool");
+  }
+  if (!fromScript(
+    "typecheck",
+    "typecheck",
+    "type-check",
+    "types",
+    "check-types",
+    "check:types",
+    "types:check",
+    "tsc",
+    "lint:types"
+  )) {
+    if (has("typescript") && await io.exists("tsconfig.json"))
+      add("typecheck", "tsc --noEmit", exec("tsc", "--noEmit"), "tool");
+  }
+  const test = script("test");
+  if (test && !/no test specified/.test(scripts.test ?? ""))
+    add("test", `${pm} test`, pm === "npm" ? "npm test" : `${pm} test`, "script");
+  fromScript("build", "build");
+  add("install", `${pm} install`, `${pm} install`, "tool");
+  return { pm, cmds };
+}
+async function python(io, platform) {
+  const markers = await any(io, [
+    "pyproject.toml",
+    "setup.py",
+    "setup.cfg",
+    "requirements.txt",
+    "Pipfile"
+  ]);
+  if (!markers) return null;
+  const pyproject = await readText(io, "pyproject.toml");
+  const text = [
+    pyproject,
+    await readText(io, "setup.cfg"),
+    await readText(io, "requirements.txt"),
+    await readText(io, "requirements-dev.txt"),
+    await readText(io, "dev-requirements.txt"),
+    await readText(io, "requirements/dev.txt"),
+    await readText(io, "Pipfile")
+  ].join("\n");
+  const mentions = (name) => new RegExp(`(?:^|[\\s"'\\[,])${name}(?:[\\s"'<>=!~;\\[,\\]]|$)`, "m").test(text);
+  let prefix = "";
+  if (await io.exists("uv.lock")) prefix = "uv run ";
+  else if (await io.exists("poetry.lock") || /\[tool\.poetry\]/.test(pyproject))
+    prefix = "poetry run ";
+  else if (await io.exists("pdm.lock")) prefix = "pdm run ";
+  else if (await io.exists("Pipfile")) prefix = "pipenv run ";
+  else if (await io.exists(".venv/bin")) prefix = ".venv/bin/";
+  else if (await io.exists(".venv/Scripts")) prefix = ".venv/Scripts/";
+  const py = platform === "win32" ? "python" : "python3";
+  const mod = (m, args) => prefix && !prefix.startsWith(".venv") ? `${prefix}${m} ${args}` : prefix ? `${prefix}${m} ${args}` : `${py} -m ${m} ${args}`;
+  const cmds = [];
+  const add = (task, label, command) => cmds.push({ task, ecosystem: "python", label, command: command.trim(), via: "tool" });
+  const ruff = mentions("ruff") || await any(io, ["ruff.toml", ".ruff.toml"]) !== null || /\[tool\.ruff/.test(pyproject);
+  if (ruff) {
+    add("format", "ruff format", mod("ruff", "format ."));
+    add("format-check", "ruff format --check", mod("ruff", "format --check ."));
+    add("lint", "ruff check", mod("ruff", "check ."));
+    add("lint-fix", "ruff check --fix", mod("ruff", "check --fix ."));
+  } else {
+    if (mentions("black") || /\[tool\.black\]/.test(pyproject)) {
+      add("format", "black", mod("black", "."));
+      add("format-check", "black --check", mod("black", "--check ."));
+    }
+    if (mentions("flake8") || await io.exists(".flake8"))
+      add("lint", "flake8", mod("flake8", "."));
+  }
+  const mypyConfigured = /\[tool\.mypy\]/.test(pyproject) || await io.exists("mypy.ini") || /\[mypy\]/.test(text);
+  if (mypyConfigured || mentions("mypy")) {
+    const files = /^\s*files\s*=/m.test(text) ? "" : await io.exists("src") ? "src" : ".";
+    add("typecheck", "mypy", mod("mypy", files));
+  } else if (await io.exists("pyrightconfig.json") || /\[tool\.pyright\]/.test(pyproject)) {
+    add("typecheck", "pyright", `${prefix.startsWith(".venv") || !prefix ? "" : prefix}pyright`);
+  }
+  const pytest2 = mentions("pytest") || /\[tool\.pytest/.test(pyproject) || await any(io, ["pytest.ini", "conftest.py", "tests/conftest.py"]) !== null;
+  if (pytest2) add("test", "pytest", mod("pytest", "-q"));
+  else if (await io.exists("tests") || await io.exists("test"))
+    add(
+      "test",
+      "unittest",
+      `${prefix.startsWith(".venv") ? `${prefix}python` : py} -m unittest discover`
+    );
+  if (prefix === "uv run ") add("install", "uv sync", "uv sync");
+  else if (prefix === "poetry run ") add("install", "poetry install", "poetry install");
+  else if (await io.exists("requirements.txt"))
+    add("install", "pip install", `${py} -m pip install -r requirements.txt`);
+  return cmds;
+}
+async function rust2(io) {
+  if (!await io.exists("Cargo.toml")) return null;
+  const c = (task, label, command) => ({
+    task,
+    ecosystem: "rust",
+    label,
+    command,
+    via: "tool"
+  });
+  return [
+    c("format", "cargo fmt", "cargo fmt"),
+    c("format-check", "cargo fmt --check", "cargo fmt --check"),
+    c("lint", "cargo clippy", "cargo clippy --all-targets"),
+    c(
+      "lint-fix",
+      "cargo clippy --fix",
+      "cargo clippy --fix --allow-dirty --allow-staged --all-targets"
+    ),
+    c("test", "cargo test", "cargo test"),
+    c("build", "cargo build", "cargo build")
+  ];
+}
+async function go(io) {
+  if (!await io.exists("go.mod")) return null;
+  const c = (task, label, command, extra = {}) => ({ task, ecosystem: "go", label, command, via: "tool", ...extra });
+  const out = [
+    c("format", "go fmt", "go fmt ./..."),
+    c("format-check", "gofmt -l", "gofmt -l .", {
+      failWhenOutput: { ignore: "^(?:vendor|testdata)/" }
+    }),
+    c("lint", "go vet", "go vet ./..."),
+    c("test", "go test", "go test ./..."),
+    c("build", "go build", "go build ./...")
+  ];
+  if (await any(io, [".golangci.yml", ".golangci.yaml", ".golangci.toml", ".golangci.json"])) {
+    out.push(c("lint", "golangci-lint", "golangci-lint run"));
+    out.push(c("lint-fix", "golangci-lint --fix", "golangci-lint run --fix"));
+  }
+  return out;
+}
+async function deno(io) {
+  if (!await any(io, ["deno.json", "deno.jsonc"]) || await io.exists("package.json"))
+    return null;
+  const c = (task, label, command) => ({
+    task,
+    ecosystem: "deno",
+    label,
+    command,
+    via: "tool"
+  });
+  return [
+    c("format", "deno fmt", "deno fmt"),
+    c("format-check", "deno fmt --check", "deno fmt --check"),
+    c("lint", "deno lint", "deno lint"),
+    c("test", "deno test", "deno test")
+  ];
+}
+async function jvm2(io) {
+  const c = (eco, task, label, command) => ({
+    task,
+    ecosystem: eco,
+    label,
+    command,
+    via: "tool"
+  });
+  if (await io.exists("pom.xml")) {
+    const mvn = await io.exists("mvnw") ? "./mvnw" : "mvn";
+    const pom = await readText(io, "pom.xml");
+    const out = [
+      c("maven", "test", "mvn test", `${mvn} -q -B test`),
+      c("maven", "build", "mvn package", `${mvn} -q -B -DskipTests package`)
+    ];
+    if (/spotless-maven-plugin/.test(pom)) {
+      out.push(c("maven", "format", "spotless:apply", `${mvn} -q -B spotless:apply`));
+      out.push(c("maven", "format-check", "spotless:check", `${mvn} -q -B spotless:check`));
+    }
+    return out;
+  }
+  const build = await any(io, ["build.gradle.kts", "build.gradle"]);
+  if (build) {
+    const g = await io.exists("gradlew") ? "./gradlew" : "gradle";
+    const text = await readText(io, build);
+    const out = [
+      c("gradle", "test", "gradle test", `${g} test`),
+      c("gradle", "build", "gradle assemble", `${g} assemble`)
+    ];
+    if (/spotless/.test(text)) {
+      out.push(c("gradle", "format", "spotlessApply", `${g} spotlessApply`));
+      out.push(c("gradle", "format-check", "spotlessCheck", `${g} spotlessCheck`));
+    }
+    return out;
+  }
+  return null;
+}
+async function dotnet(io) {
+  const root = await io.list(".").catch(() => []);
+  if (!root.some((e) => /\.(?:sln|slnx|csproj|fsproj|vbproj)$/.test(e.name))) return null;
+  const c = (task, label, command) => ({
+    task,
+    ecosystem: "dotnet",
+    label,
+    command,
+    via: "tool"
+  });
+  return [
+    c("format", "dotnet format", "dotnet format"),
+    c("format-check", "dotnet format --verify-no-changes", "dotnet format --verify-no-changes"),
+    c("build", "dotnet build", "dotnet build"),
+    c("test", "dotnet test", "dotnet test")
+  ];
+}
+async function ruby(io) {
+  if (!await io.exists("Gemfile")) return null;
+  const gems = `${await readText(io, "Gemfile")}
+${await readText(io, "Gemfile.lock")}`;
+  const c = (task, label, command) => ({
+    task,
+    ecosystem: "ruby",
+    label,
+    command,
+    via: "tool"
+  });
+  const out = [];
+  if (/\brubocop\b/.test(gems)) {
+    out.push(c("lint", "rubocop", "bundle exec rubocop"));
+    out.push(c("lint-fix", "rubocop -a", "bundle exec rubocop -a"));
+  }
+  if (await io.exists("spec") && /\brspec\b/.test(gems))
+    out.push(c("test", "rspec", "bundle exec rspec"));
+  else if (await io.exists("test")) out.push(c("test", "rake test", "bundle exec rake test"));
+  out.push(c("install", "bundle install", "bundle install"));
+  return out;
+}
+async function php(io) {
+  const composer = await readJson(io, "composer.json");
+  if (!composer) return null;
+  const scripts = composer.scripts ?? {};
+  const c = (task, label, command, via = "tool") => ({ task, ecosystem: "php", label, command, via });
+  const out = [];
+  if ("test" in scripts) out.push(c("test", "composer test", "composer test", "script"));
+  else if (await any(io, ["phpunit.xml", "phpunit.xml.dist"]))
+    out.push(c("test", "phpunit", "vendor/bin/phpunit"));
+  if (await any(io, ["phpstan.neon", "phpstan.neon.dist"]))
+    out.push(c("lint", "phpstan", "vendor/bin/phpstan analyse"));
+  if (await any(io, [".php-cs-fixer.php", ".php-cs-fixer.dist.php"])) {
+    out.push(c("format", "php-cs-fixer", "vendor/bin/php-cs-fixer fix"));
+    out.push(
+      c("format-check", "php-cs-fixer --dry-run", "vendor/bin/php-cs-fixer fix --dry-run --diff")
+    );
+  }
+  out.push(c("install", "composer install", "composer install"));
+  return out;
+}
+var RUNNER_TASKS = {
+  test: "test",
+  tests: "test",
+  lint: "lint",
+  fmt: "format",
+  format: "format",
+  typecheck: "typecheck",
+  "type-check": "typecheck",
+  build: "build"
+};
+function runnerTargets(text, kind) {
+  const re = kind === "make" ? /^([A-Za-z0-9][\w.-]*)\s*:(?!=)/gm : /^@?([A-Za-z0-9][\w-]*)(?:\s+[^:\n]*)?:(?!=)/gm;
+  return [...new Set([...text.matchAll(re)].map((m) => m[1]))];
+}
+async function runners(io) {
+  const out = [];
+  for (const [file, kind] of [
+    ["Makefile", "make"],
+    ["makefile", "make"],
+    ["justfile", "just"],
+    ["Justfile", "just"]
+  ]) {
+    if (!await io.exists(file)) continue;
+    const targets = runnerTargets(await readText(io, file), kind);
+    for (const t of targets) {
+      const task = RUNNER_TASKS[t];
+      if (task)
+        out.push({
+          task,
+          ecosystem: kind,
+          label: `${kind} ${t}`,
+          command: `${kind} ${t}`,
+          via: "runner"
+        });
+    }
+    break;
+  }
+  return out;
+}
+async function detectProject(io, platform = "linux") {
+  const ecosystems = [];
+  const commands = [];
+  let packageManager = null;
+  const js = await node(io);
+  if (js) {
+    ecosystems.push("node");
+    packageManager = js.pm;
+    commands.push(...js.cmds);
+  }
+  for (const [name, found] of [
+    ["deno", await deno(io)],
+    ["python", await python(io, platform)],
+    ["rust", await rust2(io)],
+    ["go", await go(io)],
+    ["jvm", await jvm2(io)],
+    ["dotnet", await dotnet(io)],
+    ["ruby", await ruby(io)],
+    ["php", await php(io)]
+  ]) {
+    if (!found) continue;
+    ecosystems.push(name);
+    commands.push(...found);
+  }
+  const covered = new Set(commands.map((c) => c.task));
+  for (const r of await runners(io)) {
+    if (covered.has(r.task)) continue;
+    commands.push(r);
+    if (!ecosystems.includes(r.ecosystem)) ecosystems.push(r.ecosystem);
+  }
+  return { ecosystems, packageManager, commands };
+}
+function commandsFor(info, task) {
+  return info.commands.filter((c) => c.task === task);
+}
+function looksMissing(output, exitCode) {
+  if (exitCode === 0) return false;
+  if (exitCode === 127) return true;
+  return /: not found\s*$|command not found|is not recognized as an internal or external command|no such (?:command|subcommand)|not found in PATH|ENOENT|could not determine executable to run|Cannot find module ['"][^'"]*(?:biome|eslint|prettier|typescript|vitest|jest)|No module named (?:pytest|ruff|mypy|black|flake8)|error: no such command: `\w+`|executable file not found/i.test(
+    output
+  );
+}
+
+// ../kit/src/rename.ts
+function splitWords(text) {
+  return text.split(/[^A-Za-z0-9]+/).flatMap((part) => part.match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g) ?? []).filter(Boolean);
+}
+function styleOf(word) {
+  if (/^[A-Z0-9]+$/.test(word) && /[A-Z]/.test(word) && word.length > 1) return "upper";
+  if (/^[A-Z]/.test(word)) return "capital";
+  return "lower";
+}
+function applyStyle(word, style) {
+  if (style === "upper") return word.toUpperCase();
+  if (style === "capital") return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  return word.toLowerCase();
+}
+function pluralize(word) {
+  const w = word.toLowerCase();
+  if (/(?:s|x|z|ch|sh)$/.test(w)) return `${word}es`;
+  if (/[^aeiou]y$/.test(w)) return `${word.slice(0, -1)}ies`;
+  return `${word}s`;
+}
+function pieces(token) {
+  const out = [];
+  const re = /([_-]*)([A-Za-z0-9]+)/g;
+  for (const part of token.matchAll(re)) {
+    const words = part[2].match(/[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+/g) ?? [];
+    words.forEach((w, i) => {
+      out.push({ sep: i === 0 ? part[1] : "", word: w });
+    });
+  }
+  return out;
+}
+function loneStyleFor(path) {
+  if (/\.(?:py|pyi|rb|rs|ex|exs|sql|erl|lua)$/.test(path)) return "snake";
+  if (/\.(?:css|scss|sass|less|styl)$/.test(path)) return "kebab";
+  return void 0;
+}
+function renameRule(from, to, plurals = true) {
+  const f = splitWords(from);
+  const t = splitWords(to);
+  if (f.length === 0 || t.length === 0)
+    throw new Error("Both names need at least one letter or digit");
+  return { from: f, to: t, plurals, toTyped: to };
+}
+function renameToken(token, rule) {
+  const ps = pieces(token);
+  const from = rule.from.map((w) => w.toLowerCase());
+  const lastPlural = pluralize(from[from.length - 1]);
+  const tokenUpper = /[A-Z]/.test(token) && !/[a-z]/.test(token);
+  const tokenSep = ps.slice(1).find((p) => p.sep)?.sep ?? "";
+  let changed = false;
+  const out = [];
+  for (let i = 0; i < ps.length; ) {
+    let plural2 = false;
+    const ok = i + from.length <= ps.length && from.every((w, k) => {
+      const piece = ps[i + k];
+      if (k > 0 && piece.sep !== ps[i + 1].sep) return false;
+      const have = piece.word.toLowerCase();
+      if (have === w) return true;
+      if (k === from.length - 1 && rule.plurals !== false && have === lastPlural) {
+        plural2 = true;
+        return true;
+      }
+      return false;
+    });
+    if (!ok) {
+      out.push(ps[i]);
+      i++;
+      continue;
+    }
+    changed = true;
+    const matched = ps.slice(i, i + from.length);
+    const styles = matched.map((p) => styleOf(p.word));
+    const upper = tokenUpper || styles.every((st) => st === "upper");
+    const whole = matched.length === ps.length;
+    let words;
+    let sep;
+    if (upper) {
+      words = rule.to.map((w) => w.toUpperCase());
+      sep = (matched.length > 1 ? matched[1].sep : tokenSep) || "_";
+    } else if (whole && from.length === 1 && rule.toTyped && styles[0] === "lower") {
+      const lone = rule.loneStyle === "snake" ? "_" : rule.loneStyle === "kebab" ? "-" : null;
+      const typed = lone ? rule.to.map((w, k) => ({ sep: k === 0 ? "" : lone, word: w.toLowerCase() })) : /\s/.test(rule.toTyped.trim()) ? rule.to.map((w, k) => ({ sep: "", word: k === 0 ? w : applyStyle(w, "capital") })) : pieces(rule.toTyped);
+      words = typed.map((p, k) => k === 0 ? p.word.toLowerCase() : p.word);
+      sep = "";
+      const typedSeps = typed.map((p) => p.sep);
+      if (plural2) words[words.length - 1] = pluralize(words[words.length - 1]);
+      words.forEach((w, k) => {
+        out.push({ sep: k === 0 ? matched[0].sep : typedSeps[k], word: w });
+      });
+      i += from.length;
+      continue;
+    } else {
+      sep = matched.length > 1 ? matched[1].sep : tokenSep;
+      words = rule.to.map((w, k) => {
+        if (k === 0) return applyStyle(w, styles[0]);
+        if (sep === "") return applyStyle(w, "capital");
+        return applyStyle(w, styles[Math.min(k, styles.length - 1)]);
+      });
+    }
+    if (plural2)
+      words[words.length - 1] = upper ? pluralize(words[words.length - 1]).toUpperCase() : pluralize(words[words.length - 1]);
+    words.forEach((w, k) => {
+      out.push({ sep: k === 0 ? matched[0].sep : sep, word: w });
+    });
+    i += from.length;
+  }
+  if (!changed) return null;
+  const lead = /^[_-]*/.exec(token)[0];
+  const body = out.map((p, k) => k === 0 ? p.word : p.sep + p.word).join("");
+  return lead + body;
+}
+var TOKEN = /[A-Za-z0-9]+(?:[_-]+[A-Za-z0-9]+)*/g;
+function renameInText(text, rule) {
+  const changes = /* @__PURE__ */ new Map();
+  let count = 0;
+  const first = rule.from[0].toLowerCase();
+  if (!text.toLowerCase().includes(first)) return { text, count, changes };
+  const out = text.replace(TOKEN, (tok) => {
+    if (!tok.toLowerCase().includes(first)) return tok;
+    const next = renameToken(tok, rule);
+    if (next === null || next === tok) return tok;
+    count++;
+    const c = changes.get(tok);
+    if (c) c.count++;
+    else changes.set(tok, { to: next, count: 1 });
+    return next;
+  });
+  return { text: out, count, changes };
+}
+function renamePath(path, rule) {
+  return path.split("/").map((seg) => {
+    const dot = seg.indexOf(".", 1);
+    const stem = dot === -1 ? seg : seg.slice(0, dot);
+    const ext = dot === -1 ? "" : seg.slice(dot);
+    return renameInText(stem, rule).text + ext;
+  }).join("/");
+}
+function existingUses(text, rule) {
+  const probe = { ...rule, from: rule.to, to: ["x"], toTyped: "x" };
+  return renameInText(text, probe).count;
+}
+
+// ../kit/src/repomap.ts
+var AUXILIARY = /(?:^|\/)(?:examples?|samples?|demos?|playgrounds?|fixtures?|benchmarks?|benchsuite|e2e)\//i;
+function isAuxiliary(path) {
+  return pathKind(path) === "test" || AUXILIARY.test(path);
+}
+var CONTROL = /* @__PURE__ */ new Set([
+  "if",
+  "for",
+  "while",
+  "switch",
+  "catch",
+  "return",
+  "new",
+  "function",
+  "else",
+  "do",
+  "try",
+  "with",
+  "await",
+  "typeof",
+  "super",
+  "constructor"
+]);
+var indented = (m) => (m[1] ?? "").length > 0;
+var JS = [
+  {
+    re: /^(\s*)(export\s+(?:default\s+)?)?(?:declare\s+)?(?:async\s+)?function\s*\*?\s*([A-Za-z_$][\w$]*)/,
+    kind: "function",
+    name: 3,
+    exported: (m) => !!m[2]
+  },
+  {
+    re: /^(\s*)(export\s+(?:default\s+)?)?(?:declare\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/,
+    kind: "class",
+    name: 3,
+    exported: (m) => !!m[2]
+  },
+  {
+    re: /^(\s*)(export\s+)?(?:declare\s+)?(?:interface|type|enum)\s+([A-Za-z_$][\w$]*)/,
+    kind: "type",
+    name: 3,
+    exported: (m) => !!m[2]
+  },
+  {
+    re: /^(\s*)(export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)/,
+    kind: "function",
+    name: 3,
+    exported: (m) => !!m[2]
+  },
+  {
+    // CommonJS: exports.name = ..., module.exports.name = ...
+    re: /^()((?:module\.)?exports\.)([A-Za-z_$][\w$]*)\s*=(?!=)/,
+    kind: "function",
+    name: 3,
+    exported: () => true
+  },
+  {
+    // Methods assigned to an object or prototype: res.send = function send(...), Foo.prototype.x = ...
+    re: /^()([A-Za-z_$][\w$]*(?:\.prototype)?)\.([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?function\b/,
+    kind: "method",
+    name: 3,
+    exported: () => true,
+    member: () => true
+  },
+  {
+    re: /^(\s*)(export\s+)(?:const|let)\s+([A-Za-z_$][\w$]*)/,
+    kind: "const",
+    name: 3,
+    exported: () => true
+  },
+  {
+    re: /^(\s+)(?:(?:public|private|protected|static|readonly|async|override|get|set|abstract)\s+)*\*?([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\(([^)]*)\)\s*(?::\s*[^{;=]+)?\{\s*$/,
+    kind: "method",
+    name: 2,
+    exported: (m) => !/^\s*(?:private|protected)\b/.test(m[0]),
+    member: () => true
+  }
+];
+var PY = [
+  {
+    re: /^(\s*)(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\(/,
+    kind: "function",
+    name: 2,
+    exported: (_, n) => !n.startsWith("_"),
+    member: indented
+  },
+  {
+    re: /^(\s*)class\s+([A-Za-z_]\w*)/,
+    kind: "class",
+    name: 2,
+    exported: (_, n) => !n.startsWith("_"),
+    member: indented
+  }
+];
+var GO = [
+  {
+    re: /^func\s+\((?:\w+\s+)?\*?(\w+)(?:\[[^\]]*\])?\)\s+([A-Za-z_]\w*)\s*[([]/,
+    kind: "method",
+    name: 2,
+    exported: (_, n) => /^[A-Z]/.test(n),
+    member: () => true
+  },
+  {
+    re: /^func\s+([A-Za-z_]\w*)\s*[([]/,
+    kind: "function",
+    name: 1,
+    exported: (_, n) => /^[A-Z]/.test(n)
+  },
+  {
+    re: /^type\s+([A-Za-z_]\w*)\s+(?:struct|interface)\b/,
+    kind: "type",
+    name: 1,
+    exported: (_, n) => /^[A-Z]/.test(n)
+  }
+];
+var RUST = [
+  {
+    re: /^(\s*)(pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:const\s+)?(?:unsafe\s+)?(?:extern\s+"[^"]*"\s+)?fn\s+([A-Za-z_]\w*)/,
+    kind: "function",
+    name: 3,
+    exported: (m) => !!m[2],
+    member: indented
+  },
+  {
+    re: /^(\s*)(pub(?:\([^)]*\))?\s+)?(?:struct|enum|trait|union)\s+([A-Za-z_]\w*)/,
+    kind: "type",
+    name: 3,
+    exported: (m) => !!m[2]
+  },
+  {
+    re: /^(\s*)(pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_]\w*)\s*\{/,
+    kind: "module",
+    name: 3,
+    exported: (m) => !!m[2]
+  }
+];
+var JVM = [
+  {
+    re: /^(\s*)((?:public|internal|private|protected|abstract|final|static|sealed|data|open|partial|inner)\s+)*(?:class|interface|enum|record|struct|object)\s+([A-Za-z_]\w*)/,
+    kind: "class",
+    name: 3,
+    exported: (m) => !/\bprivate\b/.test(m[0]),
+    member: indented
+  },
+  {
+    re: /^(\s*)((?:public|private|internal|protected|override|suspend|inline|open|abstract)\s+)*fun\s+(?:<[^>]*>\s*)?(?:[\w.]+\.)?([A-Za-z_]\w*)\s*\(/,
+    kind: "function",
+    name: 3,
+    exported: (m) => !/\bprivate\b/.test(m[0]),
+    member: indented
+  },
+  {
+    re: /^(\s+)((?:public|private|protected|internal|static|final|abstract|override|virtual|async|synchronized)\s+)+[\w<>[\],.?\s]*?\b([A-Za-z_]\w*)\s*\([^;]*$/,
+    kind: "method",
+    name: 3,
+    exported: (m) => /\b(?:public|internal)\b/.test(m[0]),
+    member: () => true
+  }
+];
+var RUBY = [
+  {
+    re: /^(\s*)def\s+(?:self\.)?([A-Za-z_]\w*[?!=]?)/,
+    kind: "function",
+    name: 2,
+    exported: () => true,
+    member: indented
+  },
+  { re: /^(\s*)(?:class|module)\s+([A-Z][\w:]*)/, kind: "class", name: 2, exported: () => true }
+];
+var PHP = [
+  {
+    re: /^(\s*)(?:(?:public|private|protected|static|final|abstract)\s+)*function\s+([A-Za-z_]\w*)/,
+    kind: "function",
+    name: 2,
+    exported: (m) => !/\bprivate\b/.test(m[0]),
+    member: indented
+  },
+  {
+    re: /^(\s*)(?:(?:abstract|final)\s+)?(?:class|interface|trait|enum)\s+([A-Za-z_]\w*)/,
+    kind: "class",
+    name: 2,
+    exported: () => true
+  }
+];
+function patternsFor(path) {
+  const ext = /\.([A-Za-z0-9]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
+  if (["ts", "tsx", "js", "jsx", "mjs", "cjs", "mts", "cts", "vue", "svelte"].includes(ext))
+    return JS;
+  if (ext === "py" || ext === "pyi") return PY;
+  if (ext === "go") return GO;
+  if (ext === "rs") return RUST;
+  if (["java", "kt", "kts", "cs", "scala"].includes(ext)) return JVM;
+  if (ext === "rb") return RUBY;
+  if (ext === "php") return PHP;
+  return null;
+}
+function signatureOf(line) {
+  return clip(
+    line.trim().replace(/\s*\{\s*$/, "").replace(/\s*=>\s*\{?\s*$/, " =>").replace(/:\s*$/, "").replace(/\s+/g, " "),
+    140
+  );
+}
+function extractSymbols(path, text) {
+  const idents = /* @__PURE__ */ new Map();
+  for (const m of text.matchAll(/[A-Za-z_$][\w$]*/g)) idents.set(m[0], (idents.get(m[0]) ?? 0) + 1);
+  const pats = patternsFor(path);
+  const defs = [];
+  const topLevel = /* @__PURE__ */ new Set();
+  if (pats) {
+    const lines = text.split(/\r?\n/);
+    let inBlockComment = false;
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (inBlockComment) {
+        if (line.includes("*/")) inBlockComment = false;
+        continue;
+      }
+      if (/^\s*\/\*/.test(line) && !line.includes("*/")) {
+        inBlockComment = true;
+        continue;
+      }
+      if (/^\s*(?:\/\/|#|\*)/.test(line) && !/^\s*#\[/.test(line)) continue;
+      for (const p of pats) {
+        const m = p.re.exec(line);
+        if (!m) continue;
+        const name = m[p.name];
+        if (CONTROL.has(name)) break;
+        if (!/^\s/.test(line)) topLevel.add(defs.length);
+        defs.push({
+          name,
+          kind: p.kind,
+          line: i + 1,
+          signature: signatureOf(line),
+          exported: p.exported(m, name),
+          member: p.member?.(m) ?? false
+        });
+        break;
+      }
+    }
+  }
+  if (pats === JS && !/^\s*export\s/m.test(text) && /\b(?:module\.)?exports\b/.test(text))
+    defs.forEach((d, i) => {
+      if (topLevel.has(i) && !d.member) d.exported = true;
+    });
+  return { path, defs, idents };
+}
+var GENERIC = /* @__PURE__ */ new Set([
+  "main",
+  "init",
+  "run",
+  "get",
+  "set",
+  "test",
+  "it",
+  "describe",
+  "setup",
+  "teardown",
+  "toString",
+  "render",
+  "handler",
+  "default",
+  "index",
+  "config",
+  "options",
+  "props",
+  "Props",
+  "State",
+  "Error",
+  "value",
+  "name",
+  "data",
+  "type",
+  "id",
+  "self",
+  "this",
+  "new",
+  "call",
+  "apply",
+  "update",
+  "create",
+  "delete",
+  "close",
+  "open",
+  "start",
+  "stop",
+  "load",
+  "save",
+  "parse",
+  "format"
+]);
+function pageRank(nodes, edges, opts = {}) {
+  const d = opts.damping ?? 0.85;
+  const n = nodes.length;
+  const rank = /* @__PURE__ */ new Map();
+  if (n === 0) return rank;
+  const focus = new Set((opts.focus ?? []).filter((f) => nodes.includes(f)));
+  const restart = new Map(
+    nodes.map((v) => [
+      v,
+      focus.size ? focus.has(v) ? 0.5 / focus.size + 0.5 / n : 0.5 / n : 1 / n
+    ])
+  );
+  for (const v of nodes) rank.set(v, 1 / n);
+  const outWeight = /* @__PURE__ */ new Map();
+  for (const v of nodes) {
+    let s = 0;
+    for (const w of edges.get(v)?.values() ?? []) s += w;
+    outWeight.set(v, s);
+  }
+  for (let it = 0; it < (opts.iterations ?? 40); it++) {
+    let dangling = 0;
+    for (const v of nodes) if (!outWeight.get(v)) dangling += rank.get(v);
+    const next = new Map(nodes.map((v) => [v, (1 - d + d * dangling) * restart.get(v)]));
+    for (const v of nodes) {
+      const out = outWeight.get(v);
+      if (!out) continue;
+      const r = rank.get(v);
+      for (const [u, w] of edges.get(v)) next.set(u, next.get(u) + d * r * w / out);
+    }
+    for (const v of nodes) rank.set(v, next.get(v));
+  }
+  return rank;
+}
+var dirOf2 = (p) => p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "";
+function rankFiles(files, opts = {}) {
+  const memberCount = /* @__PURE__ */ new Map();
+  for (const f of files)
+    for (const d of f.defs)
+      if (d.member) memberCount.set(d.name, (memberCount.get(d.name) ?? 0) + 1);
+  const definedIn = /* @__PURE__ */ new Map();
+  for (const f of files)
+    for (const d of f.defs) {
+      if (d.name.length < 3 || GENERIC.has(d.name) || !d.exported) continue;
+      if (d.member && (d.name.length < 5 || memberCount.get(d.name) > 1)) continue;
+      const s = definedIn.get(d.name) ?? /* @__PURE__ */ new Set();
+      s.add(f.path);
+      definedIn.set(d.name, s);
+    }
+  for (const [name, where] of definedIn) if (where.size > 5) definedIn.delete(name);
+  const goPackage = /* @__PURE__ */ new Map();
+  for (const f of files)
+    if (f.path.endsWith(".go"))
+      for (const d of f.defs) {
+        if (d.exported || d.name.length < 3 || GENERIC.has(d.name)) continue;
+        const key = `${dirOf2(f.path)}\0${d.name}`;
+        const s = goPackage.get(key) ?? /* @__PURE__ */ new Set();
+        s.add(f.path);
+        goPackage.set(key, s);
+      }
+  const edges = /* @__PURE__ */ new Map();
+  const usedBy = /* @__PURE__ */ new Map();
+  for (const f of files) {
+    const out = /* @__PURE__ */ new Map();
+    const isTest = isAuxiliary(f.path);
+    const weight = isTest ? 0.25 : 1;
+    for (const [ident, count] of f.idents) {
+      const where = definedIn.get(ident) ?? (f.path.endsWith(".go") ? goPackage.get(`${dirOf2(f.path)}\0${ident}`) : void 0);
+      if (!where) continue;
+      for (const target of where) {
+        if (target === f.path) continue;
+        out.set(target, (out.get(target) ?? 0) + weight * Math.sqrt(count) / where.size);
+        if (isTest) continue;
+        const key = `${target}\0${ident}`;
+        const u = usedBy.get(key) ?? /* @__PURE__ */ new Set();
+        u.add(f.path);
+        usedBy.set(key, u);
+      }
+    }
+    edges.set(f.path, out);
+  }
+  const ranks = pageRank(
+    files.map((f) => f.path),
+    edges,
+    opts
+  );
+  return files.map((f) => ({
+    path: f.path,
+    rank: ranks.get(f.path) ?? 0,
+    defs: f.defs.map((def) => ({ def, usedBy: usedBy.get(`${f.path}\0${def.name}`)?.size ?? 0 }))
+  })).sort((a, b) => b.rank - a.rank || (a.path < b.path ? -1 : 1));
+}
+function renderRepoMap(ranked, opts = {}) {
+  const budget = opts.budget ?? 8e3;
+  const perFile = opts.perFile ?? 10;
+  const out = [];
+  let used = 0;
+  let files = 0;
+  const listable = ranked.filter((r) => r.defs.length > 0 && (opts.tests || !isAuxiliary(r.path)));
+  for (const r of listable) {
+    const top = r.defs.filter((d) => !d.def.member && (d.def.exported || d.usedBy > 0)).sort((a, b) => b.usedBy - a.usedBy || a.def.line - b.def.line).slice(0, perFile);
+    const members = r.defs.filter((d) => d.def.member && d.def.exported && d.usedBy > 0).sort((a, b) => b.usedBy - a.usedBy).slice(0, Math.max(0, perFile - top.length));
+    const shown = [...top, ...members].sort((a, b) => a.def.line - b.def.line);
+    if (shown.length === 0) continue;
+    const block = [
+      r.path,
+      ...shown.map(
+        (d) => `${d.def.member ? "    " : "  "}${d.def.signature}${d.usedBy > 1 ? `  (used in ${d.usedBy} files)` : ""}`
+      )
+    ];
+    const size = block.reduce((a, l) => a + l.length + 1, 0);
+    if (used + size > budget && files > 0) break;
+    out.push(...block);
+    used += size;
+    files++;
+  }
+  return { text: out.join("\n"), files, omitted: listable.length - files };
+}
+
+// ../kit/src/semver.ts
+var NUM2 = "0|[1-9]\\d*";
+var ID = `(?:${NUM2}|\\d*[A-Za-z-][0-9A-Za-z-]*)`;
+var SEMVER = new RegExp(
+  `^v?(${NUM2})\\.(${NUM2})\\.(${NUM2})(?:-(${ID}(?:\\.${ID})*))?(?:\\+([0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*))?$`
+);
+function parseSemver(text) {
+  const m = SEMVER.exec(text.trim());
+  if (!m) return null;
+  const n = (s) => Number.parseInt(s, 10);
+  const parts = [n(m[1]), n(m[2]), n(m[3])];
+  if (parts.some((p) => !Number.isSafeInteger(p))) return null;
+  return {
+    major: parts[0],
+    minor: parts[1],
+    patch: parts[2],
+    prerelease: m[4] ? m[4].split(".").map((p) => /^\d+$/.test(p) ? n(p) : p) : [],
+    build: m[5] ? m[5].split(".") : []
+  };
+}
+function formatSemver(v) {
+  let s = `${v.major}.${v.minor}.${v.patch}`;
+  if (v.prerelease.length) s += `-${v.prerelease.join(".")}`;
+  if (v.build.length) s += `+${v.build.join(".")}`;
+  return s;
+}
+function compareSemver(a, b) {
+  for (const k of ["major", "minor", "patch"]) if (a[k] !== b[k]) return a[k] - b[k];
+  const pa = a.prerelease;
+  const pb = b.prerelease;
+  if (!pa.length || !pb.length) return pb.length - pa.length;
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const x = pa[i];
+    const y = pb[i];
+    if (x === void 0) return -1;
+    if (y === void 0) return 1;
+    if (x === y) continue;
+    if (typeof x === "number" && typeof y === "number") return x - y;
+    if (typeof x === "number") return -1;
+    if (typeof y === "number") return 1;
+    return x < y ? -1 : 1;
+  }
+  return 0;
+}
+function bumpSemver(v, bump, pre) {
+  const base = { major: v.major, minor: v.minor, patch: v.patch };
+  const isPre = v.prerelease.length > 0;
+  const covers = isPre && (bump === "patch" || bump === "minor" && v.patch === 0 || bump === "major" && v.minor === 0 && v.patch === 0);
+  let next = { ...base };
+  if (!covers) {
+    if (bump === "major") next = { major: v.major + 1, minor: 0, patch: 0 };
+    else if (bump === "minor") next = { major: v.major, minor: v.minor + 1, patch: 0 };
+    else next = { major: v.major, minor: v.minor, patch: v.patch + 1 };
+  }
+  if (!pre) return { ...next, prerelease: [], build: [] };
+  const samePre = covers && v.prerelease[0] === pre && typeof v.prerelease[1] === "number";
+  const candidate = {
+    ...next,
+    prerelease: samePre ? [pre, v.prerelease[1] + 1] : [pre, 0],
+    build: []
+  };
+  if (covers && compareSemver(candidate, v) <= 0)
+    return bumpSemver({ ...v, prerelease: [], build: [] }, bump, pre);
+  return candidate;
+}
+function inferBump(changes, current) {
+  let best = null;
+  const rank = { patch: 1, minor: 2, major: 3 };
+  const raise = (b) => {
+    if (!best || rank[b] > rank[best]) best = b;
+  };
+  for (const c of changes) {
+    if (c.breaking) raise(current.major === 0 ? "minor" : "major");
+    else if (c.type === "feat") raise("minor");
+    else if (c.type === "fix" || c.type === "perf" || c.type === "revert" || c.type === null)
+      raise("patch");
+  }
+  return best;
+}
+
+// ../kit/src/index.ts
+var KIT_VERSION = "1.1.0";
+export {
+  ColumnProfile,
+  CsvParser,
+  CsvProfiler,
+  DistinctCounter,
+  Drain,
+  ENV_FILES,
+  EXAMPLE_FILES,
+  HyperLogLog,
+  KIT_VERSION,
+  LOG_FORMAT,
+  LogReader,
+  OUT_DIR,
+  PROVIDED,
+  Reservoir,
+  RunningStats,
+  SECTION_ORDER,
+  TopValues,
+  VERSION_LOCKFILES,
+  VERSION_MANIFESTS,
+  addEntries,
+  areaOf,
+  buildImportGraph,
+  bumpSemver,
+  cancelReverts,
+  changelogEntries,
+  cleanLines,
+  clip,
+  commandsFor,
+  commitStyle,
+  compareSemver,
+  countLine,
+  cutRelease,
+  dependents,
+  detectProject,
+  diffDeps,
+  envFileKeys,
+  envUsages,
+  existingUses,
+  extractFailures,
+  extractSymbols,
+  fairShares,
+  findVersion,
+  formatBytes,
+  formatFailures,
+  formatNumber,
+  formatProfile,
+  formatSemver,
+  goModulePath,
+  importSpecifiers,
+  inferBump,
+  isAuxiliary,
+  isCode,
+  isDynamicPythonVersion,
+  isEmptyRelease,
+  isGenerated,
+  isGitHub,
+  isLockfile,
+  isManifest,
+  isNoise,
+  isReleaseCommit,
+  jsonStringSpans,
+  languageOf,
+  levelOf,
+  loneStyleFor,
+  looksLikeHeader,
+  looksMissing,
+  markdownTable,
+  mask,
+  murmur3,
+  newChangelog,
+  normalizeEntry,
+  pageRank,
+  parseCatFileBatch,
+  parseChangelog,
+  parseCommit,
+  parseCsv,
+  parseDiff,
+  parseLine,
+  parseLog,
+  parseRemote,
+  parseSemver,
+  parseStatusZ,
+  pathKind,
+  plural,
+  pluralize,
+  posixPath,
+  profileCsv,
+  pythonVersionSource,
+  rankClusters,
+  rankFiles,
+  readDeps,
+  relativeTo,
+  releaseHeading,
+  releaseNotes,
+  renameInText,
+  renamePath,
+  renameRule,
+  renameToken,
+  renderChangelog,
+  renderRepoMap,
+  replaceSpans,
+  reportFiles,
+  resolveImport,
+  runnerTargets,
+  scanTarget,
+  scopeFromPaths,
+  seededRandom,
+  sniffDelimiter,
+  splitWords,
+  stripAnsi,
+  summarizeDiff,
+  summarizeLog,
+  symbolChanges,
+  tagStyle,
+  tail,
+  templateText,
+  textTable,
+  tomlString,
+  tsconfigAliases,
+  typeFromPaths,
+  typeOf,
+  unreleased,
+  versionFromTag,
+  versionKind,
+  workspacePackages,
+  worstLevel
+};

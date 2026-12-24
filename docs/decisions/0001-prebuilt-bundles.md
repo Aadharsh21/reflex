@@ -22,4 +22,4 @@ Option 3. `scripts/build.mjs` writes `hook.mjs` (about 11 KB, imports only `node
 
 - Install is a folder copy on every OS.
 - Every source change needs `pnpm bundle` before committing; CI catches a forgotten one.
-- Bundles grow git history a little (minified, about 580 KB total). If that becomes a problem, move them to release assets and point the marketplace at a release branch.
+- Bundles grow git history a little (about 1.2 MB total, not minified since ADR 0042). If that becomes a problem, move them to release assets and point the marketplace at a release branch.

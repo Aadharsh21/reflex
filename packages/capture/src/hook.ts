@@ -26,6 +26,7 @@ import {
   refreshedRecently,
   suggestionLine,
 } from './notify.ts';
+import { sessionOffer } from './offer.ts';
 
 const started = performance.now();
 
@@ -197,18 +198,24 @@ function nudge(prompt: string, p: Record<string, unknown>): void {
 
 /**
  * Synchronous SessionStart hook: give Claude the saved project snapshot as context, and refresh
- * it in the background when the repository has moved on.
+ * it in the background when the repository has moved on. On a fresh install it also shows the
+ * user the offer to look for past repeats.
  */
 function startContext(raw: string): void {
   const p = payloadOf(raw);
   if (!p) return;
   const c = sessionContext(p);
+  const offer = sessionOffer(p);
+  if (c || offer)
+    process.stdout.write(
+      JSON.stringify({
+        ...(offer ? { systemMessage: offer } : {}),
+        ...(c
+          ? { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: c.text } }
+          : {}),
+      }),
+    );
   if (!c) return;
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: c.text },
-    }),
-  );
   if (!c.stale || process.env.REFLEX_NO_BACKGROUND === '1' || !existsSync(RFX())) return;
   if (refreshedWithin(c.root, 5 * 60_000)) return;
   try {

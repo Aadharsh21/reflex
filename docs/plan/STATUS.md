@@ -175,6 +175,11 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - [x] `rename-function` gap from the sixth live eval: file names every run used stay in the script (ADR 0040). Offline replay of the recordings compiles 11 of 11; the live figure is still 10 of 11.
 - [x] Merged with CI green on Linux and Windows. Released as `v1.0.1` (2026-12-22).
 
+### First run (Aadharsh's request, 2026-12-24, ADR 0043)
+- [x] A fresh install offers `rfx import`, up to three times, and reads nothing before the user types it. Seen in the terminal UI of Claude Code 2.1.358. The VS Code extension does not show SessionStart messages, so there the offer appears in `rfx doctor` only.
+- [x] An import that finds nothing shows the built-in `standup` (as a dry run) and built-ins that fit the folder. A long import goes on in the background.
+- [x] A task that can't be saved gets the blocking step and a fix. A single run is offered only after it verified in the sandbox.
+
 ### M11 Landing page (ADR 0037)
 - [x] F11.1 `apps/site`: Vite, React, GSAP ScrollTrigger and Lenis, prerendered. Redesigned on 2026-12-22 in orange and black, phone first, after Aadharsh's feedback. Numbers are read from `docs/benchmarks.md` and the hero art from the live-eval-5 recordings at build time. Lighthouse on the local build: 100 in all four categories on mobile and desktop. Checked at 320, 390, 430, 768, 1024, 1440 and 1920 px, reduced motion, no JavaScript and 150% text.
 - [x] F11.2 Deploy: Vercel, https://reflex-pi-jade.vercel.app (Aadharsh chose the free address, 2026-12-22). A custom domain can be added later.
@@ -217,4 +222,6 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 
 ## Open questions for Aadharsh
 
-None right now. (Commit email settled on 2026-12-03, see Assumptions.)
+- Does Anthropic's plugin directory allow `rfx import`, which reads past sessions? If not, set `OFFER_IMPORT` to `false` in `packages/capture/src/offer.ts` to take the offer out of a build. The command itself is separate.
+
+Nothing else right now. (Commit email settled on 2026-12-03, see Assumptions.)

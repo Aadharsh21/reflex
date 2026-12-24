@@ -4,13 +4,13 @@ import { createRequire as __reflexCreateRequire } from 'node:module'; const requ
 import { spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync as appendFileSync3,
-  existsSync as existsSync7,
-  mkdirSync as mkdirSync3,
-  readFileSync as readFileSync6,
+  existsSync as existsSync8,
+  mkdirSync as mkdirSync4,
+  readFileSync as readFileSync7,
   statSync as statSync5,
-  writeFileSync as writeFileSync2
+  writeFileSync as writeFileSync3
 } from "node:fs";
-import { delimiter as delimiter2, join as join8, resolve as resolve2 } from "node:path";
+import { delimiter as delimiter2, join as join9, resolve as resolve2 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // ../core/src/home.ts
@@ -1343,11 +1343,55 @@ function hasStopTrigger(root) {
   }
 }
 
+// ../capture/src/offer.ts
+import { existsSync as existsSync7, mkdirSync as mkdirSync3, readdirSync as readdirSync3, readFileSync as readFileSync6, writeFileSync as writeFileSync2 } from "node:fs";
+import { join as join8 } from "node:path";
+var OFFER_IMPORT = true;
+var MAX_SHOWN = 3;
+var FRESH_SESSIONS = 3;
+var stateFile = (env) => join8(homePaths(env).root, "import-offer.json");
+function readState(env) {
+  try {
+    const s = JSON.parse(readFileSync6(stateFile(env), "utf8"));
+    return { shown: Number(s.shown) || 0, ...s.answer ? { answer: s.answer } : {} };
+  } catch {
+    return null;
+  }
+}
+function writeState(state, env) {
+  mkdirSync3(homePaths(env).root, { recursive: true });
+  writeFileSync2(stateFile(env), `${JSON.stringify(state)}
+`);
+}
+function answerImportOffer(answer, env = process.env) {
+  writeState({ shown: readState(env)?.shown ?? 0, answer }, env);
+}
+function importOffer(env = process.env) {
+  if (!OFFER_IMPORT || env.REFLEX_IMPORT_OFFER === "off") return null;
+  const paths = homePaths(env);
+  if (existsSync7(paths.pausedFlag)) return null;
+  const state = readState(env);
+  if (state?.answer) return null;
+  if (!state && existsSync7(paths.journal) && readdirSync3(paths.journal).length > FRESH_SESSIONS) {
+    answerImportOffer("in-use", env);
+    return null;
+  }
+  return "Reflex can look through your last 30 days of Claude Code sessions for tasks you repeat. It stays on this machine and calls no model.\nType `rfx import` to start, or `rfx import --never` to not be asked again.";
+}
+function sessionOffer(payload, env = process.env) {
+  if (payload.source !== "startup" || env.CLAUDE_CODE_ENTRYPOINT?.startsWith("sdk")) return null;
+  const text = importOffer(env);
+  const shown = readState(env)?.shown ?? 0;
+  if (!text || shown >= MAX_SHOWN) return null;
+  writeState({ shown: shown + 1 }, env);
+  return text;
+}
+
 // ../capture/src/hook.ts
 var started = performance.now();
 function readStdin() {
   try {
-    return readFileSync6(0, "utf8");
+    return readFileSync7(0, "utf8");
   } catch {
     return "";
   }
@@ -1355,7 +1399,7 @@ function readStdin() {
 function refreshInBackground() {
   if (process.env.REFLEX_NO_BACKGROUND === "1" || refreshedRecently(6e4)) return;
   const rfx = fileURLToPath2(new URL("./rfx.mjs", import.meta.url));
-  if (!existsSync7(rfx)) return;
+  if (!existsSync8(rfx)) return;
   const child = spawn(process.execPath, [rfx, "suggest", "--refresh", "--quiet"], {
     detached: true,
     stdio: "ignore",
@@ -1396,7 +1440,7 @@ function stopTriggers(raw) {
   const root = findRepoRoot(cwd);
   if (!hasStopTrigger(root)) return;
   const rfx = fileURLToPath2(new URL("./rfx.mjs", import.meta.url));
-  if (!existsSync7(rfx)) return;
+  if (!existsSync8(rfx)) return;
   spawn(process.execPath, [rfx, "trigger", "claude:stop"], {
     cwd: root,
     detached: true,
@@ -1437,15 +1481,15 @@ ${out}`;
   process.stdout.write(JSON.stringify({ decision: "block", reason, hookSpecificOutput }));
 }
 function indexInBackground() {
-  const stamp = join8(homePaths().root, "index.stamp");
+  const stamp = join9(homePaths().root, "index.stamp");
   try {
     if (Date.now() - statSync5(stamp).mtimeMs < 6e4) return;
   } catch {
   }
-  if (process.env.REFLEX_NO_BACKGROUND === "1" || !existsSync7(RFX())) return;
+  if (process.env.REFLEX_NO_BACKGROUND === "1" || !existsSync8(RFX())) return;
   try {
-    mkdirSync3(homePaths().root, { recursive: true });
-    writeFileSync2(stamp, "");
+    mkdirSync4(homePaths().root, { recursive: true });
+    writeFileSync3(stamp, "");
   } catch {
   }
   spawn(process.execPath, [RFX(), "index", "--quiet"], {
@@ -1455,9 +1499,9 @@ function indexInBackground() {
   }).unref();
 }
 function rfxCommand() {
-  const bin = join8(homePaths().root, "bin");
-  const launcher = join8(bin, "rfx.mjs");
-  if (!existsSync7(launcher)) return `node "${RFX().replace(/\\/g, "/")}"`;
+  const bin = join9(homePaths().root, "bin");
+  const launcher = join9(bin, "rfx.mjs");
+  if (!existsSync8(launcher)) return `node "${RFX().replace(/\\/g, "/")}"`;
   const path = (process.env.PATH ?? process.env.Path ?? "").split(delimiter2);
   return path.some((d) => d && resolve2(d) === resolve2(bin)) ? "rfx" : `node "${launcher.replace(/\\/g, "/")}"`;
 }
@@ -1485,16 +1529,19 @@ function startContext(raw) {
   const p = payloadOf(raw);
   if (!p) return;
   const c = sessionContext(p);
+  const offer = sessionOffer(p);
+  if (c || offer)
+    process.stdout.write(
+      JSON.stringify({
+        ...offer ? { systemMessage: offer } : {},
+        ...c ? { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: c.text } } : {}
+      })
+    );
   if (!c) return;
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: c.text }
-    })
-  );
-  if (!c.stale || process.env.REFLEX_NO_BACKGROUND === "1" || !existsSync7(RFX())) return;
+  if (!c.stale || process.env.REFLEX_NO_BACKGROUND === "1" || !existsSync8(RFX())) return;
   if (refreshedWithin(c.root, 5 * 6e4)) return;
   try {
-    writeFileSync2(join8(c.root, ".reflex/out/context.refresh"), "");
+    writeFileSync3(join9(c.root, ".reflex/out/context.refresh"), "");
   } catch {
   }
   for (const name of refreshScripts(c.root))
@@ -1539,9 +1586,9 @@ function main() {
   } catch (err) {
     try {
       const root = homePaths().root;
-      mkdirSync3(root, { recursive: true });
+      mkdirSync4(root, { recursive: true });
       appendFileSync3(
-        join8(root, "hook-errors.log"),
+        join9(root, "hook-errors.log"),
         `${(/* @__PURE__ */ new Date()).toISOString()} ${event} ${String(err?.stack ?? err)}
 `
       );

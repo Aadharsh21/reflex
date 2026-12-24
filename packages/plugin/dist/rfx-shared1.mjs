@@ -1017,6 +1017,12 @@ function findRepeats(episodes, opts = {}) {
 }
 
 // ../compiler/src/plan.ts
+function describeStep(a) {
+  const text = (v) => typeof v === "string" ? v : "";
+  const what = a.kind === "shell" ? text(a.args.command) : a.kind === "web" ? `${a.tool} ${text(a.args.url) || text(a.args.query)}` : a.kind === "read" || a.kind === "write" || a.kind === "edit" ? `${a.kind} ${text(a.args.path)}` : a.tool;
+  const line = what.replace(/\s+/g, " ").trim();
+  return line.length > 120 ? `${line.slice(0, 119)}\u2026` : line;
+}
 function lit(s) {
   return s === "" ? [] : [{ lit: s }];
 }
@@ -1351,7 +1357,9 @@ function buildPlan(ep, opts = {}) {
   if (blocker)
     return {
       ok: false,
-      reason: `This task uses ${UNSUPPORTED[blocker.kind]} (${blocker.tool}), which Reflex cannot turn into a script yet.`
+      reason: `This task uses ${UNSUPPORTED[blocker.kind]} (${blocker.tool}), which Reflex cannot turn into a script yet.`,
+      cause: blocker.kind === "mcp" || blocker.kind === "web" ? blocker.kind : "tool",
+      step: `step ${recorded.indexOf(blocker) + 1} of ${recorded.length}, ${describeStep(blocker)}`
     };
   const changes2 = recorded.filter(
     (a) => a.kind === "write" || a.kind === "edit" || a.kind === "shell" && a.effect !== "read" && a.effect !== "pure"
@@ -1359,13 +1367,15 @@ function buildPlan(ep, opts = {}) {
   if (changes2.length === 0 && (ep.finalMessage ?? "").length > 280) {
     return {
       ok: false,
-      reason: "This task is mostly judgment (the result was an answer, not changes); a script would not save much."
+      reason: "This task is mostly judgment (the result was an answer, not changes); a script would not save much.",
+      cause: "judgment"
     };
   }
   if (recorded.length === 0)
     return {
       ok: false,
-      reason: "Nothing in this task changed anything or produced output worth replaying."
+      reason: "Nothing in this task changed anything or produced output worth replaying.",
+      cause: "nothing-to-replay"
     };
   const prompts = ep.prompts.join("\n");
   const preset = opts.bindings !== void 0;
@@ -1758,7 +1768,9 @@ function buildPlan(ep, opts = {}) {
   if (judgments > 0 && judgments * 2 > changing) {
     return {
       ok: false,
-      reason: "This task is mostly judgment (most of its output had to be written fresh); a script would not save much."
+      reason: "This task is mostly judgment (most of its output had to be written fresh); a script would not save much.",
+      cause: "judgment",
+      step: `the ${live.find((b) => b.kind === "judgment").judgment.purpose}`
     };
   }
   const effects = /* @__PURE__ */ new Set();
@@ -3533,7 +3545,7 @@ function compileCluster(recorded, opts = {}) {
 function compileAligned(recorded, opts) {
   const episodes = recorded.map(replayable);
   if (episodes.length < 2)
-    return { ok: false, reason: "A repeat needs at least two recorded runs." };
+    return { ok: false, reason: "A repeat needs at least two recorded runs.", cause: "one-run" };
   for (const ep of episodes) {
     const r = buildPlan(ep);
     if (!r.ok) return r;
@@ -3578,10 +3590,12 @@ function compileAligned(recorded, opts) {
       const a = keysOf(sorted[0]);
       const b = keysOf(sorted[1]);
       const diff = align(a, b).find(([x, y]) => x === null || y === null);
-      const step = diff ? diff[0] !== null ? a[diff[0]] : b[diff[1]] : "";
+      const only = diff ? diff[0] !== null ? usefulActions(sorted[0])[diff[0]] : usefulActions(sorted[1])[diff[1]] : void 0;
       return {
         ok: false,
-        reason: `These runs did different steps (for example ${step ?? "a step"} happens in only some of them).`
+        reason: "These runs did different steps.",
+        cause: "different-steps",
+        ...only ? { step: `${describeStep(only)} (only some of the runs did this)` } : {}
       };
     }
     eps = group;
@@ -3717,7 +3731,9 @@ function compileAligned(recorded, opts) {
   if (judgments > 0 && judgments * 2 > steps) {
     return {
       ok: false,
-      reason: "These runs differ mostly in text that had to be written fresh; a script would not save much."
+      reason: "These runs differ mostly in text that had to be written fresh; a script would not save much.",
+      cause: "judgment",
+      step: `the ${plan.bindings.find((b) => b.kind === "judgment").judgment.purpose}`
     };
   }
   const out = eps.map((ep, i) => {
@@ -3806,6 +3822,7 @@ function literalWeight(plan) {
 function fromRepresentatives(sorted, opts) {
   const prompt = (e) => e.prompts.join("\n");
   if (!sorted.every((e) => sameRequest(prompt(e), prompt(sorted[0])))) return null;
+  if (!sorted.every((e) => buildPlan(e, { literal: true }).ok)) return null;
   const candidates = [];
   const own = ownWords(sorted);
   for (const rep of sorted) {
@@ -3916,6 +3933,7 @@ export {
   words2 as words,
   sameRequest,
   findRepeats,
+  describeStep,
   lit,
   refsOf,
   promptCandidates,

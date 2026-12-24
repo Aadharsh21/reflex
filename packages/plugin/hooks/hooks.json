@@ -1,5 +1,5 @@
 {
-  "description": "Reflex capture (async, redacted, local only), project context at session start (when saved with `rfx run context`), repeat suggestions at Stop, and prompt routing (rfx <task> runs scripts with no model call)",
+  "description": "Reflex capture (async, redacted, local only), project context at session start (when saved with `rfx run context`), an offer to look for past repeats after a fresh install, repeat suggestions at Stop, and prompt routing (rfx <task> runs scripts with no model call)",
   "hooks": {
     "SessionStart": [
       {

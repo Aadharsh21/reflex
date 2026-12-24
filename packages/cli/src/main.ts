@@ -3,7 +3,7 @@ import { refreshCards } from './cards.ts';
 import { chainCommand } from './chain.ts';
 import { builtinsCommand, ejectCommand, indexBuiltins } from './commands/builtins.ts';
 import { doctor } from './commands/doctor.ts';
-import { importCommand } from './commands/import.ts';
+import { type ImportOptions, importCommand } from './commands/import.ts';
 import { promptCommand, resolvePrompt, suggestionText } from './commands/prompt.ts';
 import { saveCommand } from './commands/save.ts';
 import {
@@ -193,11 +193,8 @@ export function buildProgram(
     .option('--here', 'only sessions in this repository')
     .option('--active', 'include sessions used in the last 10 minutes')
     .option('--dry-run', 'count what would be imported, change nothing')
-    .action(
-      wrap((ctx, o: { days?: string; here?: boolean; active?: boolean; dryRun?: boolean }) =>
-        importCommand(ctx, o),
-      ),
-    );
+    .option('--never', 'import nothing, and stop offering it')
+    .action(wrap((ctx, o: ImportOptions) => importCommand(ctx, o)));
   program
     .command('prompt <words...>')
     .description(

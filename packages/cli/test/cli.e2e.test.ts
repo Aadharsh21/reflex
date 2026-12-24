@@ -351,6 +351,39 @@ describe('rfx save', () => {
     const r = rfx(['save', '--no-llm']);
     expect(r.code, r.out + r.err).toBe(2);
     expect(r.out).toContain('Not saved: This task is mostly judgment');
+    expect(r.out).toContain('Try: Leave this one to Claude.');
+  });
+
+  it('names the step that blocked a save and how to get around it', () => {
+    hook('user-prompt-submit', { prompt: 'tag v3.0.0 and open an issue for it' });
+    bash('git tag v3.0.0', 'Create the tag');
+    hook('post-tool-use', {
+      tool_name: 'mcp__github__create_issue',
+      tool_input: { title: 'v3.0.0' },
+      tool_response: { ok: true },
+    });
+    hook('stop', { last_assistant_message: 'Done.' });
+    const r = rfx(['save', '--no-llm']);
+    expect(r.code, r.out + r.err).toBe(2);
+    expect(r.out).toContain('Blocked by: step 2 of 2, mcp__github__create_issue');
+    expect(r.out).toMatch(/Try: .*`gh`/);
+    expect(JSON.parse(rfx(['--json', 'save', '--no-llm']).out)).toMatchObject({
+      status: 'refused',
+      step: 'step 2 of 2, mcp__github__create_issue',
+    });
+  });
+
+  it('says to commit first when a task started from files git does not have', () => {
+    writeFileSync(join(repo.dir, 'draft.txt'), 'one\n');
+    hook('user-prompt-submit', { prompt: 'rename draft.txt to final.txt' });
+    bash('mv draft.txt final.txt', 'Rename the file');
+    hook('stop', { last_assistant_message: 'Renamed.' });
+    const r = rfx(['save', '--no-llm']);
+    expect(r.code, r.out + r.err).toBe(1);
+    expect(r.out).toContain('Not saved: Reflex could not repeat the recorded steps');
+    expect(r.out).toMatch(/Blocked by: .*mv draft\.txt final\.txt/);
+    expect(r.out).toContain('Try: Reflex starts from the last commit before the task');
+    expect(r.out).toContain('Details: ');
   });
 });
 
@@ -398,7 +431,7 @@ describe('rfx save across symlinked paths', () => {
 
 let tagRuns = 0;
 /** A tag-and-push task as Claude would do it, sent through the hooks. */
-function tagRun(version: string, prompt: string) {
+function tagRun(version: string, prompt: string, thenTool?: string) {
   const session = `sess-rep-${tagRuns++}`;
   const send = (event: string, payload: Record<string, unknown>) =>
     spawnSync(process.execPath, [HOOK, event], {
@@ -414,6 +447,8 @@ function tagRun(version: string, prompt: string) {
       tool_response: { stdout: r.stdout, stderr: r.stderr },
     });
   }
+  if (thenTool)
+    send('post-tool-use', { tool_name: thenTool, tool_input: {}, tool_response: { ok: true } });
   send('stop', { last_assistant_message: `Tagged ${version}.` });
 }
 
@@ -463,6 +498,20 @@ describe('repeats: suggestions, accept, dismiss and merge', () => {
     expect(readdirSync(join(dir, 'versions'))).toEqual(['v1.ts']);
     expect(readdirSync(join(dir, 'tests'))).toHaveLength(3);
     expect(rfx(['list']).out.match(/tag-push/g)).toHaveLength(1);
+  });
+
+  it('offers one run by itself, already checked, when the runs do not fit one script', () => {
+    tagRun('v2.3.0', 'tag v2.3.0 and push it');
+    tagRun('v2.4.1', 'tag v2.4.1 and push it', 'mcp__linear__create_issue');
+    const [s] = JSON.parse(rfx(['--json', 'suggest']).out) as { id: string }[];
+    const r = rfx(['accept', s!.id, '--no-llm']);
+    expect(r.code, r.out + r.err).toBe(2);
+    expect(r.out).toContain('Blocked by: step 3 of 3, mcp__linear__create_issue');
+    const command = /rfx (save --new sess-rep-\d+#0)/.exec(r.out)?.[1];
+    expect(command, r.out).toBeTruthy();
+    const saved = rfx([...command!.split(' '), '--no-llm']);
+    expect(saved.code, saved.out + saved.err).toBe(0);
+    expect(saved.out).toMatch(/verified 1\/1 episodes/);
   });
 
   it('accept typed as a prompt goes on in the background when it takes longer than the hook may', async () => {
@@ -700,6 +749,75 @@ describe('rfx import: repeats from past Claude Code sessions', () => {
     const accepted = rfx(['accept', s!.id, '--no-llm'], extra);
     expect(accepted.code, accepted.out + accepted.err).toBe(0);
     expect(accepted.out).toMatch(/verified 2\/2 episodes, 0 external effects executed/);
+  });
+
+  it('leads with the task done most often', () => {
+    const claude = join(home.dir, 'claude-config');
+    pastSession(claude, 'past-1', 'v5.0.0', 'tag v5.0.0 and push it');
+    pastSession(claude, 'past-2', 'v5.1.0', 'tag v5.1.0 and push it');
+    const r = rfx(['import'], { CLAUDE_CONFIG_DIR: claude });
+    expect(r.out).toMatch(
+      /You did "tag v5\.\d\.0 and push it" 2 times\. Save it as a script: rfx accept s[0-9a-f]{6}/,
+    );
+  });
+
+  it('typed as a prompt, goes on in the background when the history is long', async () => {
+    const claude = join(home.dir, 'claude-config');
+    pastSession(claude, 'past-1', 'v5.0.0', 'tag v5.0.0 and push it');
+    const type = (wait: string) =>
+      rfx(['prompt', '--', 'import'], { CLAUDE_CONFIG_DIR: claude, REFLEX_PROMPT_WAIT_MS: wait });
+    const first = type('0');
+    expect(first.out).toContain('Still reading your past sessions.');
+    expect(first.out).toContain('Send `rfx import` again to see the result.');
+    expect(type('30000').out).toContain('Imported 1 past sessions');
+  });
+
+  it('shows a built-in at work when there is nothing to save, and changes nothing', () => {
+    git(repo.dir, 'commit', '--allow-empty', '-m', 'feat: greet by name');
+    const r = rfx(['import'], {
+      CLAUDE_CONFIG_DIR: join(home.dir, 'nothing-here'),
+      REFLEX_NO_BUILTINS: '',
+    });
+    expect(r.code, r.err).toBe(0);
+    expect(r.out).toContain('No repeated tasks yet.');
+    expect(r.out).toContain('Greet by name');
+    expect(r.out).toContain('That was `rfx standup --period week`');
+    expect(r.out).toMatch(/Also ready now:\n {2}rfx /);
+    expect(git(repo.dir, 'status', '--porcelain')).toBe('');
+    expect(existsSync(join(repo.dir, '.reflex'))).toBe(false);
+  });
+
+  it('names built-ins that work outside a repository, and none when they are off', () => {
+    const outside = tempDir();
+    const extra = { CLAUDE_CONFIG_DIR: join(home.dir, 'nothing-here') };
+    try {
+      const r = rfx(['import'], { ...extra, REFLEX_NO_BUILTINS: '' }, outside.dir);
+      expect(r.out).toContain('These built-in scripts work here right away:');
+      expect(r.out).not.toContain('standup');
+      expect(rfx(['import'], extra, outside.dir).out).not.toContain('built-in');
+    } finally {
+      outside.cleanup();
+    }
+  });
+
+  it('is offered at session start without reading anything, until answered', () => {
+    const claude = join(home.dir, 'claude-config');
+    pastSession(claude, 'past-1', 'v5.0.0', 'tag v5.0.0 and push it');
+    const start = () => {
+      const out = spawnSync(process.execPath, [HOOK, 'session-context'], {
+        input: JSON.stringify({ session_id: 'new', cwd: repo.dir, source: 'startup' }),
+        env: env({ CLAUDE_CONFIG_DIR: claude, CLAUDE_CODE_ENTRYPOINT: 'cli' }),
+        encoding: 'utf8',
+      }).stdout;
+      return out ? (JSON.parse(out) as { systemMessage?: string }) : {};
+    };
+    expect(start().systemMessage).toContain('Type `rfx import`');
+    expect(rfx(['--json', 'sessions']).out).not.toContain('past-1');
+    expect(rfx(['import', '--never'], { CLAUDE_CONFIG_DIR: claude }).out).toContain(
+      'will not ask again',
+    );
+    expect(start()).toEqual({});
+    expect(rfx(['--json', 'sessions']).out).not.toContain('past-1');
   });
 
   it('says where it looked when there is no history', () => {

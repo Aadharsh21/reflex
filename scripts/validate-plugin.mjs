@@ -46,7 +46,7 @@ for (const [event, groups] of Object.entries(hooks.hooks ?? {})) {
     }
   }
 }
-for (const f of ['bin/rfx', 'bin/rfx.cmd', 'dist/rfx.mjs', 'dist/runtime.mjs', 'dist/hook.mjs']) {
+for (const f of ['dist/rfx.mjs', 'dist/runtime.mjs', 'dist/hook.mjs']) {
   check(existsSync(join(plugin, f)), `missing ${f}`);
 }
 
@@ -60,6 +60,7 @@ for (const f of files) {
   if (/\.(png|jpg|woff2)$/.test(f)) continue;
   check(statSync(f).size < 256 * 1024, `${f} is 256 KiB or larger`);
 }
+check(!existsSync(join(plugin, 'bin')), 'claude.ai refuses to install a plugin with a bin/ folder');
 const readme = join(plugin, 'README.md');
 const prose = existsSync(readme) ? readFileSync(readme, 'utf8').replace(/```[\s\S]*?```/g, '') : '';
 check(prose.split(/\s+/).length >= 40, 'packages/plugin/README.md needs at least 40 words');

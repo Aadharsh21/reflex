@@ -28,7 +28,7 @@ export interface SaveOptions {
   new?: boolean;
 }
 
-const SAVE_REQUEST = /(?:\/reflex:save|\brfx\s+save\b)/;
+const SAVE_REQUEST = /(?:\/reflex:save|\brfx(?:\.mjs["']?)?\s+save\b)/;
 
 function isSaveRequest(ep: Episode): boolean {
   return (

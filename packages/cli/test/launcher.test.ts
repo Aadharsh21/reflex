@@ -1,10 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { tempDir } from '@reflex/core/testing';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { checkTerminal } from '../src/commands/doctor.ts';
-import { installedPluginsFile, launcherDir, writeLauncher } from '../src/launcher.ts';
+import { checkPluginEnabled, checkTerminal } from '../src/commands/doctor.ts';
+import {
+  installedPluginsFile,
+  launcherDir,
+  refreshLauncher,
+  writeLauncher,
+} from '../src/launcher.ts';
 
 let tmp: ReturnType<typeof tempDir>;
 let env: NodeJS.ProcessEnv;
@@ -57,6 +62,38 @@ describe('the rfx launcher', () => {
     const gone = start(writeLauncher(env, join(tmp.dir, 'gone.mjs')));
     expect(gone.status).toBe(1);
     expect(gone.stderr).toContain('claude plugin install reflex@reflex');
+  });
+
+  it('is written by the plugin itself, and follows a copy synced from claude.ai', () => {
+    const file = join(launcherDir(env), 'rfx.mjs');
+    const synced = (version: string) => {
+      const dir = join(tmp.dir, 'claude', 'plugins', 'synced', version, 'dist');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'rfx.mjs'), `console.log('${version}');`);
+      return join(dir, 'rfx.mjs');
+    };
+    refreshLauncher(env, join(tmp.dir, 'checkout', 'dist', 'rfx.mjs'));
+    expect(existsSync(file)).toBe(false);
+    refreshLauncher(env, synced('1.1.0'));
+    expect(start(file).stdout.trim()).toBe('1.1.0');
+    refreshLauncher(env, synced('1.2.0'));
+    expect(start(file).stdout.trim()).toBe('1.2.0');
+  });
+
+  it('leaves a launcher made for a checkout alone', () => {
+    const checkout = join(tmp.dir, 'checkout.mjs');
+    writeFileSync(checkout, "console.log('checkout');");
+    const file = writeLauncher(env, checkout);
+    refreshLauncher(env, join(install('1.9.0'), 'dist', 'rfx.mjs'));
+    expect(start(file).stdout.trim()).toBe('checkout');
+  });
+
+  it('doctor knows a plugin synced from claude.ai is on', () => {
+    const none = join(tmp.dir, 'none.json');
+    expect(checkPluginEnabled(none, '/h/.claude/plugins/synced/x/reflex/dist/rfx.mjs').status).toBe(
+      'pass',
+    );
+    expect(checkPluginEnabled(none, '/h/checkout/dist/rfx.mjs').status).toBe('warn');
   });
 
   it('doctor warns when PATH finds another version first', () => {

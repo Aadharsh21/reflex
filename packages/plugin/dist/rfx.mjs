@@ -2661,7 +2661,7 @@ async function verifyAndPromote(ctx, input) {
 
 // src/commands/save.ts
 import { realpathSync as realpathSync2 } from "node:fs";
-var SAVE_REQUEST = /(?:\/reflex:save|\brfx\s+save\b)/;
+var SAVE_REQUEST = /(?:\/reflex:save|\brfx(?:\.mjs["']?)?\s+save\b)/;
 function isSaveRequest(ep) {
   return ep.prompts.some((p) => SAVE_REQUEST.test(p)) || ep.actions.some((a) => SAVE_REQUEST.test(String(a.args.command ?? "")));
 }
@@ -3307,6 +3307,19 @@ function writeLauncher(env, rfx = distFile("rfx.mjs")) {
   );
   return file;
 }
+function refreshLauncher(env, rfx = distFile("rfx.mjs")) {
+  const installed = /[\\/]plugins[\\/](?:cache|synced)[\\/]/;
+  if (!installed.test(rfx)) return;
+  try {
+    const file = join14(launcherDir(env), "launcher.json");
+    if (existsSync14(file)) {
+      const now = JSON.parse(readFileSync13(file, "utf8"));
+      if (now.rfx === rfx || now.rfx && existsSync14(now.rfx) && !installed.test(now.rfx)) return;
+    }
+    writeLauncher(env, rfx);
+  } catch {
+  }
+}
 var versionIn = (dir) => {
   try {
     return String(JSON.parse(readFileSync13(join14(dir, "package.json"), "utf8")).version ?? "");
@@ -3360,8 +3373,10 @@ function checkClaude() {
   }
   return { name: "Claude Code", status: "pass", detail: r.out.split("\n")[0] ?? r.out };
 }
-function checkPluginEnabled(settingsPath = join15(homedir2(), ".claude", "settings.json")) {
+function checkPluginEnabled(settingsPath = join15(homedir2(), ".claude", "settings.json"), file = distFile("rfx.mjs")) {
   const name = "Plugin enabled";
+  if (/[\\/]plugins[\\/]synced[\\/]/.test(file))
+    return { name, status: "pass", detail: "synced from claude.ai" };
   try {
     const settings2 = JSON.parse(readFileSync14(settingsPath, "utf8"));
     const key = Object.keys(settings2.enabledPlugins ?? {}).find(
@@ -6302,6 +6317,7 @@ async function routeFromTerminal(words, json2) {
 }
 async function main(argv = process.argv) {
   let code = 0;
+  refreshLauncher(process.env);
   const program = buildProgram(
     (json3) => makeCtx({ json: json3 }),
     (c2) => {

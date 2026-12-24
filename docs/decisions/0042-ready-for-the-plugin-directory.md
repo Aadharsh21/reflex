@@ -27,10 +27,16 @@ Option 3. `scripts/build.mjs` splits the CLI and the runtime at named modules, g
 
 The folder gets its own README, which says what the plugin runs, stores and sends, and a 1024 px icon. `scripts/validate-plugin.mjs` checks all of this in CI.
 
-`bin/` stays for now. Removing it changes how Claude itself calls `rfx`, so it is Aadharsh's decision.
+`bin/` is gone (Aadharsh's decision, 2026-12-24; the alternatives were keeping it, or shipping a second copy without it for the directory). In its place:
+
+- Skills run `node "${CLAUDE_PLUGIN_ROOT}/dist/rfx.mjs"`.
+- The nudge names the launcher in `~/.reflex/bin` (ADR 0034), whose path survives updates, or plain `rfx` when that folder is on PATH.
+- Any `rfx` command run from an installed plugin writes the launcher if it is missing, or updates it when the plugin's folder has changed. A plugin synced from claude.ai has no entry in `installed_plugins.json`, so this is how its launcher follows updates.
 
 ## Consequences
 
 - `z.locales` in scripts has only `en`. No built-in or compiled script uses the others.
 - Start-up and hook times did not change measurably.
+- Claude's shell no longer finds plain `rfx` until `rfx doctor --terminal` has been set up. Prompts that start with `rfx` and the slash commands work as before.
+- The PowerShell permission rules in the skills name the plugin's path too, but the docs only promise that substitution for Bash rules. If it does not happen, Claude Code asks before running the command.
 - A first submission still waits for a reviewer, because of the hooks.

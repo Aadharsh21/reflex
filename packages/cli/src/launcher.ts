@@ -71,6 +71,25 @@ export function writeLauncher(env: NodeJS.ProcessEnv, rfx = distFile('rfx.mjs'))
   return file;
 }
 
+/**
+ * Keep the launcher pointing at the plugin that is running, so git hooks and Claude's shell have
+ * one path that survives updates. A launcher someone made for a checkout is left alone.
+ */
+export function refreshLauncher(env: NodeJS.ProcessEnv, rfx = distFile('rfx.mjs')): void {
+  const installed = /[\\/]plugins[\\/](?:cache|synced)[\\/]/;
+  if (!installed.test(rfx)) return;
+  try {
+    const file = join(launcherDir(env), 'launcher.json');
+    if (existsSync(file)) {
+      const now = JSON.parse(readFileSync(file, 'utf8')) as { rfx?: string };
+      if (now.rfx === rfx || (now.rfx && existsSync(now.rfx) && !installed.test(now.rfx))) return;
+    }
+    writeLauncher(env, rfx);
+  } catch {
+    // Not worth failing a command over: the next one tries again.
+  }
+}
+
 const versionIn = (dir: string): string | null => {
   try {
     return String(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version ?? '');

@@ -127,13 +127,13 @@ Built-in scripts: `context`, `repo-map`, `catch-up`, `affected-tests`, `check`, 
 
 ### `rfx` in a terminal
 
-Inside Claude Code, `rfx` is on the shell's PATH and works in the prompt. To use it in your own terminal as well, type this once into the Claude Code prompt:
+Inside Claude Code, `rfx` works in the prompt. To use it in a terminal as well, or in Claude Code's shell mode (`! rfx list`), type this once into the Claude Code prompt:
 
 ```
 rfx doctor --terminal
 ```
 
-It creates `~/.reflex/bin` and prints the command that adds it to your PATH. That folder always starts the installed version, so plugin updates need nothing more. If you added the plugin's own `bin` folder to PATH before, remove it.
+It prints the command that adds `~/.reflex/bin` to your PATH. That folder always starts the installed version, so plugin updates need nothing more. If you added the plugin's own `bin` folder to PATH before, remove it: that folder no longer exists.
 
 ## Configuration
 

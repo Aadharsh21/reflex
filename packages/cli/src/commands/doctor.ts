@@ -72,8 +72,12 @@ function checkClaude(): Check {
 
 export function checkPluginEnabled(
   settingsPath = join(homedir(), '.claude', 'settings.json'),
+  file = distFile('rfx.mjs'),
 ): Check {
   const name = 'Plugin enabled';
+  // Added on claude.ai: Claude Code syncs it and keeps no entry in settings.json.
+  if (/[\\/]plugins[\\/]synced[\\/]/.test(file))
+    return { name, status: 'pass', detail: 'synced from claude.ai' };
   try {
     const settings = JSON.parse(readFileSync(settingsPath, 'utf8')) as {
       enabledPlugins?: Record<string, boolean>;

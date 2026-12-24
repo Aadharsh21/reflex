@@ -6,9 +6,6 @@
   "author": "Aadharsh Arunn",
   "description": "Reflex CLI (rfx) and runtime SDK",
   "type": "module",
-  "bin": {
-    "rfx": "../plugin/bin/rfx"
-  },
   "exports": {
     ".": "./src/index.ts",
     "./runtime": "./src/runtime.ts"

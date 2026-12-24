@@ -59,7 +59,7 @@ Report honest numbers. If a target is missed, say so in `docs/benchmarks.md` and
 
 ### In scope (v1)
 
-- Claude Code plugin (`reflex`): hooks, slash commands, `bin/rfx` on Claude's PATH.
+- Claude Code plugin (`reflex`): hooks, slash commands, and `rfx` in the prompt.
 - `rfx` CLI.
 - Runtime SDK that compiled scripts import.
 - Compiler: capture, segment, normalize, detect, generalize, synthesize, verify.

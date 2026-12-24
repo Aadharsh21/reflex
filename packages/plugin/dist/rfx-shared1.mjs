@@ -946,7 +946,7 @@ var DEFAULT_THRESHOLDS = {
   strongStructure: 0.85,
   strongIntent: 0.15
 };
-var SAVE_REQUEST = /(?:\/reflex:save|\brfx\s+(?:save|accept)\b)/;
+var SAVE_REQUEST = /(?:\/reflex:save|\brfx(?:\.mjs["']?)?\s+(?:save|accept)\b)/;
 function eligible(ep) {
   if (ep.outcome === "failed") return false;
   if (ep.prompts.some((p) => SAVE_REQUEST.test(p))) return false;

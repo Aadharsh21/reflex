@@ -10,7 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { homePaths, isInternal } from '@reflex/core/home';
 import { findRepoRoot } from '@reflex/core/paths';
@@ -152,6 +152,20 @@ function indexInBackground(): void {
   }).unref();
 }
 
+/**
+ * How Claude's shell starts rfx. The plugin has no `bin/` (ADR 0042), so `rfx` is on PATH only
+ * after `rfx doctor --terminal`. The launcher's path stays the same across plugin updates.
+ */
+function rfxCommand(): string {
+  const bin = join(homePaths().root, 'bin');
+  const launcher = join(bin, 'rfx.mjs');
+  if (!existsSync(launcher)) return `node "${RFX().replace(/\\/g, '/')}"`;
+  const path = (process.env.PATH ?? process.env.Path ?? '').split(delimiter);
+  return path.some((d) => d && resolve(d) === resolve(bin))
+    ? 'rfx'
+    : `node "${launcher.replace(/\\/g, '/')}"`;
+}
+
 const quote = (v: string) => (/^[\w./:@=+-]+$/.test(v) ? v : JSON.stringify(v));
 
 /**
@@ -172,7 +186,7 @@ function nudge(prompt: string, p: Record<string, unknown>): void {
   const args = Object.entries(e.params)
     .filter(([k]) => e.sources[k] !== 'default')
     .flatMap(([k, v]) => [`--${k}`, quote(Array.isArray(v) ? v.join(',') : String(v))]);
-  const command = ['rfx', 'run', d.card.name, ...args].join(' ');
+  const command = [rfxCommand(), 'run', d.card.name, ...args].join(' ');
   const additionalContext = `Reflex: the verified script "${d.card.name}" does this task. Run \`${command}\` with your shell tool instead of doing the steps by hand; if it fails, do the task normally.`;
   process.stdout.write(
     JSON.stringify({

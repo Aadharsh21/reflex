@@ -61,7 +61,7 @@ reflex/
     llm/                       # claude -p backend, budgets, caching, recursion guard
     healer/                    # failure classification, patch loop, hole learning
     cli/                       # rfx command
-    plugin/                    # Claude Code plugin: .claude-plugin/plugin.json, hooks, skills, bin/
+    plugin/                    # Claude Code plugin: .claude-plugin/plugin.json, hooks, skills
   apps/
     dashboard/                 # Vite + React UI served by `rfx ui`
     site/                      # public landing page
@@ -288,7 +288,7 @@ Durable execution: journal every step's inputs and outputs to the run log, so a 
 2. **Inside Claude Code, zero tokens:** the `UserPromptSubmit` hook sees a prompt starting with `rfx ` (configurable prefix). It runs the script and returns `decision: "block"` with a short `reason` holding the result. Per the hooks docs, a blocked prompt never reaches the model and the reason is shown to the user, not added to context. Set `suppressOriginalPrompt: true`. Respect the hook's timeout: for long scripts, start the run in the background, return immediately with "Running `release-patch` (run id ...). `rfx status` to follow", and notify on completion.
 3. **Slash command:** `/reflex:run <name>` defined as a skill with `disable-model-invocation: true` (so its description costs nothing in the skill listing), intercepted by `UserPromptExpansion` to run without tokens. Verify which of 2 and 3 is more reliable and keep both if useful.
 4. **Nudge mode (optional, default on):** for prompts without the prefix, if the router is highly confident a script matches, add a tiny `additionalContext` note (well under 100 tokens) telling Claude the script exists and how to run it (`rfx run deploy --env staging`). Claude then runs one command instead of doing every step. Never block un-prefixed prompts by default.
-5. **Claude itself:** the plugin's `bin/` directory puts `rfx` on the Bash tool's PATH, so Claude can call scripts like any command.
+5. **Claude itself:** the nudge and the skills name `rfx` by path (the launcher in `~/.reflex/bin`, or the plugin's `dist/rfx.mjs`), because claude.ai refuses plugins with a `bin/` folder (ADR 0042). After `rfx doctor --terminal`, plain `rfx` works too.
 
 ### 9.2 Matching
 

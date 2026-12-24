@@ -305,7 +305,7 @@ describe('rfx save', () => {
     hook('user-prompt-submit', { prompt: '/reflex:save' });
     hook('post-tool-use', {
       tool_name: 'Bash',
-      tool_input: { command: 'rfx save' },
+      tool_input: { command: `node "${RFX}" save` },
       tool_response: { stdout: '', stderr: '' },
     });
 
@@ -828,7 +828,9 @@ export default defineReflex({
     const out = prompt('say hello to Turing')!;
     expect(out.decision).toBeUndefined();
     const hint = out.hookSpecificOutput.additionalContext as string;
-    expect(hint).toContain('rfx run say-hello --name');
+    // No `rfx` on PATH: the hint names a file that exists.
+    const file = /Run `node "([^"]+)" run say-hello --name/.exec(hint)?.[1];
+    expect(existsSync(file ?? ''), hint).toBe(true);
     expect(hint.split(/\s+/).length).toBeLessThan(60);
     expect(prompt('fix the bug in the login form')).toBeNull();
   });

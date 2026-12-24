@@ -10,7 +10,7 @@ import {
   statSync as statSync5,
   writeFileSync as writeFileSync2
 } from "node:fs";
-import { join as join8 } from "node:path";
+import { delimiter as delimiter2, join as join8, resolve as resolve2 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // ../core/src/home.ts
@@ -1454,6 +1454,13 @@ function indexInBackground() {
     windowsHide: true
   }).unref();
 }
+function rfxCommand() {
+  const bin = join8(homePaths().root, "bin");
+  const launcher = join8(bin, "rfx.mjs");
+  if (!existsSync7(launcher)) return `node "${RFX().replace(/\\/g, "/")}"`;
+  const path = (process.env.PATH ?? process.env.Path ?? "").split(delimiter2);
+  return path.some((d) => d && resolve2(d) === resolve2(bin)) ? "rfx" : `node "${launcher.replace(/\\/g, "/")}"`;
+}
 var quote = (v) => /^[\w./:@=+-]+$/.test(v) ? v : JSON.stringify(v);
 function nudge(prompt, p) {
   if (process.env.REFLEX_NUDGE === "off") return;
@@ -1466,7 +1473,7 @@ function nudge(prompt, p) {
   const e = extractParams(d.rest, d.card);
   if (e.missing.length) return;
   const args = Object.entries(e.params).filter(([k]) => e.sources[k] !== "default").flatMap(([k, v]) => [`--${k}`, quote(Array.isArray(v) ? v.join(",") : String(v))]);
-  const command = ["rfx", "run", d.card.name, ...args].join(" ");
+  const command = [rfxCommand(), "run", d.card.name, ...args].join(" ");
   const additionalContext = `Reflex: the verified script "${d.card.name}" does this task. Run \`${command}\` with your shell tool instead of doing the steps by hand; if it fails, do the task normally.`;
   process.stdout.write(
     JSON.stringify({

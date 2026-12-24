@@ -38,7 +38,7 @@ claude plugin marketplace add Aadharsh21/reflex
 claude plugin install reflex@reflex
 ```
 
-Or inside a Claude Code session, `/plugin marketplace add Aadharsh21/reflex`, then `/plugin install reflex@reflex`. Restart Claude Code so the hooks load, then type this into the Claude Code prompt:
+Or in one step inside a Claude Code session (2.1.275 or newer): `/plugin install reflex --marketplace Aadharsh21/reflex`. Restart Claude Code so the hooks load, then type this into the Claude Code prompt:
 
 ```text
 rfx doctor

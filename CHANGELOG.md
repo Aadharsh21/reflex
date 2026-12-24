@@ -4,6 +4,9 @@
 
 - Reflex runs on Node.js 22.18 and newer 22.x versions as well as on 24. `rfx doctor` no longer fails there.
 - The README starts with `rfx import`, which finds the tasks you already repeat.
+- The plugin's code is no longer minified, so you can read what you install. Each file stays under 256 KiB.
+- The plugin folder has its own README and an icon, as Anthropic's plugin directory asks.
+- `z.locales` in scripts now has English only.
 
 ## 1.0.1 (2026-12-22)
 

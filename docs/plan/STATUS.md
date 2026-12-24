@@ -26,6 +26,8 @@ Plan as written before building M12:
 2. README: what it is, measured numbers, install from the marketplace, quick start, how it works (diagram), where it does not help, commands, configuration, FAQ, author. Every command checked against the current Claude Code plugin docs.
 3. Versions to 1.0.0 in every package.json, plugin.json and marketplace.json; changelog and release notes.
 
+Unreleased on main: Node.js 22.18 support (ADR 0041) and a plugin folder that passes the plugin directory's checks (ADR 0042). Open question for Aadharsh: whether to drop the plugin's `bin/` folder, which stops claude.ai and Cowork from installing Reflex.
+
 ## Done
 
 ### M0 Foundation

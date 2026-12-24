@@ -156,7 +156,7 @@ Per repository: a `.reflexignore` file (gitignore syntax) keeps paths out of the
 ## FAQ
 
 **Does Reflex send my code anywhere?**
-No. Recordings stay in `~/.reflex` on your machine, with secrets redacted before they are written. The only model calls are your own `claude -p` calls (for AI steps, the optional naming of a new script, and repairs), on your Claude subscription, with the recorded data wrapped as data.
+No. Recordings stay in `~/.reflex` on your machine, with secrets redacted before they are written. The only model calls are your own `claude -p` calls (for AI steps, the optional naming of a new script, and repairs), on your Claude subscription, with the recorded data wrapped as data. Details: [PRIVACY.md](PRIVACY.md).
 
 **Do I need an API key?**
 No. Reflex calls Claude through `claude -p`, the Claude Code you are already signed in to.

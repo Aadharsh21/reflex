@@ -32,7 +32,7 @@ Twenty scripts are built in, such as `rfx standup`, `rfx commit` and `rfx affect
 
 Recordings hold prompts, commands, file edits and their output. They stay in `.reflex` in your home folder, with secrets redacted before anything is written. `rfx import` reads the session history Claude Code keeps on your machine. Reflex has no server and sends no usage data. The only things that leave your machine are the Claude calls above and whatever your own scripts do, such as a push you confirmed.
 
-`rfx pause` stops recording, a `.reflexignore` file keeps paths or a whole repository out, and `rfx forget <id>` deletes a session. To remove everything, uninstall the plugin and delete `.reflex` in your home folder.
+`rfx pause` stops recording, a `.reflexignore` file keeps paths or a whole repository out, and `rfx forget <id>` deletes a session. Nothing expires on its own. To remove everything, uninstall the plugin and delete `.reflex` in your home folder and in your repositories. The [privacy page](https://github.com/Aadharsh21/reflex/blob/main/PRIVACY.md) has the details, and [GitHub issues](https://github.com/Aadharsh21/reflex/issues) is the place for questions and problems.
 
 ## More
 

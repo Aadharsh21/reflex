@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-12-24)
 
 - Reflex runs on Node.js 22.18 and newer 22.x versions as well as on 24. `rfx doctor` no longer fails there.
 - The README starts with `rfx import`, which finds the tasks you already repeat.
@@ -8,6 +8,7 @@
 - The plugin folder has its own README and an icon, as Anthropic's plugin directory asks.
 - Reflex can be installed from claude.ai and in Cowork: the plugin no longer has a `bin` folder, which they refuse. Typing `rfx ...` in the prompt and the slash commands work as before. To use `rfx` in a shell, run `rfx doctor --terminal` once.
 - `rfx doctor` recognizes a plugin that was added on claude.ai.
+- [PRIVACY.md](PRIVACY.md) says what is recorded, where it is kept and how to delete it.
 - `z.locales` in scripts now has English only.
 
 ## 1.0.1 (2026-12-22)

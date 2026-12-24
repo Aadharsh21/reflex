@@ -3,14 +3,14 @@
   "owner": { "name": "Aadharsh Arunn", "url": "https://github.com/Aadharsh21" },
   "metadata": {
     "description": "Marketplace for the Reflex Claude Code plugin.",
-    "version": "1.0.1"
+    "version": "1.1.0"
   },
   "plugins": [
     {
       "name": "reflex",
       "source": "./packages/plugin",
       "description": "Turns work Claude Code has already done into verified scripts that replay for near-zero tokens.",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "author": { "name": "Aadharsh Arunn" }
     }
   ]

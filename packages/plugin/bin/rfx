@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-# rfx launcher. The plugin puts this folder on Claude Code's Bash PATH.
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exec node "$here/../dist/rfx.mjs" "$@"

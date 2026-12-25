@@ -1,6 +1,6 @@
 // Schema checks for the plugin and marketplace manifests, for CI machines without Claude Code.
 // Where the `claude` CLI exists, `claude plugin validate packages/plugin` is the stronger check.
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -46,9 +46,25 @@ for (const [event, groups] of Object.entries(hooks.hooks ?? {})) {
     }
   }
 }
-for (const f of ['bin/rfx', 'bin/rfx.cmd', 'dist/rfx.mjs', 'dist/runtime.mjs', 'dist/hook.mjs']) {
+for (const f of ['dist/rfx.mjs', 'dist/runtime.mjs', 'dist/hook.mjs']) {
   check(existsSync(join(plugin, f)), `missing ${f}`);
 }
+
+// What Anthropic's plugin directory checks that `claude plugin validate` does not (ADR 0042).
+const files = readdirSync(plugin, { recursive: true, withFileTypes: true })
+  .map((e) => ({ e, path: join(e.parentPath, e.name) }))
+  .filter(({ e, path }) => e.isFile() && !path.includes('node_modules'))
+  .map(({ path }) => path);
+check(files.length <= 512, `the plugin has ${files.length} files, over 512`);
+for (const f of files) {
+  if (/\.(png|jpg|woff2)$/.test(f)) continue;
+  check(statSync(f).size < 256 * 1024, `${f} is 256 KiB or larger`);
+}
+check(!existsSync(join(plugin, 'bin')), 'claude.ai refuses to install a plugin with a bin/ folder');
+const readme = join(plugin, 'README.md');
+const prose = existsSync(readme) ? readFileSync(readme, 'utf8').replace(/```[\s\S]*?```/g, '') : '';
+check(prose.split(/\s+/).length >= 40, 'packages/plugin/README.md needs at least 40 words');
+check(existsSync(join(plugin, '.claude-plugin/icon.png')), 'missing .claude-plugin/icon.png');
 
 const market = read(join(root, '.claude-plugin/marketplace.json'));
 check(market.owner?.name === 'Aadharsh Arunn', 'marketplace owner must be Aadharsh Arunn');

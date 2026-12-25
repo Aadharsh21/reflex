@@ -40,7 +40,7 @@ export interface Cluster {
   cohesion: number;
 }
 
-const SAVE_REQUEST = /(?:\/reflex:save|\brfx\s+(?:save|accept)\b)/;
+const SAVE_REQUEST = /(?:\/reflex:save|\brfx(?:\.mjs["']?)?\s+(?:save|accept)\b)/;
 
 /** Episodes worth looking at: finished, did something, not a request to save. */
 export function eligible(ep: Episode): boolean {

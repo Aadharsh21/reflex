@@ -58,7 +58,7 @@ jobs:
         run: pnpm build:site
       - name: Bundles are committed and current
         if: runner.os == 'Linux'
-        run: git diff --exit-code -- packages/plugin/dist packages/plugin/library packages/plugin/types
+        run: git add -N packages/plugin && git diff --exit-code -- packages/plugin/dist packages/plugin/library packages/plugin/types
       - run: pnpm validate:plugin
       - run: pnpm coverage
       - name: Capture hook latency budget

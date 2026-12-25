@@ -1,7 +1,7 @@
 import type { Episode } from '@reflex/core/ir';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { findRepeats, similar } from '../src/cluster.ts';
+import { eligible, findRepeats, similar } from '../src/cluster.ts';
 import {
   fingerprint,
   intentWords,
@@ -369,5 +369,19 @@ describe('fingerprints', () => {
     );
     expect(similar(release, again).repeat).toBe(true);
     expect(similar(release, remove).repeat).toBe(false);
+  });
+
+  it('does not offer the save itself as a task, however rfx was started', () => {
+    const save = (command: string) =>
+      eligible(
+        segment(new SessionBuilder().prompt('store it').bash(command).stop().lines, {
+          root: ROOT,
+        })[0]!,
+      );
+    expect(save('rfx save')).toBe(false);
+    expect(save('node "/h/.claude/plugins/cache/reflex/reflex/1.0.1/dist/rfx.mjs" save')).toBe(
+      false,
+    );
+    expect(save('git tag v1.0.0')).toBe(true);
   });
 });

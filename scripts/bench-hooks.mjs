@@ -116,7 +116,7 @@ for (const [event, payload] of Object.entries(cases)) {
     wall.push(performance.now() - t0);
     const m = /reflex-hook-ms=([\d.]+)/.exec(r.stderr);
     if (r.status !== 0 || !m) throw new Error(`hook failed: ${r.stderr}`);
-    if (event.includes('routing') && !r.stdout.includes('rfx run sync-docs'))
+    if (event.includes('routing') && !r.stdout.includes(' run sync-docs'))
       throw new Error(`routing case did not nudge: ${r.stdout}`);
     inProc.push(Number(m[1]));
   }

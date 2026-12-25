@@ -70,7 +70,8 @@ const effectClass = /^export type EffectClass = [^;]+;/m.exec(effects);
 if (!effectClass) throw new Error('EffectClass not found in packages/core/src/effects.ts');
 writeFileSync(join(out, 'runtime/effects.d.ts'), `${effectClass[0]}\n`);
 
-// zod's declarations: the root entry and v4 (classic, core, locales), which is all it imports.
+// zod's declarations: the root entry and v4 (classic, core, English messages), which is all
+// runtime.mjs carries.
 const require = createRequire(join(root, 'packages/runtime/package.json'));
 const zod = dirname(require.resolve('zod/package.json'));
 const zodOut = join(out, 'zod');
@@ -80,8 +81,11 @@ copyFileSync(join(zod, 'LICENSE'), join(zodOut, 'LICENSE'));
 cpSync(join(zod, 'v4'), join(zodOut, 'v4'), {
   recursive: true,
   filter: (p) =>
-    !p.includes(`${join(zod, 'v4', 'mini')}`) && (!/\.\w+$/.test(p) || p.endsWith('.d.ts')),
+    !p.includes(`${join(zod, 'v4', 'mini')}`) &&
+    (dirname(p) !== join(zod, 'v4', 'locales') || p.endsWith('en.d.ts')) &&
+    (!/\.\w+$/.test(p) || p.endsWith('.d.ts')),
 });
+writeFileSync(join(zodOut, 'v4/locales/index.d.ts'), 'export { default as en } from "./en.js";\n');
 const zodVersion = JSON.parse(readFileSync(join(zod, 'package.json'), 'utf8')).version;
 writeFileSync(join(zodOut, 'VERSION'), `${zodVersion}\n`);
 

@@ -38,7 +38,7 @@ claude plugin marketplace add Aadharsh21/reflex
 claude plugin install reflex@reflex
 ```
 
-Or inside a Claude Code session, `/plugin marketplace add Aadharsh21/reflex`, then `/plugin install reflex@reflex`. Restart Claude Code so the hooks load, then type this into the Claude Code prompt:
+Or in one step inside a Claude Code session (2.1.275 or newer): `/plugin install reflex --marketplace Aadharsh21/reflex`. Restart Claude Code so the hooks load, then type this into the Claude Code prompt:
 
 ```text
 rfx doctor
@@ -127,13 +127,13 @@ Built-in scripts: `context`, `repo-map`, `catch-up`, `affected-tests`, `check`, 
 
 ### `rfx` in a terminal
 
-Inside Claude Code, `rfx` is on the shell's PATH and works in the prompt. To use it in your own terminal as well, type this once into the Claude Code prompt:
+Inside Claude Code, `rfx` works in the prompt. To use it in a terminal as well, or in Claude Code's shell mode (`! rfx list`), type this once into the Claude Code prompt:
 
 ```
 rfx doctor --terminal
 ```
 
-It creates `~/.reflex/bin` and prints the command that adds it to your PATH. That folder always starts the installed version, so plugin updates need nothing more. If you added the plugin's own `bin` folder to PATH before, remove it.
+It prints the command that adds `~/.reflex/bin` to your PATH. That folder always starts the installed version, so plugin updates need nothing more. If you added the plugin's own `bin` folder to PATH before, remove it: that folder no longer exists.
 
 ## Configuration
 
@@ -156,7 +156,7 @@ Per repository: a `.reflexignore` file (gitignore syntax) keeps paths out of the
 ## FAQ
 
 **Does Reflex send my code anywhere?**
-No. Recordings stay in `~/.reflex` on your machine, with secrets redacted before they are written. The only model calls are your own `claude -p` calls (for AI steps, the optional naming of a new script, and repairs), on your Claude subscription, with the recorded data wrapped as data.
+No. Recordings stay in `~/.reflex` on your machine, with secrets redacted before they are written. The only model calls are your own `claude -p` calls (for AI steps, the optional naming of a new script, and repairs), on your Claude subscription, with the recorded data wrapped as data. Details: [PRIVACY.md](PRIVACY.md).
 
 **Do I need an API key?**
 No. Reflex calls Claude through `claude -p`, the Claude Code you are already signed in to.

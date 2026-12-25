@@ -26,6 +26,7 @@ import { acceptCommand, dismissCommand, maybeTip, suggestCommand } from './comma
 import { tweakCommand } from './commands/tweak.ts';
 import { type Ctx, makeCtx, VERSION } from './env.ts';
 import { rollbackCommand } from './heal.ts';
+import { refreshLauncher } from './launcher.ts';
 import { findScript } from './library.ts';
 import { dismissNextCommand } from './next.ts';
 import {
@@ -380,6 +381,7 @@ async function routeFromTerminal(words: string[], json: boolean): Promise<number
 
 export async function main(argv = process.argv): Promise<number> {
   let code = 0;
+  refreshLauncher(process.env);
   const program = buildProgram(
     (json) => makeCtx({ json }),
     (c) => {

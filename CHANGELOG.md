@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-12-25)
 
 - After a fresh install, Reflex offers to look for tasks you already repeat, at the start of up to three sessions and in `rfx doctor`. It reads nothing until you type `rfx import`. `rfx import --never` or `REFLEX_IMPORT_OFFER=off` ends the offer.
 - `rfx import` leads with the task you did most often. When it finds nothing to save, it shows your recent work from the built-in `standup` and names built-ins that work in the folder you are in.

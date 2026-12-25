@@ -26,7 +26,7 @@ Plan as written before building M12:
 2. README: what it is, measured numbers, install from the marketplace, quick start, how it works (diagram), where it does not help, commands, configuration, FAQ, author. Every command checked against the current Claude Code plugin docs.
 3. Versions to 1.0.0 in every package.json, plugin.json and marketplace.json; changelog and release notes.
 
-1.1.0 (dated 2026-12-24, not tagged yet) adds Node.js 22.18 support (ADR 0041), a privacy page and a plugin folder that passes the plugin directory's checks (ADR 0042). Aadharsh chose to drop the plugin's `bin/` folder, which stopped claude.ai and Cowork from installing Reflex. Notes: `docs/releases/v1.1.0.md`.
+1.1.0 (dated 2026-12-24, not tagged yet) adds Node.js 22.18 support (ADR 0041), a privacy page and a plugin folder that passes the plugin directory's checks (ADR 0042). Aadharsh chose to drop the plugin's `bin/` folder, which stopped claude.ai and Cowork from installing Reflex. Notes: `docs/releases/v1.1.0.md`. 1.2.0 improves the first run (ADR 0043) and is published after 1.1.0. Notes: `docs/releases/v1.2.0.md`.
 
 ## Done
 
@@ -195,7 +195,7 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 
 ## Next
 
-- Aadharsh: after the merge, tag `v1.1.0`, publish the GitHub release and submit `packages/plugin` to the plugin directory. Update the plugin on your own machine, then run `rfx doctor --terminal`.
+- Aadharsh: tag `v1.1.0` on `82b6926` and publish the GitHub release, then merge the first-run pull request and do the same for `v1.2.0`. Then submit `packages/plugin` to the plugin directory. Update the plugin on your own machine, then run `rfx doctor --terminal`.
 - Live eval on Windows to confirm 11/11 (about 24 Claude sessions).
 - Pull request descriptions in compiled scripts still copy a "Generated with Claude Code" footer if the recorded run had one (ADR 0035 covers commits only).
 - The Stop hook mentions a repeat one turn late: the search runs in the background after the second run ends, at most once a minute.

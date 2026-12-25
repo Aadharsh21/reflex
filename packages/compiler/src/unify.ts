@@ -17,11 +17,13 @@ import type {
   Binding,
   Condition,
   ParamSpec,
+  Refusal,
   ScriptPlan,
   StepPlan,
   Template,
   Transform,
 } from './plan.ts';
+import { describeStep } from './plan.ts';
 import { salientTokens } from './prune.ts';
 import { synthesize } from './synth.ts';
 
@@ -638,7 +640,7 @@ export type ClusterResult =
        */
       alternatives?: ClusterCandidate[];
     }
-  | { ok: false; reason: string };
+  | Refusal;
 
 export interface ClusterCompileOptions {
   name?: string;
@@ -689,7 +691,7 @@ export function compileCluster(
 function compileAligned(recorded: Episode[], opts: ClusterCompileOptions): ClusterResult {
   const episodes = recorded.map(replayable);
   if (episodes.length < 2)
-    return { ok: false, reason: 'A repeat needs at least two recorded runs.' };
+    return { ok: false, reason: 'A repeat needs at least two recorded runs.', cause: 'one-run' };
   for (const ep of episodes) {
     const r = buildPlan(ep);
     if (!r.ok) return r;
@@ -744,10 +746,16 @@ function compileAligned(recorded: Episode[], opts: ClusterCompileOptions): Clust
       const a = keysOf(sorted[0]!);
       const b = keysOf(sorted[1]!);
       const diff = align(a, b).find(([x, y]) => x === null || y === null);
-      const step = diff ? (diff[0] !== null ? a[diff[0]] : b[diff[1]!]) : '';
+      const only = diff
+        ? diff[0] !== null
+          ? usefulActions(sorted[0]!)[diff[0]]
+          : usefulActions(sorted[1]!)[diff[1]!]
+        : undefined;
       return {
         ok: false,
-        reason: `These runs did different steps (for example ${step ?? 'a step'} happens in only some of them).`,
+        reason: 'These runs did different steps.',
+        cause: 'different-steps',
+        ...(only ? { step: `${describeStep(only)} (only some of the runs did this)` } : {}),
       };
     }
     eps = group;
@@ -922,6 +930,8 @@ function compileAligned(recorded: Episode[], opts: ClusterCompileOptions): Clust
       ok: false,
       reason:
         'These runs differ mostly in text that had to be written fresh; a script would not save much.',
+      cause: 'judgment',
+      step: `the ${plan.bindings.find((b) => b.kind === 'judgment')!.judgment!.purpose}`,
     };
   }
 
@@ -1034,6 +1044,9 @@ function fromRepresentatives(sorted: Episode[], opts: ClusterCompileOptions): Cl
   const prompt = (e: Episode) => e.prompts.join('\n');
   // Only for one request typed with different values; other differences stay refused.
   if (!sorted.every((e) => sameRequest(prompt(e), prompt(sorted[0]!)))) return null;
+  // Every run is checked by replaying its own steps; one that cannot be replayed (it used an MCP
+  // tool) cannot be checked.
+  if (!sorted.every((e) => buildPlan(e, { literal: true }).ok)) return null;
   const candidates: (ClusterCandidate & { weight: number; from: Episode })[] = [];
   const own = ownWords(sorted);
   for (const rep of sorted) {

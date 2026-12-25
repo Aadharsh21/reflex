@@ -7,6 +7,7 @@ import type { Episode } from '@reflex/core/ir';
 import { findRepoRoot, toPosix } from '@reflex/core/paths';
 import { claudeCli } from '@reflex/llm';
 import type { Ctx } from '../env.ts';
+import { explainRefusal, explainVerdict, printDetails, printNotSaved } from '../explain.ts';
 import { c } from '../format.ts';
 import {
   findScript,
@@ -105,6 +106,8 @@ export async function mergeInto(
   target: ScriptEntry,
   fresh: Episode[],
   useLlm: boolean,
+  /** The command that keeps the new runs in a script of their own. */
+  separate: string,
 ): Promise<number> {
   if (!isUserEntry(target)) {
     ctx.err(
@@ -118,12 +121,12 @@ export async function mergeInto(
     .filter((e): e is Episode => e !== null);
   const all = [...own, ...fresh.filter((f) => !own.some((o) => o.id === f.id))];
   const merged = compileCluster(all, { name: target.name });
+  const fix = `Keep it as a script of its own: ${separate}`;
   if (!merged.ok) {
-    ctx.out(
-      ctx.json
-        ? JSON.stringify({ status: 'refused', reason: merged.reason })
-        : `Not merged: ${merged.reason}`,
-    );
+    const why = { ...explainRefusal(merged), fix };
+    if (ctx.json)
+      ctx.out(JSON.stringify({ status: 'refused', reason: merged.reason, step: why.step, fix }));
+    else printNotSaved(ctx, why, 'Not merged');
     return 2;
   }
   const chosen = await pickVerified(ctx, target.scope, merged);
@@ -151,11 +154,18 @@ export async function mergeInto(
     replace: target,
   });
   if (promoted.status !== 'verified') {
+    const why = { ...explainVerdict(promoted.verdict), fix };
     if (ctx.json)
-      ctx.out(JSON.stringify({ status: promoted.status, verdict: promoted.verdict }, null, 2));
+      ctx.out(
+        JSON.stringify(
+          { status: promoted.status, verdict: promoted.verdict, step: why.step, fix },
+          null,
+          2,
+        ),
+      );
     else {
-      ctx.out(`Not merged: ${promoted.verdict.summary}`);
-      for (const m of promoted.verdict.mismatches) ctx.out(`  - ${m}`);
+      printNotSaved(ctx, why, 'Not merged');
+      printDetails(ctx, promoted.verdict);
     }
     return 1;
   }
@@ -213,7 +223,7 @@ export async function saveCommand(
       ctx.err(`No script named "${opts.merge}".`);
       return 1;
     }
-    return mergeInto(ctx, target, [ep], useLlm);
+    return mergeInto(ctx, target, [ep], useLlm, `rfx save --new${selector ? ` ${selector}` : ''}`);
   }
   const owner = listScripts(ctx.cwd, ctx.env).find((x) => scriptEpisodeIds(x).includes(ep.id));
   if (owner && !opts.name) {
@@ -245,18 +255,25 @@ export async function saveCommand(
     ...(useLlm ? { llm: claudeCli } : {}),
   });
   if (!compiled.ok) {
-    ctx.out(
-      ctx.json
-        ? JSON.stringify({ status: 'refused', episode: ep.id, reason: compiled.reason })
-        : `Not saved: ${compiled.reason}`,
-    );
+    const why = explainRefusal(compiled);
+    if (ctx.json)
+      ctx.out(
+        JSON.stringify({
+          status: 'refused',
+          episode: ep.id,
+          reason: compiled.reason,
+          step: why.step,
+          fix: why.fix,
+        }),
+      );
+    else printNotSaved(ctx, why);
     return 2;
   }
   const name = compiled.plan.name;
   const scope: Scope = opts.global ? 'global' : 'project';
   if (findScript(name, ctx.cwd, ctx.env)) {
     ctx.err(
-      `A script named "${name}" already exists. Pass --name to save this one under another name.`,
+      `A script named "${name}" already exists. Save this one under another name: rfx save --new --name ${name}-2${selector ? ` ${selector}` : ''}`,
     );
     return 1;
   }
@@ -279,18 +296,25 @@ export async function saveCommand(
   });
   const verdict = promoted.verdict;
   if (promoted.status !== 'verified') {
+    const why = explainVerdict(verdict);
     if (ctx.json)
       ctx.out(
         JSON.stringify(
-          { status: verdict.status, episode: ep.id, draft: promoted.draft, verdict },
+          {
+            status: verdict.status,
+            episode: ep.id,
+            draft: promoted.draft,
+            verdict,
+            step: why.step,
+            fix: why.fix,
+          },
           null,
           2,
         ),
       );
     else {
-      ctx.out(`Not saved: ${verdict.summary}`);
-      for (const m of verdict.mismatches) ctx.out(`  - ${m}`);
-      ctx.out(c.dim(`Draft kept at ${promoted.draft}`));
+      printNotSaved(ctx, why);
+      printDetails(ctx, verdict, promoted.draft);
     }
     return 1;
   }

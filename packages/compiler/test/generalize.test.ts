@@ -296,6 +296,8 @@ describe('plans and synthesis', () => {
     expect(r).toEqual({
       ok: false,
       reason: expect.stringMatching(/MCP tool \(mcp__slack__send_message\)/),
+      cause: 'mcp',
+      step: 'step 1 of 1, mcp__slack__send_message',
     });
     const empty = plan(new SessionBuilder().prompt('hi').stop('Hello!'));
     expect(empty.ok).toBe(false);

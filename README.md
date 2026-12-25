@@ -56,8 +56,8 @@ To update later: `claude plugin marketplace update reflex`, then restart Claude 
    rfx import
    ```
 
-   Reflex reads your Claude Code sessions from the last 30 days and lists the tasks you did more than once, each with an id. Nothing leaves your machine and no model is called.
-2. **Save one.** Type `rfx accept <id>`. Reflex compiles the recorded runs into a script and replays it in a sandbox. It saves the script only if it does what Claude did, and tells you why if it can't.
+   Reflex reads your Claude Code sessions from the last 30 days and lists the tasks you did more than once, each with an id. Nothing leaves your machine and no model is called. If nothing repeats yet, it shows a built-in script at work on your repository instead.
+2. **Save one.** Type `rfx accept <id>`. Reflex compiles the recorded runs into a script and replays it in a sandbox. It saves the script only if it does what Claude did, and otherwise names the step that blocked it and what to try.
 3. **Run it for zero tokens.** Next time, type the request with `rfx` in front:
 
    ```text
@@ -147,6 +147,7 @@ Environment variables, all optional:
 | `REFLEX_NO_HEAL=1` | report broken scripts instead of repairing them |
 | `REFLEX_NO_LEARN=1` | always ask for AI-step answers instead of learning ones that never change |
 | `REFLEX_NO_BUILTINS=1` | hide the built-in scripts |
+| `REFLEX_IMPORT_OFFER=off` | do not offer `rfx import` after a fresh install (`rfx import --never` does the same) |
 | `REFLEX_NUDGE=off` | do not hint at a matching script when a prompt has no `rfx` prefix |
 | `REFLEX_CONTEXT=off` | do not hand Claude the saved project snapshot at session start |
 | `REFLEX_BASH` / `REFLEX_POWERSHELL` | the shell to replay commands with, when it is not found on its own |

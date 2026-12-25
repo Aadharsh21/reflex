@@ -17,6 +17,13 @@ import { findRepoRoot } from '@reflex/core/paths';
 import { claudeCli } from '@reflex/llm';
 import type { SuggestionRow } from '@reflex/store';
 import type { Ctx } from '../env.ts';
+import {
+  explainRefusal,
+  explainVerdict,
+  printDetails,
+  printNotSaved,
+  savableRun,
+} from '../explain.ts';
 import { c, clip, table } from '../format.ts';
 import { findScript, isValidName, type Scope } from '../library.ts';
 import { coveredBy, findOverlap, pickVerified, verifyAndPromote } from '../promote.ts';
@@ -71,11 +78,16 @@ export function suggestCommand(ctx: Ctx, opts: { refresh?: boolean; quiet?: bool
     ctx.out(JSON.stringify(list, null, 2));
     return 0;
   }
+  printSuggestions(ctx, list);
+  return 0;
+}
+
+export function printSuggestions(ctx: Ctx, list: SuggestionRow[]): void {
   if (list.length === 0) {
     ctx.out(
       'No repeated tasks yet. When you do the same kind of task twice, Reflex offers to save it here.',
     );
-    return 0;
+    return;
   }
   ctx.out(
     table([
@@ -89,7 +101,6 @@ export function suggestCommand(ctx: Ctx, opts: { refresh?: boolean; quiet?: bool
     ]),
   );
   ctx.out(c.dim('Save one: rfx accept <id>   Never suggest it again: rfx dismiss <id>'));
-  return 0;
 }
 
 export async function acceptCommand(
@@ -116,6 +127,7 @@ export async function acceptCommand(
     .map((e) => store.episode(e))
     .filter((e): e is Episode => e !== null);
   // A project suggestion is saved in the repo its runs came from, wherever rfx was started.
+  const startedIn = ctx.cwd;
   if (s.root !== '*' && existsSync(s.root) && findRepoRoot(ctx.cwd) !== findRepoRoot(s.root))
     ctx = { ...ctx, cwd: s.root };
   const useLlm = opts.llm !== false && ctx.env.REFLEX_NO_LLM !== '1';
@@ -133,7 +145,7 @@ export async function acceptCommand(
     return 3;
   }
   if (target) {
-    const code = await mergeInto(ctx, target, episodes, useLlm);
+    const code = await mergeInto(ctx, target, episodes, useLlm, `rfx accept ${s.id} --new`);
     if (code === 0) {
       store.setSuggestionStatus(s.id, 'accepted', target.name);
       refreshSuggestions(ctx);
@@ -143,7 +155,21 @@ export async function acceptCommand(
 
   const compiled = compileCluster(episodes, opts.name ? { name: opts.name } : {});
   if (!compiled.ok) {
-    ctx.out(`Not saved: ${compiled.reason}`);
+    const why = explainRefusal(compiled);
+    // Runs of one judgment task are judgment one by one, too.
+    const single =
+      compiled.cause === 'judgment' ? null : await savableRun(ctx, episodes, startedIn);
+    if (single) why.fix = single;
+    if (ctx.json)
+      ctx.out(
+        JSON.stringify({
+          status: 'refused',
+          reason: compiled.reason,
+          step: why.step,
+          fix: why.fix,
+        }),
+      );
+    else printNotSaved(ctx, why);
     return 2;
   }
   const scope: Scope = opts.global || s.root === '*' ? 'global' : 'project';
@@ -161,7 +187,7 @@ export async function acceptCommand(
   const name = chosen.plan.name;
   if (findScript(name, ctx.cwd, ctx.env)) {
     ctx.err(
-      `A script named "${name}" already exists. Pass --name to save this one under another name.`,
+      `A script named "${name}" already exists. Save this one under another name: rfx accept ${s.id} --new --name ${name}-2`,
     );
     return 1;
   }
@@ -171,12 +197,26 @@ export async function acceptCommand(
     );
   const promoted = await verifyAndPromote(ctx, { name, scope, source, cases: chosen.episodes });
   if (promoted.status !== 'verified') {
+    const why = explainVerdict(promoted.verdict);
+    const single = await savableRun(ctx, episodes, startedIn);
+    if (single) why.fix = single;
     if (ctx.json)
-      ctx.out(JSON.stringify({ status: promoted.status, verdict: promoted.verdict }, null, 2));
+      ctx.out(
+        JSON.stringify(
+          {
+            status: promoted.status,
+            verdict: promoted.verdict,
+            draft: promoted.draft,
+            step: why.step,
+            fix: why.fix,
+          },
+          null,
+          2,
+        ),
+      );
     else {
-      ctx.out(`Not saved: ${promoted.verdict.summary}`);
-      for (const m of promoted.verdict.mismatches) ctx.out(`  - ${m}`);
-      ctx.out(c.dim(`Draft kept at ${promoted.draft}`));
+      printNotSaved(ctx, why);
+      printDetails(ctx, promoted.verdict, promoted.draft);
     }
     return 1;
   }

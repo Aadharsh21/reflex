@@ -2,7 +2,7 @@ import type { Episode } from '@reflex/core/ir';
 import { asData, type LlmBackend } from '@reflex/llm';
 import { buildPlan, type PlanOptions } from './generalize.ts';
 import { replayable } from './normalize.ts';
-import type { Binding, ScriptPlan } from './plan.ts';
+import type { Binding, Refusal, ScriptPlan } from './plan.ts';
 import { synthesize } from './synth.ts';
 
 /** Recordings that let the verifier replay an episode offline (runtime `Cassette` shape). */
@@ -31,7 +31,7 @@ export type CompileResult =
       params: Record<string, unknown>;
       notes: string[];
     }
-  | { ok: false; reason: string };
+  | Refusal;
 
 export interface CompileOptions extends Omit<PlanOptions, 'literal'> {
   /** Ask Claude to name parameters and the script. Proposals are checked before use. */

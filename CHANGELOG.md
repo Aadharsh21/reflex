@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.0 (2026-12-25)
+
+- After a fresh install, Reflex offers to look for tasks you already repeat, at the start of up to three sessions and in `rfx doctor`. It reads nothing until you type `rfx import`. `rfx import --never` or `REFLEX_IMPORT_OFFER=off` ends the offer.
+- `rfx import` leads with the task you did most often. When it finds nothing to save, it shows your recent work from the built-in `standup` and names built-ins that work in the folder you are in.
+- `rfx import` typed in Claude Code goes on in the background when your history takes longer to read than the prompt may wait. Before, it was cut off after 27 seconds with no answer.
+- When a task can't be saved, Reflex names the step that blocked it and what to try. If your runs don't fit one script but one of them works alone, it gives you the command that saves that one.
+- Fixed: `rfx accept` crashed with "must export default defineReflex" when one of the runs used an MCP or web tool.
+
 ## 1.1.0 (2026-12-24)
 
 - Reflex runs on Node.js 22.18 and newer 22.x versions as well as on 24. `rfx doctor` no longer fails there.

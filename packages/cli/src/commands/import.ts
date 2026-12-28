@@ -3,11 +3,13 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative } from 'node:path';
 import { capture } from '@reflex/capture';
+import { answerImportOffer } from '@reflex/capture/offer';
 import { readTranscript } from '@reflex/capture/transcript';
 import { homePaths, safeFileName } from '@reflex/core/home';
 import type { Ctx } from '../env.ts';
-import { c } from '../format.ts';
-import { refreshSuggestions, suggestCommand } from './suggest.ts';
+import { c, clip } from '../format.ts';
+import { showSomethingUseful } from '../starter.ts';
+import { printSuggestions, refreshSuggestions } from './suggest.ts';
 
 export interface ImportOptions {
   days?: string;
@@ -15,6 +17,8 @@ export interface ImportOptions {
   dryRun?: boolean;
   /** Also read sessions written to in the last few minutes (normally skipped as still open). */
   active?: boolean;
+  /** Import nothing, and stop offering to. */
+  never?: boolean;
 }
 
 /** Claude Code's config folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`. */
@@ -77,7 +81,16 @@ const inside = (dir: string, root: string) => {
  * as a live hook (redaction, `.reflexignore`, size limits), stays local, and is read once:
  * sessions Reflex already has (captured live or imported before) are skipped.
  */
-export function importCommand(ctx: Ctx, opts: ImportOptions): number {
+export async function importCommand(ctx: Ctx, opts: ImportOptions): Promise<number> {
+  if (opts.never) {
+    answerImportOffer('declined', ctx.env);
+    ctx.out(
+      ctx.json
+        ? JSON.stringify({ declined: true })
+        : 'Reflex will not ask again, and read nothing. `rfx import` still works if you change your mind.',
+    );
+    return 0;
+  }
   const days = opts.days === undefined ? 30 : Number(opts.days);
   if (!Number.isFinite(days) || days <= 0) {
     ctx.err('--days takes a positive number.');
@@ -165,8 +178,12 @@ export function importCommand(ctx: Ctx, opts: ImportOptions): number {
       );
     return 0;
   }
+  answerImportOffer('imported', ctx.env);
+  // The task done most often first: that is the one worth saving.
+  const suggestions = refreshSuggestions(ctx).sort(
+    (a, b) => b.episodeIds.length - a.episodeIds.length,
+  );
   if (ctx.json) {
-    const suggestions = refreshSuggestions(ctx);
     ctx.out(JSON.stringify({ ...tally, unreadable, suggestions }, null, 2));
     return 0;
   }
@@ -176,5 +193,14 @@ export function importCommand(ctx: Ctx, opts: ImportOptions): number {
   if (files.length === 0)
     ctx.out(c.dim(`No Claude Code history found in ${join(claudeDir(ctx.env), 'projects')}.`));
   ctx.out('');
-  return suggestCommand(ctx, {});
+  const top = suggestions[0];
+  if (top) {
+    ctx.out(
+      `You did "${clip(top.intent, 60)}" ${top.episodeIds.length} times. Save it as a script: rfx accept ${top.id}`,
+    );
+    ctx.out('');
+  }
+  printSuggestions(ctx, suggestions);
+  if (!top) await showSomethingUseful(ctx);
+  return 0;
 }

@@ -1,6 +1,6 @@
 {
   "name": "reflex",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Turns work Claude Code has already done into verified scripts that replay for near-zero tokens.",
   "author": { "name": "Aadharsh Arunn", "url": "https://github.com/Aadharsh21" },
   "repository": "https://github.com/Aadharsh21/reflex",

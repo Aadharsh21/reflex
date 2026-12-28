@@ -1,4 +1,38 @@
 import type { EffectClass } from '@reflex/core/effects';
+import type { Action } from '@reflex/core/ir';
+
+/** What kept a recorded task from becoming a script. */
+export type RefusalCause =
+  | 'mcp'
+  | 'web'
+  | 'tool'
+  | 'judgment'
+  | 'nothing-to-replay'
+  | 'different-steps'
+  | 'one-run';
+
+export interface Refusal {
+  ok: false;
+  reason: string;
+  cause: RefusalCause;
+  /** The recorded step that blocked it, in words a user recognizes, when it was one step. */
+  step?: string;
+}
+
+/** A recorded step as the user would recognize it: the command, the file, or the tool. */
+export function describeStep(a: Action): string {
+  const text = (v: unknown) => (typeof v === 'string' ? v : '');
+  const what =
+    a.kind === 'shell'
+      ? text(a.args.command)
+      : a.kind === 'web'
+        ? `${a.tool} ${text(a.args.url) || text(a.args.query)}`
+        : a.kind === 'read' || a.kind === 'write' || a.kind === 'edit'
+          ? `${a.kind} ${text(a.args.path)}`
+          : a.tool;
+  const line = what.replace(/\s+/g, ' ').trim();
+  return line.length > 120 ? `${line.slice(0, 119)}…` : line;
+}
 
 /**
  * A piece of generated text: a literal, or a reference to a binding. A `raw` reference sits in

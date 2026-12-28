@@ -318,8 +318,13 @@ function passthrough(ctx: Ctx, args: string[]): string {
   return `${r.stdout ?? ''}${r.stderr ?? ''}`.trimEnd() || `rfx ${args.join(' ')} finished.`;
 }
 
-/** Commands that compile and verify recorded runs: they can take longer than the prompt hook may. */
-const SLOW = new Set(['accept', 'save']);
+/** Commands that can take longer than the prompt hook may, and what each is doing meanwhile. */
+const CHECKING = 'Still compiling and checking the recorded runs.';
+const SLOW = new Map([
+  ['accept', CHECKING],
+  ['save', CHECKING],
+  ['import', 'Still reading your past sessions.'],
+]);
 const SLOW_WAIT_MS = 23_000;
 const JOB_MS = 30 * 60_000;
 
@@ -364,7 +369,7 @@ async function passthroughSlow(ctx: Ctx, args: string[], waitMs: number): Promis
   const deadline = Date.now() + waitMs;
   while (alive(pid)) {
     if (Date.now() >= deadline)
-      return `Still compiling and checking the recorded runs. This goes on in the background.\nSend \`rfx ${args.join(' ')}\` again to see the result.`;
+      return `${SLOW.get(args[0]!)} This goes on in the background.\nSend \`rfx ${args.join(' ')}\` again to see the result.`;
     await new Promise((r) => setTimeout(r, 100));
   }
   const out = readFileSync(`${base}.log`, 'utf8').trimEnd();

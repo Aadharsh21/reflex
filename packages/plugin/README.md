@@ -23,7 +23,7 @@ Twenty scripts are built in, such as `rfx standup`, `rfx commit` and `rfx affect
 
 ## What it runs
 
-- **Hooks.** At session start and end, on each prompt, after each tool call and at the end of a turn, a hook runs `node` on a file in this plugin. It records tool calls, answers prompts that start with `rfx`, and can add one line when a saved script matches your prompt or a task repeats.
+- **Hooks.** At session start and end, on each prompt, after each tool call and at the end of a turn, a hook runs `node` on a file in this plugin. It records tool calls, answers prompts that start with `rfx`, and can add one line when a saved script matches your prompt or a task repeats. After a fresh install it also offers `rfx import`, which reads nothing until you type it.
 - **Scripts you start.** They run on your machine, with your permissions. Pushes, publishes and network writes stop and wait for `rfx yes`.
 - **Small Claude calls.** Steps that need judgment, naming a new script, repairs and `rfx tweak` call `claude -p` on your own Claude account, each with a spending cap. `REFLEX_NO_LLM=1` turns them all off.
 - **A local dashboard,** only when you type `rfx ui`. It listens on your own machine and opens with a one-time key.

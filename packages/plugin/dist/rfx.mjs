@@ -1273,7 +1273,7 @@ function readTranscriptUsage(file) {
 }
 
 // src/env.ts
-var VERSION2 = true ? "1.1.0" : "1.0.0-dev";
+var VERSION2 = true ? "1.2.0" : "1.0.0-dev";
 function distFile(name) {
   const sibling = fileURLToPath2(new URL(`./${name}`, import.meta.url));
   if (existsSync4(sibling)) return sibling;
@@ -1884,34 +1884,69 @@ async function indexBuiltins(ctx) {
 }
 
 // src/commands/doctor.ts
-import { spawnSync as spawnSync2 } from "node:child_process";
+import { spawnSync as spawnSync3 } from "node:child_process";
 import {
   accessSync,
   constants,
-  existsSync as existsSync15,
-  mkdirSync as mkdirSync10,
+  existsSync as existsSync16,
+  mkdirSync as mkdirSync11,
   mkdtempSync,
-  readdirSync as readdirSync8,
-  readFileSync as readFileSync14,
-  rmSync as rmSync5,
+  readdirSync as readdirSync9,
+  readFileSync as readFileSync15,
+  rmSync as rmSync6,
   statSync as statSync9
 } from "node:fs";
 import { homedir as homedir2, tmpdir } from "node:os";
-import { join as join15, resolve as resolve3 } from "node:path";
+import { join as join16, resolve as resolve3 } from "node:path";
+
+// ../capture/src/offer.ts
+import { existsSync as existsSync8, mkdirSync as mkdirSync6, readdirSync as readdirSync6, readFileSync as readFileSync7, writeFileSync as writeFileSync7 } from "node:fs";
+import { join as join9 } from "node:path";
+var OFFER_IMPORT = true;
+var FRESH_SESSIONS = 3;
+var stateFile = (env) => join9(homePaths(env).root, "import-offer.json");
+function readState(env) {
+  try {
+    const s = JSON.parse(readFileSync7(stateFile(env), "utf8"));
+    return { shown: Number(s.shown) || 0, ...s.answer ? { answer: s.answer } : {} };
+  } catch {
+    return null;
+  }
+}
+function writeState(state, env) {
+  mkdirSync6(homePaths(env).root, { recursive: true });
+  writeFileSync7(stateFile(env), `${JSON.stringify(state)}
+`);
+}
+function answerImportOffer(answer, env = process.env) {
+  writeState({ shown: readState(env)?.shown ?? 0, answer }, env);
+}
+function importOffer(env = process.env) {
+  if (!OFFER_IMPORT || env.REFLEX_IMPORT_OFFER === "off") return null;
+  const paths = homePaths(env);
+  if (existsSync8(paths.pausedFlag)) return null;
+  const state = readState(env);
+  if (state?.answer) return null;
+  if (!state && existsSync8(paths.journal) && readdirSync6(paths.journal).length > FRESH_SESSIONS) {
+    answerImportOffer("in-use", env);
+    return null;
+  }
+  return "Reflex can look through your last 30 days of Claude Code sessions for tasks you repeat. It stays on this machine and calls no model.\nType `rfx import` to start, or `rfx import --never` to not be asked again.";
+}
 
 // src/launcher.ts
-import { chmodSync, existsSync as existsSync14, mkdirSync as mkdirSync9, readFileSync as readFileSync13, writeFileSync as writeFileSync9 } from "node:fs";
-import { delimiter as delimiter2, dirname as dirname6, join as join14, resolve as resolve2 } from "node:path";
+import { chmodSync, existsSync as existsSync15, mkdirSync as mkdirSync10, readFileSync as readFileSync14, writeFileSync as writeFileSync10 } from "node:fs";
+import { delimiter as delimiter2, dirname as dirname7, join as join15, resolve as resolve2 } from "node:path";
 
 // src/commands/import.ts
-import { spawnSync } from "node:child_process";
-import { existsSync as existsSync13, readdirSync as readdirSync7, readFileSync as readFileSync12, statSync as statSync8 } from "node:fs";
+import { spawnSync as spawnSync2 } from "node:child_process";
+import { existsSync as existsSync14, readdirSync as readdirSync8, readFileSync as readFileSync13, statSync as statSync8 } from "node:fs";
 import { homedir } from "node:os";
-import { join as join13, relative as relative2 } from "node:path";
+import { join as join14, relative as relative2 } from "node:path";
 
 // ../capture/src/capture.ts
-import { appendFileSync, existsSync as existsSync9, mkdirSync as mkdirSync6, readFileSync as readFileSync8 } from "node:fs";
-import { dirname as dirname4, isAbsolute as isAbsolute2, join as join10, relative } from "node:path";
+import { appendFileSync, existsSync as existsSync10, mkdirSync as mkdirSync7, readFileSync as readFileSync9 } from "node:fs";
+import { dirname as dirname4, isAbsolute as isAbsolute2, join as join11, relative } from "node:path";
 
 // ../core/src/redact.ts
 import { basename } from "node:path";
@@ -2125,18 +2160,18 @@ function isEnvFile(filePath) {
 }
 
 // ../capture/src/context.ts
-import { existsSync as existsSync8, readFileSync as readFileSync7, statSync as statSync6 } from "node:fs";
-import { isAbsolute, join as join9, resolve } from "node:path";
+import { existsSync as existsSync9, readFileSync as readFileSync8, statSync as statSync6 } from "node:fs";
+import { isAbsolute, join as join10, resolve } from "node:path";
 var MAX_AGE_MS = 24 * 36e5;
 function readText(path) {
   try {
-    return readFileSync7(path, "utf8");
+    return readFileSync8(path, "utf8");
   } catch {
     return null;
   }
 }
 function gitDir(root) {
-  const dotGit = join9(root, ".git");
+  const dotGit = join10(root, ".git");
   try {
     if (statSync6(dotGit).isDirectory()) return dotGit;
   } catch {
@@ -2150,18 +2185,18 @@ function gitDir(root) {
 function readHead(root) {
   const dir = gitDir(root);
   if (!dir) return { sha: null, branch: null };
-  const head = (readText(join9(dir, "HEAD")) ?? "").trim();
+  const head = (readText(join10(dir, "HEAD")) ?? "").trim();
   const ref = /^ref:\s*(\S+)$/.exec(head)?.[1];
   if (!ref) return { sha: /^[0-9a-f]{40,64}$/.test(head) ? head : null, branch: null };
   const branch = ref.replace(/^refs\/heads\//, "");
-  const common = (readText(join9(dir, "commondir")) ?? "").trim();
+  const common = (readText(join10(dir, "commondir")) ?? "").trim();
   const dirs = [dir, ...common ? [isAbsolute(common) ? common : resolve(dir, common)] : []];
   for (const d of dirs) {
-    const loose = (readText(join9(d, ref)) ?? "").trim();
+    const loose = (readText(join10(d, ref)) ?? "").trim();
     if (/^[0-9a-f]{40,64}$/.test(loose)) return { sha: loose, branch };
   }
   for (const d of dirs) {
-    for (const line of (readText(join9(d, "packed-refs")) ?? "").split("\n")) {
+    for (const line of (readText(join10(d, "packed-refs")) ?? "").split("\n")) {
       const [sha, name] = line.trim().split(" ");
       if (name === ref && sha && /^[0-9a-f]{40,64}$/.test(sha)) return { sha, branch };
     }
@@ -2199,9 +2234,9 @@ function limitSize(value, max = DEFAULT_MAX_TEXT) {
 function loadIgnore(cwd) {
   let dir = cwd;
   for (let depth = 0; depth < 32; depth++) {
-    const file = join10(dir, ".reflexignore");
-    if (existsSync9(file)) {
-      const lines = readFileSync8(file, "utf8").split(/\r?\n/);
+    const file = join11(dir, ".reflexignore");
+    if (existsSync10(file)) {
+      const lines = readFileSync9(file, "utf8").split(/\r?\n/);
       const all = lines.some((l) => ["*", "/", "**", "/*", "/**"].includes(l.trim()));
       const globs = compileGlobs(lines);
       const root = dir;
@@ -2209,13 +2244,13 @@ function loadIgnore(cwd) {
         root,
         all,
         match: (p) => {
-          const rel = relative(root, isAbsolute2(p) ? p : join10(cwd, p));
+          const rel = relative(root, isAbsolute2(p) ? p : join11(cwd, p));
           if (rel.startsWith("..")) return false;
           return matchesAny(rel.replace(/\\/g, "/"), globs);
         }
       };
     }
-    if (existsSync9(join10(dir, ".git"))) return null;
+    if (existsSync10(join11(dir, ".git"))) return null;
     const parent = dirname4(dir);
     if (parent === dir) return null;
     dir = parent;
@@ -2237,7 +2272,7 @@ function pathsIn(input) {
 function readGitHead(cwd) {
   let dir = cwd;
   for (let i = 0; i < 32; i++) {
-    if (existsSync9(join10(dir, ".git"))) return readHead(dir).sha;
+    if (existsSync10(join11(dir, ".git"))) return readHead(dir).sha;
     const parent = dirname4(dir);
     if (parent === dir) return null;
     dir = parent;
@@ -2288,7 +2323,7 @@ function capture(eventArg, raw, opts = {}) {
   if (isInternal(env)) return { status: "skipped", reason: "internal" };
   if (!isHookEvent(eventArg)) return { status: "skipped", reason: "unknown-event" };
   const paths = homePaths(env);
-  if (existsSync9(paths.pausedFlag)) return { status: "skipped", reason: "paused" };
+  if (existsSync10(paths.pausedFlag)) return { status: "skipped", reason: "paused" };
   let payload;
   try {
     const parsed = JSON.parse(raw);
@@ -2324,48 +2359,48 @@ function capture(eventArg, raw, opts = {}) {
     cwd,
     data: limited
   };
-  const file = join10(paths.journal, `${safeFileName(session)}.jsonl`);
+  const file = join11(paths.journal, `${safeFileName(session)}.jsonl`);
   const text = `${JSON.stringify(line)}
 `;
   try {
     appendFileSync(file, text);
   } catch (err) {
     if (err.code !== "ENOENT") throw err;
-    mkdirSync6(paths.journal, { recursive: true });
+    mkdirSync7(paths.journal, { recursive: true });
     appendFileSync(file, text);
   }
   return { status: "written", file, line };
 }
 
 // ../capture/src/notify.ts
-import { appendFileSync as appendFileSync2, existsSync as existsSync10, readFileSync as readFileSync9, realpathSync, statSync as statSync7 } from "node:fs";
-import { basename as basename2, dirname as dirname5, join as join11 } from "node:path";
+import { appendFileSync as appendFileSync2, existsSync as existsSync11, readFileSync as readFileSync10, realpathSync, statSync as statSync7 } from "node:fs";
+import { basename as basename2, dirname as dirname5, join as join12 } from "node:path";
 function suggestionPaths(env = process.env) {
   const root = homePaths(env).root;
-  return { file: join11(root, "suggestions.json"), shown: join11(root, "suggestions-shown.log") };
+  return { file: join12(root, "suggestions.json"), shown: join12(root, "suggestions-shown.log") };
 }
 function readSuggestionFile(env = process.env) {
   try {
-    return JSON.parse(readFileSync9(suggestionPaths(env).file, "utf8"));
+    return JSON.parse(readFileSync10(suggestionPaths(env).file, "utf8"));
   } catch {
     return { updatedAt: 0, items: [] };
   }
 }
 function shownIds(env = process.env) {
   const p = suggestionPaths(env).shown;
-  if (!existsSync10(p)) return /* @__PURE__ */ new Set();
-  return new Set(readFileSync9(p, "utf8").split(/\r?\n/).filter(Boolean));
+  if (!existsSync11(p)) return /* @__PURE__ */ new Set();
+  return new Set(readFileSync10(p, "utf8").split(/\r?\n/).filter(Boolean));
 }
 var norm = (p) => {
   let real = p;
   for (let head = p, tail = ""; ; ) {
     try {
-      real = join11(realpathSync.native(head), tail);
+      real = join12(realpathSync.native(head), tail);
       break;
     } catch {
       const up = dirname5(head);
       if (up === head) break;
-      tail = join11(basename2(head), tail);
+      tail = join12(basename2(head), tail);
       head = up;
     }
   }
@@ -2520,26 +2555,107 @@ function readTranscript(text, path) {
   return out;
 }
 
+// src/starter.ts
+import { spawnSync } from "node:child_process";
+var MAX_LINES = 14;
+var FIRST = [
+  ["check", "run this project's lint, types and tests"],
+  ["affected-tests", "run only the tests your changes touch"],
+  ["repo-map", "map the most important files in this repository"],
+  ["organize", "sort a messy folder (shows the plan first)"],
+  ["csv-profile", "profile a CSV file"]
+];
+function hasCommits(root, days) {
+  const git = (...args) => spawnSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true, timeout: 1e4 });
+  const me = git("config", "user.email").stdout?.trim();
+  if (!me) return false;
+  const log2 = git(
+    "log",
+    "--all",
+    "--no-merges",
+    "-1",
+    `--since=${days}.days`,
+    `--author=${me}`,
+    "--format=%h"
+  );
+  return log2.status === 0 && log2.stdout.trim() !== "";
+}
+async function standup(ctx, entry) {
+  const root = findRepoRoot(ctx.cwd);
+  const period = hasCommits(root, 6) ? "week" : hasCommits(root, 29) ? "month" : null;
+  if (!period) return null;
+  try {
+    const lines = [];
+    const r = await runScript(await loadScript(entry.file), {
+      cwd: root,
+      mode: "dry-run",
+      params: { period },
+      onEvent: (e) => {
+        if (e.t === "log") lines.push(e.message);
+      }
+    });
+    return r.status === "ok" && lines.length ? { period, text: lines.join("\n") } : null;
+  } catch {
+    return null;
+  }
+}
+async function showSomethingUseful(ctx) {
+  const settings2 = builtinSettings(ctx.env);
+  const on = listBuiltins(ctx.env).filter((b) => builtinEnabled(b.name, settings2));
+  const entry = on.find((b) => b.name === "standup");
+  const report = entry ? await standup(ctx, entry) : null;
+  const ideas = [];
+  for (const [name, what] of FIRST) {
+    const b = on.find((x) => x.name === name);
+    if (!b || ideas.length === 3) continue;
+    const def = await loadScript(b.file).catch(() => null);
+    if (def && unmetRequirements(def.requires, ctx.cwd, ctx.env).length === 0)
+      ideas.push(`  rfx ${name.padEnd(15)} ${what}`);
+  }
+  if (report) {
+    const lines = report.text.split("\n");
+    ctx.out("");
+    ctx.out("Meanwhile, here is one of the built-in scripts on this repository:");
+    ctx.out("");
+    for (const l of lines.slice(0, MAX_LINES)) ctx.out(l ? `  ${clip(l, 160)}` : "");
+    ctx.out("");
+    ctx.out(
+      c.dim(
+        `That was \`rfx standup --period ${report.period}\`${lines.length > MAX_LINES ? ` (first ${MAX_LINES} of ${lines.length} lines)` : ""}.`
+      )
+    );
+  }
+  if (ideas.length) {
+    ctx.out("");
+    ctx.out(`${report ? "Also ready now" : "These built-in scripts work here right away"}:`);
+    for (const i of ideas) ctx.out(i);
+  }
+}
+
 // src/commands/suggest.ts
-import { existsSync as existsSync12, mkdirSync as mkdirSync8, readFileSync as readFileSync11, writeFileSync as writeFileSync8 } from "node:fs";
+import { existsSync as existsSync13, mkdirSync as mkdirSync9, readFileSync as readFileSync12, writeFileSync as writeFileSync9 } from "node:fs";
+
+// src/explain.ts
+import { rmSync as rmSync5 } from "node:fs";
+import { dirname as dirname6 } from "node:path";
 
 // src/promote.ts
 import {
   copyFileSync,
-  existsSync as existsSync11,
-  mkdirSync as mkdirSync7,
-  readdirSync as readdirSync6,
-  readFileSync as readFileSync10,
+  existsSync as existsSync12,
+  mkdirSync as mkdirSync8,
+  readdirSync as readdirSync7,
+  readFileSync as readFileSync11,
   rmSync as rmSync4,
-  writeFileSync as writeFileSync7
+  writeFileSync as writeFileSync8
 } from "node:fs";
-import { join as join12 } from "node:path";
+import { join as join13 } from "node:path";
 function scriptEpisodeIds(entry) {
-  const dir = join12(entry.dir, "tests");
-  if (!existsSync11(dir)) return [];
-  return readdirSync6(dir).filter((f) => f.endsWith(".json")).flatMap((f) => {
+  const dir = join13(entry.dir, "tests");
+  if (!existsSync12(dir)) return [];
+  return readdirSync7(dir).filter((f) => f.endsWith(".json")).flatMap((f) => {
     try {
-      const id = JSON.parse(readFileSync10(join12(dir, f), "utf8")).episode;
+      const id = JSON.parse(readFileSync11(join13(dir, f), "utf8")).episode;
       return typeof id === "string" ? [id] : [];
     } catch {
       return [];
@@ -2592,19 +2708,19 @@ async function pickVerified(ctx, scope, result) {
   return result;
 }
 async function verifyAndPromote(ctx, input) {
-  const drafts = join12(homePaths(ctx.env).root, "drafts");
-  const draft = join12(drafts, input.name);
+  const drafts = join13(homePaths(ctx.env).root, "drafts");
+  const draft = join13(drafts, input.name);
   rmSync4(draft, { recursive: true, force: true });
-  mkdirSync7(draft, { recursive: true });
-  writeFileSync7(join12(drafts, "package.json"), '{ "private": true, "type": "module" }\n');
-  writeFileSync7(join12(draft, "script.ts"), input.source);
+  mkdirSync8(draft, { recursive: true });
+  writeFileSync8(join13(drafts, "package.json"), '{ "private": true, "type": "module" }\n');
+  writeFileSync8(join13(draft, "script.ts"), input.source);
   for (const [i, c2] of input.cases.entries())
-    writeFileSync7(join12(draft, `reference-${i}.ts`), c2.literalSource);
-  const candidate = await loadScript(join12(draft, "script.ts"));
+    writeFileSync8(join13(draft, `reference-${i}.ts`), c2.literalSource);
+  const candidate = await loadScript(join13(draft, "script.ts"));
   const episodes = [];
   for (const [i, c2] of input.cases.entries()) {
     episodes.push({
-      reference: await loadScript(join12(draft, `reference-${i}.ts`)),
+      reference: await loadScript(join13(draft, `reference-${i}.ts`)),
       params: c2.params,
       cassette: c2.cassette,
       root: c2.episode.repo.root,
@@ -2627,24 +2743,24 @@ async function verifyAndPromote(ctx, input) {
     verdict: { status: verdict.status, summary: verdict.summary, at: (/* @__PURE__ */ new Date()).toISOString() }
   }));
   if (verdict.status !== "verified" || input.dryRun) {
-    writeFileSync7(join12(draft, "verdict.json"), `${JSON.stringify({ verdict, tests }, null, 2)}
+    writeFileSync8(join13(draft, "verdict.json"), `${JSON.stringify({ verdict, tests }, null, 2)}
 `);
     if (verdict.status === "verified")
-      return { status: "checked", draft: join12(draft, "script.ts"), verdict };
-    return { status: verdict.status, draft: join12(draft, "script.ts"), verdict };
+      return { status: "checked", draft: join13(draft, "script.ts"), verdict };
+    return { status: verdict.status, draft: join13(draft, "script.ts"), verdict };
   }
-  const dir = input.replace?.dir ?? join12(libraryRoots(ctx.cwd, ctx.env)[input.scope], input.name);
-  mkdirSync7(join12(dir, "tests"), { recursive: true });
-  ensureLibraryFiles(join12(dir, "..", ".."));
-  if (input.replace && existsSync11(input.replace.file)) {
-    mkdirSync7(join12(dir, "versions"), { recursive: true });
-    const n = existsSync11(join12(dir, "versions")) ? readdirSync6(join12(dir, "versions")).length + 1 : 1;
-    copyFileSync(input.replace.file, join12(dir, "versions", `v${n}.ts`));
+  const dir = input.replace?.dir ?? join13(libraryRoots(ctx.cwd, ctx.env)[input.scope], input.name);
+  mkdirSync8(join13(dir, "tests"), { recursive: true });
+  ensureLibraryFiles(join13(dir, "..", ".."));
+  if (input.replace && existsSync12(input.replace.file)) {
+    mkdirSync8(join13(dir, "versions"), { recursive: true });
+    const n = existsSync12(join13(dir, "versions")) ? readdirSync7(join13(dir, "versions")).length + 1 : 1;
+    copyFileSync(input.replace.file, join13(dir, "versions", `v${n}.ts`));
   }
-  copyFileSync(join12(draft, "script.ts"), join12(dir, "script.ts"));
+  copyFileSync(join13(draft, "script.ts"), join13(dir, "script.ts"));
   for (const t of tests)
-    writeFileSync7(
-      join12(dir, "tests", `${safeFileName(t.episode)}.json`),
+    writeFileSync8(
+      join13(dir, "tests", `${safeFileName(t.episode)}.json`),
       `${JSON.stringify(t, null, 2)}
 `
     );
@@ -2653,10 +2769,114 @@ async function verifyAndPromote(ctx, input) {
     name: input.name,
     scope: input.scope,
     dir,
-    file: join12(dir, "script.ts"),
+    file: join13(dir, "script.ts"),
     description: ""
   });
-  return { status: "verified", file: join12(dir, "script.ts"), verdict };
+  return { status: "verified", file: join13(dir, "script.ts"), verdict };
+}
+
+// src/explain.ts
+var FIXES = {
+  mcp: "Ask Claude for the task again and tell it to use a command-line tool for that step instead (for GitHub, `gh`). Then type `rfx save`.",
+  web: "Ask Claude for the task again and tell it to use `curl` for that step. Then type `rfx save`.",
+  tool: "Ask Claude for the task again and tell it to do that step with a shell command. Then type `rfx save`.",
+  judgment: "Leave this one to Claude. If part of it is the same every time, ask Claude for only that part, then type `rfx save`.",
+  "nothing-to-replay": "Save a task in which Claude ran commands or changed files. `rfx sessions` and `rfx show <session>` list what was recorded.",
+  "different-steps": "Ask Claude for the task once more, naming the steps you want. Then type `rfx suggest`.",
+  "one-run": "Ask Claude for the task once more. Then type `rfx suggest`."
+};
+function explainRefusal(r) {
+  return { why: r.reason, ...r.step ? { step: r.step } : {}, fix: FIXES[r.cause] };
+}
+var firstLine = (s) => clip(s.split("\n")[0] ?? s, 160);
+var plain = (s) => firstLine(s.replace(/^(?:sh|ps) /, ""));
+function describeMismatch(m) {
+  const differs = /^step \d+ differs: expected (.*), got (.*)$/s.exec(m);
+  if (differs)
+    return `Claude did \`${plain(differs[1])}\`, the script did \`${plain(differs[2])}\``;
+  const step = /^(missing|extra) step: (.*)$/s.exec(m);
+  if (step)
+    return step[1] === "missing" ? `the script left out \`${plain(step[2])}\`` : `the script also did \`${plain(step[2])}\``;
+  const file = /^file (.*) (differs|missing|unexpected)$/s.exec(m);
+  if (file)
+    return {
+      differs: `${file[1]} came out different`,
+      missing: `${file[1]} was not created`,
+      unexpected: `${file[1]} should not be there`
+    }[file[2]];
+  return firstLine(m.replace(/^script (?:failed|aborted|held): /, ""));
+}
+function explainVerdict(v) {
+  const all = v.mismatches.map((m) => {
+    const p = /^run (\d+): (.*)$/s.exec(m);
+    return { run: p ? Number(p[1]) : 1, text: p ? p[2] : m };
+  });
+  const unchecked = (t) => /^the recorded steps do not replay|^the run cannot be reproduced/.test(t);
+  const first = all.find((m) => !unchecked(m.text)) ?? all[0] ?? { run: 1, text: v.summary };
+  const where = v.episodes > 1 ? `run ${first.run}, ` : "";
+  const start = /^the recorded steps do not replay from the start commit: (.*)$/s.exec(first.text);
+  if (start)
+    return {
+      why: "Reflex could not repeat the recorded steps, so it could not check the script.",
+      step: `${where}${firstLine(start[1])}`,
+      fix: "Reflex starts from the last commit before the task, so files you had not committed yet are missing. Commit your work, ask Claude for the task again, then type `rfx save`."
+    };
+  const opaque = /^the run cannot be reproduced in the sandbox: `(.*)` was replayed/s.exec(
+    first.text
+  );
+  if (opaque)
+    return {
+      why: "Reflex could not tell what one of the steps does, so it could not check the script.",
+      step: `${where}${firstLine(opaque[1])}`,
+      fix: "Ask Claude for the task again and tell it to use plain commands for that step, one at a time. Then type `rfx save`."
+    };
+  const bad = new Set(all.map((m) => m.run)).size;
+  return {
+    why: v.episodes > 1 ? `In a test, the script did not do what Claude did in ${bad} of ${v.episodes} runs.` : "In a test, the script did not do what Claude did.",
+    step: `${where}${describeMismatch(first.text)}`,
+    fix: "Ask Claude for the task once more and put every value that changes (a version, a name) in your request. Then type `rfx suggest`."
+  };
+}
+async function savableRun(ctx, episodes, startedIn = ctx.cwd) {
+  for (const ep of [...episodes].sort((a, b) => b.startedAt - a.startedAt).slice(0, 3)) {
+    try {
+      const one = await compileEpisode(ep);
+      if (!one.ok) continue;
+      const check = await verifyAndPromote(ctx, {
+        name: `${one.plan.name}-one-run`,
+        scope: "project",
+        source: one.source,
+        cases: [
+          {
+            episode: ep,
+            params: one.params,
+            cassette: one.cassette,
+            literalSource: one.literalSource
+          }
+        ],
+        dryRun: true
+      });
+      if (check.status !== "verified")
+        rmSync5(dirname6(check.draft), { recursive: true, force: true });
+      if (check.status !== "checked") continue;
+      const root = findRepoRoot(ctx.cwd);
+      const elsewhere = findRepoRoot(startedIn) === root ? "" : ` in ${root}`;
+      const ask = clip(ep.prompts[0] ?? ep.intent, 60);
+      return `One of the runs works as a script by itself ("${ask}"). Save it${elsewhere}: rfx save --new ${ep.sessionId}#${ep.index}`;
+    } catch {
+    }
+  }
+  return null;
+}
+function printNotSaved(ctx, e, verb = "Not saved") {
+  ctx.out(`${verb}: ${e.why}`);
+  if (e.step) ctx.out(`  ${c.bold("Blocked by:")} ${e.step}`);
+  ctx.out(`  ${c.bold("Try:")} ${e.fix}`);
+}
+function printDetails(ctx, v, draft) {
+  ctx.out(c.dim(`  Details: ${v.summary}`));
+  for (const m of v.mismatches) ctx.out(c.dim(`  - ${m}`));
+  if (draft) ctx.out(c.dim(`  Draft kept at ${draft}`));
 }
 
 // src/commands/save.ts
@@ -2702,7 +2922,7 @@ function printSaved(ctx, verb, name, scope, summary, plan, params, file) {
   ctx.out(`Run it: ${runHint(name, params)}`);
   ctx.out(c.dim(file));
 }
-async function mergeInto(ctx, target, fresh, useLlm) {
+async function mergeInto(ctx, target, fresh, useLlm, separate) {
   if (!isUserEntry(target)) {
     ctx.err(
       `${target.name} is a built-in script. Save this as a new script (--new), or \`rfx eject ${target.name}\` first to merge into your own copy.`
@@ -2713,10 +2933,12 @@ async function mergeInto(ctx, target, fresh, useLlm) {
   const own = scriptEpisodeIds(target).map((id) => store.episode(id)).filter((e) => e !== null);
   const all = [...own, ...fresh.filter((f) => !own.some((o) => o.id === f.id))];
   const merged = compileCluster(all, { name: target.name });
+  const fix = `Keep it as a script of its own: ${separate}`;
   if (!merged.ok) {
-    ctx.out(
-      ctx.json ? JSON.stringify({ status: "refused", reason: merged.reason }) : `Not merged: ${merged.reason}`
-    );
+    const why = { ...explainRefusal(merged), fix };
+    if (ctx.json)
+      ctx.out(JSON.stringify({ status: "refused", reason: merged.reason, step: why.step, fix }));
+    else printNotSaved(ctx, why, "Not merged");
     return 2;
   }
   const chosen = await pickVerified(ctx, target.scope, merged);
@@ -2743,11 +2965,18 @@ async function mergeInto(ctx, target, fresh, useLlm) {
     replace: target
   });
   if (promoted.status !== "verified") {
+    const why = { ...explainVerdict(promoted.verdict), fix };
     if (ctx.json)
-      ctx.out(JSON.stringify({ status: promoted.status, verdict: promoted.verdict }, null, 2));
+      ctx.out(
+        JSON.stringify(
+          { status: promoted.status, verdict: promoted.verdict, step: why.step, fix },
+          null,
+          2
+        )
+      );
     else {
-      ctx.out(`Not merged: ${promoted.verdict.summary}`);
-      for (const m of promoted.verdict.mismatches) ctx.out(`  - ${m}`);
+      printNotSaved(ctx, why, "Not merged");
+      printDetails(ctx, promoted.verdict);
     }
     return 1;
   }
@@ -2799,7 +3028,7 @@ async function saveCommand(ctx, selector, opts) {
       ctx.err(`No script named "${opts.merge}".`);
       return 1;
     }
-    return mergeInto(ctx, target, [ep], useLlm);
+    return mergeInto(ctx, target, [ep], useLlm, `rfx save --new${selector ? ` ${selector}` : ""}`);
   }
   const owner = listScripts(ctx.cwd, ctx.env).find((x) => scriptEpisodeIds(x).includes(ep.id));
   if (owner && !opts.name) {
@@ -2829,16 +3058,25 @@ async function saveCommand(ctx, selector, opts) {
     ...useLlm ? { llm: claudeCli } : {}
   });
   if (!compiled.ok) {
-    ctx.out(
-      ctx.json ? JSON.stringify({ status: "refused", episode: ep.id, reason: compiled.reason }) : `Not saved: ${compiled.reason}`
-    );
+    const why = explainRefusal(compiled);
+    if (ctx.json)
+      ctx.out(
+        JSON.stringify({
+          status: "refused",
+          episode: ep.id,
+          reason: compiled.reason,
+          step: why.step,
+          fix: why.fix
+        })
+      );
+    else printNotSaved(ctx, why);
     return 2;
   }
   const name = compiled.plan.name;
   const scope = opts.global ? "global" : "project";
   if (findScript(name, ctx.cwd, ctx.env)) {
     ctx.err(
-      `A script named "${name}" already exists. Pass --name to save this one under another name.`
+      `A script named "${name}" already exists. Save this one under another name: rfx save --new --name ${name}-2${selector ? ` ${selector}` : ""}`
     );
     return 1;
   }
@@ -2861,18 +3099,25 @@ async function saveCommand(ctx, selector, opts) {
   });
   const verdict = promoted.verdict;
   if (promoted.status !== "verified") {
+    const why = explainVerdict(verdict);
     if (ctx.json)
       ctx.out(
         JSON.stringify(
-          { status: verdict.status, episode: ep.id, draft: promoted.draft, verdict },
+          {
+            status: verdict.status,
+            episode: ep.id,
+            draft: promoted.draft,
+            verdict,
+            step: why.step,
+            fix: why.fix
+          },
           null,
           2
         )
       );
     else {
-      ctx.out(`Not saved: ${verdict.summary}`);
-      for (const m of verdict.mismatches) ctx.out(`  - ${m}`);
-      ctx.out(c.dim(`Draft kept at ${promoted.draft}`));
+      printNotSaved(ctx, why);
+      printDetails(ctx, verdict, promoted.draft);
     }
     return 1;
   }
@@ -2911,15 +3156,15 @@ async function saveCommand(ctx, selector, opts) {
 function refreshSuggestions(ctx) {
   const store = ctx.store();
   const { shown, file } = suggestionPaths(ctx.env);
-  if (existsSync12(shown)) {
-    for (const id of readFileSync11(shown, "utf8").split(/\r?\n/).filter(Boolean)) {
+  if (existsSync13(shown)) {
+    for (const id of readFileSync12(shown, "utf8").split(/\r?\n/).filter(Boolean)) {
       const s = store.findSuggestion(id);
       if (s && s.status === "new") store.setSuggestionStatus(s.id, "shown");
     }
   }
   for (const cluster of findRepeats(store.recentEpisodes(1e3))) {
     const roots = new Set(cluster.episodes.map((e) => e.repo.root));
-    const here = roots.size === 1 && existsSync12([...roots][0]) ? [...roots][0] : ctx.cwd;
+    const here = roots.size === 1 && existsSync13([...roots][0]) ? [...roots][0] : ctx.cwd;
     if (coveredBy(ctx, here, cluster.episodes)) continue;
     store.upsertSuggestion({
       id: `s${shortHash(cluster.id, 6)}`,
@@ -2939,8 +3184,8 @@ function refreshSuggestions(ctx) {
       count: s.episodeIds.length
     }))
   };
-  mkdirSync8(homePaths(ctx.env).root, { recursive: true });
-  writeFileSync8(file, `${JSON.stringify(out, null, 2)}
+  mkdirSync9(homePaths(ctx.env).root, { recursive: true });
+  writeFileSync9(file, `${JSON.stringify(out, null, 2)}
 `);
   return store.suggestions(["new", "shown"]);
 }
@@ -2951,11 +3196,15 @@ function suggestCommand(ctx, opts) {
     ctx.out(JSON.stringify(list, null, 2));
     return 0;
   }
+  printSuggestions(ctx, list);
+  return 0;
+}
+function printSuggestions(ctx, list) {
   if (list.length === 0) {
     ctx.out(
       "No repeated tasks yet. When you do the same kind of task twice, Reflex offers to save it here."
     );
-    return 0;
+    return;
   }
   ctx.out(
     table([
@@ -2969,7 +3218,6 @@ function suggestCommand(ctx, opts) {
     ])
   );
   ctx.out(c.dim("Save one: rfx accept <id>   Never suggest it again: rfx dismiss <id>"));
-  return 0;
 }
 async function acceptCommand(ctx, id, opts) {
   refreshSuggestions(ctx);
@@ -2988,7 +3236,8 @@ async function acceptCommand(ctx, id, opts) {
     return 1;
   }
   const episodes = s.episodeIds.map((e) => store.episode(e)).filter((e) => e !== null);
-  if (s.root !== "*" && existsSync12(s.root) && findRepoRoot(ctx.cwd) !== findRepoRoot(s.root))
+  const startedIn = ctx.cwd;
+  if (s.root !== "*" && existsSync13(s.root) && findRepoRoot(ctx.cwd) !== findRepoRoot(s.root))
     ctx = { ...ctx, cwd: s.root };
   const useLlm = opts.llm !== false && ctx.env.REFLEX_NO_LLM !== "1";
   const target = opts.merge ? findScript(opts.merge, ctx.cwd, ctx.env) : null;
@@ -3004,7 +3253,7 @@ async function acceptCommand(ctx, id, opts) {
     return 3;
   }
   if (target) {
-    const code = await mergeInto(ctx, target, episodes, useLlm);
+    const code = await mergeInto(ctx, target, episodes, useLlm, `rfx accept ${s.id} --new`);
     if (code === 0) {
       store.setSuggestionStatus(s.id, "accepted", target.name);
       refreshSuggestions(ctx);
@@ -3013,7 +3262,19 @@ async function acceptCommand(ctx, id, opts) {
   }
   const compiled = compileCluster(episodes, opts.name ? { name: opts.name } : {});
   if (!compiled.ok) {
-    ctx.out(`Not saved: ${compiled.reason}`);
+    const why = explainRefusal(compiled);
+    const single = compiled.cause === "judgment" ? null : await savableRun(ctx, episodes, startedIn);
+    if (single) why.fix = single;
+    if (ctx.json)
+      ctx.out(
+        JSON.stringify({
+          status: "refused",
+          reason: compiled.reason,
+          step: why.step,
+          fix: why.fix
+        })
+      );
+    else printNotSaved(ctx, why);
     return 2;
   }
   const scope = opts.global || s.root === "*" ? "global" : "project";
@@ -3030,7 +3291,7 @@ async function acceptCommand(ctx, id, opts) {
   const name = chosen.plan.name;
   if (findScript(name, ctx.cwd, ctx.env)) {
     ctx.err(
-      `A script named "${name}" already exists. Pass --name to save this one under another name.`
+      `A script named "${name}" already exists. Save this one under another name: rfx accept ${s.id} --new --name ${name}-2`
     );
     return 1;
   }
@@ -3040,12 +3301,26 @@ async function acceptCommand(ctx, id, opts) {
     );
   const promoted = await verifyAndPromote(ctx, { name, scope, source, cases: chosen.episodes });
   if (promoted.status !== "verified") {
+    const why = explainVerdict(promoted.verdict);
+    const single = await savableRun(ctx, episodes, startedIn);
+    if (single) why.fix = single;
     if (ctx.json)
-      ctx.out(JSON.stringify({ status: promoted.status, verdict: promoted.verdict }, null, 2));
+      ctx.out(
+        JSON.stringify(
+          {
+            status: promoted.status,
+            verdict: promoted.verdict,
+            draft: promoted.draft,
+            step: why.step,
+            fix: why.fix
+          },
+          null,
+          2
+        )
+      );
     else {
-      ctx.out(`Not saved: ${promoted.verdict.summary}`);
-      for (const m of promoted.verdict.mismatches) ctx.out(`  - ${m}`);
-      ctx.out(c.dim(`Draft kept at ${promoted.draft}`));
+      printNotSaved(ctx, why);
+      printDetails(ctx, promoted.verdict, promoted.draft);
     }
     return 1;
   }
@@ -3107,18 +3382,18 @@ function maybeTip(ctx) {
 
 // src/commands/import.ts
 function claudeDir(env) {
-  return env.CLAUDE_CONFIG_DIR || join13(env.HOME || env.USERPROFILE || homedir(), ".claude");
+  return env.CLAUDE_CONFIG_DIR || join14(env.HOME || env.USERPROFILE || homedir(), ".claude");
 }
 function listTranscripts(env) {
-  const projects = join13(claudeDir(env), "projects");
-  if (!existsSync13(projects)) return [];
+  const projects = join14(claudeDir(env), "projects");
+  if (!existsSync14(projects)) return [];
   const out = [];
-  for (const project of readdirSync7(projects, { withFileTypes: true })) {
+  for (const project of readdirSync8(projects, { withFileTypes: true })) {
     if (!project.isDirectory()) continue;
-    const dir = join13(projects, project.name);
-    for (const f of readdirSync7(dir, { withFileTypes: true })) {
+    const dir = join14(projects, project.name);
+    for (const f of readdirSync8(dir, { withFileTypes: true })) {
       if (!f.isFile() || !f.name.endsWith(".jsonl")) continue;
-      const file = join13(dir, f.name);
+      const file = join14(dir, f.name);
       out.push({ file, mtimeMs: statSync8(file).mtimeMs });
     }
   }
@@ -3128,8 +3403,8 @@ function commitAt(cwd, ts, cache) {
   const key = `${cwd}\0${Math.floor(ts / 1e3)}`;
   if (cache.has(key)) return cache.get(key);
   let head = null;
-  if (existsSync13(cwd)) {
-    const r = spawnSync("git", ["rev-list", "-1", `--before=@${Math.floor(ts / 1e3)}`, "HEAD"], {
+  if (existsSync14(cwd)) {
+    const r = spawnSync2("git", ["rev-list", "-1", `--before=@${Math.floor(ts / 1e3)}`, "HEAD"], {
       cwd,
       encoding: "utf8",
       windowsHide: true,
@@ -3141,7 +3416,7 @@ function commitAt(cwd, ts, cache) {
   return head;
 }
 function gitRoot(cwd) {
-  const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+  const r = spawnSync2("git", ["rev-parse", "--show-toplevel"], {
     cwd,
     encoding: "utf8",
     windowsHide: true
@@ -3152,7 +3427,14 @@ var inside = (dir, root) => {
   const rel = relative2(root, dir);
   return rel === "" || !rel.startsWith("..") && !/^[a-zA-Z]:/.test(rel);
 };
-function importCommand(ctx, opts) {
+async function importCommand(ctx, opts) {
+  if (opts.never) {
+    answerImportOffer("declined", ctx.env);
+    ctx.out(
+      ctx.json ? JSON.stringify({ declined: true }) : "Reflex will not ask again, and read nothing. `rfx import` still works if you change your mind."
+    );
+    return 0;
+  }
   const days = opts.days === void 0 ? 30 : Number(opts.days);
   if (!Number.isFinite(days) || days <= 0) {
     ctx.err("--days takes a positive number.");
@@ -3175,7 +3457,7 @@ function importCommand(ctx, opts) {
     }
     let read;
     try {
-      read = readTranscript(readFileSync12(file, "utf8"), file);
+      read = readTranscript(readFileSync13(file, "utf8"), file);
     } catch {
       unreadable++;
       continue;
@@ -3188,7 +3470,7 @@ function importCommand(ctx, opts) {
       tally.other++;
       continue;
     }
-    if (existsSync13(join13(paths.journal, `${safeFileName(read.session)}.jsonl`))) {
+    if (existsSync14(join14(paths.journal, `${safeFileName(read.session)}.jsonl`))) {
       tally.known++;
       continue;
     }
@@ -3237,8 +3519,11 @@ function importCommand(ctx, opts) {
       );
     return 0;
   }
+  answerImportOffer("imported", ctx.env);
+  const suggestions2 = refreshSuggestions(ctx).sort(
+    (a, b) => b.episodeIds.length - a.episodeIds.length
+  );
   if (ctx.json) {
-    const suggestions2 = refreshSuggestions(ctx);
     ctx.out(JSON.stringify({ ...tally, unreadable, suggestions: suggestions2 }, null, 2));
     return 0;
   }
@@ -3246,9 +3531,18 @@ function importCommand(ctx, opts) {
     `Imported ${tally.sessions} past sessions (${tally.tasks} tasks) from the last ${days} days${skipped.length ? `; skipped ${skipped.join(", ")}` : ""}.`
   );
   if (files.length === 0)
-    ctx.out(c.dim(`No Claude Code history found in ${join13(claudeDir(ctx.env), "projects")}.`));
+    ctx.out(c.dim(`No Claude Code history found in ${join14(claudeDir(ctx.env), "projects")}.`));
   ctx.out("");
-  return suggestCommand(ctx, {});
+  const top = suggestions2[0];
+  if (top) {
+    ctx.out(
+      `You did "${clip(top.intent, 60)}" ${top.episodeIds.length} times. Save it as a script: rfx accept ${top.id}`
+    );
+    ctx.out("");
+  }
+  printSuggestions(ctx, suggestions2);
+  if (!top) await showSomethingUseful(ctx);
+  return 0;
 }
 
 // src/launcher.ts
@@ -3279,30 +3573,30 @@ else {
 }
 `;
 function launcherDir(env) {
-  return join14(homePaths(env).root, "bin");
+  return join15(homePaths(env).root, "bin");
 }
 function installedPluginsFile(env) {
-  return join14(claudeDir(env), "plugins", "installed_plugins.json");
+  return join15(claudeDir(env), "plugins", "installed_plugins.json");
 }
 function writeLauncher(env, rfx = distFile("rfx.mjs")) {
   const dir = launcherDir(env);
-  mkdirSync9(dir, { recursive: true });
+  mkdirSync10(dir, { recursive: true });
   const installed = /[\\/]plugins[\\/]cache[\\/]/.test(rfx);
-  writeFileSync9(
-    join14(dir, "launcher.json"),
+  writeFileSync10(
+    join15(dir, "launcher.json"),
     `${JSON.stringify({ rfx, plugins: installed ? installedPluginsFile(env) : null }, null, 2)}
 `
   );
-  const file = join14(dir, "rfx.mjs");
-  writeFileSync9(file, LAUNCHER);
-  writeFileSync9(
-    join14(dir, "rfx"),
+  const file = join15(dir, "rfx.mjs");
+  writeFileSync10(file, LAUNCHER);
+  writeFileSync10(
+    join15(dir, "rfx"),
     '#!/bin/sh\nexec node "$(cd "$(dirname "$0")" && pwd)/rfx.mjs" "$@"\n'
   );
-  chmodSync(join14(dir, "rfx"), 493);
-  writeFileSync9(join14(dir, "rfx.cmd"), '@echo off\r\nnode "%~dp0rfx.mjs" %*\r\n');
-  writeFileSync9(
-    join14(dir, "rfx.ps1"),
+  chmodSync(join15(dir, "rfx"), 493);
+  writeFileSync10(join15(dir, "rfx.cmd"), '@echo off\r\nnode "%~dp0rfx.mjs" %*\r\n');
+  writeFileSync10(
+    join15(dir, "rfx.ps1"),
     '& node (Join-Path $PSScriptRoot "rfx.mjs") @args\nexit $LASTEXITCODE\n'
   );
   return file;
@@ -3311,10 +3605,10 @@ function refreshLauncher(env, rfx = distFile("rfx.mjs")) {
   const installed = /[\\/]plugins[\\/](?:cache|synced)[\\/]/;
   if (!installed.test(rfx)) return;
   try {
-    const file = join14(launcherDir(env), "launcher.json");
-    if (existsSync14(file)) {
-      const now = JSON.parse(readFileSync13(file, "utf8"));
-      if (now.rfx === rfx || now.rfx && existsSync14(now.rfx) && !installed.test(now.rfx)) return;
+    const file = join15(launcherDir(env), "launcher.json");
+    if (existsSync15(file)) {
+      const now = JSON.parse(readFileSync14(file, "utf8"));
+      if (now.rfx === rfx || now.rfx && existsSync15(now.rfx) && !installed.test(now.rfx)) return;
     }
     writeLauncher(env, rfx);
   } catch {
@@ -3322,7 +3616,7 @@ function refreshLauncher(env, rfx = distFile("rfx.mjs")) {
 }
 var versionIn = (dir) => {
   try {
-    return String(JSON.parse(readFileSync13(join14(dir, "package.json"), "utf8")).version ?? "");
+    return String(JSON.parse(readFileSync14(join15(dir, "package.json"), "utf8")).version ?? "");
   } catch {
     return null;
   }
@@ -3331,9 +3625,9 @@ function rfxOnPath(env) {
   const path = env.PATH ?? env.Path ?? "";
   for (const entry of path.split(delimiter2)) {
     const dir = entry.replace(/^"|"$/g, "");
-    if (!dir || !["rfx", "rfx.cmd", "rfx.ps1", "rfx.exe"].some((f) => existsSync14(join14(dir, f))))
+    if (!dir || !["rfx", "rfx.cmd", "rfx.ps1", "rfx.exe"].some((f) => existsSync15(join15(dir, f))))
       continue;
-    return { dir: resolve2(dir), version: versionIn(dirname6(resolve2(dir))) };
+    return { dir: resolve2(dir), version: versionIn(dirname7(resolve2(dir))) };
   }
   return null;
 }
@@ -3344,7 +3638,7 @@ function pathCommand(dir, platform = process.platform) {
 // src/commands/doctor.ts
 function run(args, env) {
   const bin = resolveClaude();
-  const r = spawnSync2(bin.command, [...bin.args, ...args], {
+  const r = spawnSync3(bin.command, [...bin.args, ...args], {
     encoding: "utf8",
     timeout: 15e3,
     env: env ?? process.env,
@@ -3373,12 +3667,12 @@ function checkClaude() {
   }
   return { name: "Claude Code", status: "pass", detail: r.out.split("\n")[0] ?? r.out };
 }
-function checkPluginEnabled(settingsPath = join15(homedir2(), ".claude", "settings.json"), file = distFile("rfx.mjs")) {
+function checkPluginEnabled(settingsPath = join16(homedir2(), ".claude", "settings.json"), file = distFile("rfx.mjs")) {
   const name = "Plugin enabled";
   if (/[\\/]plugins[\\/]synced[\\/]/.test(file))
     return { name, status: "pass", detail: "synced from claude.ai" };
   try {
-    const settings2 = JSON.parse(readFileSync14(settingsPath, "utf8"));
+    const settings2 = JSON.parse(readFileSync15(settingsPath, "utf8"));
     const key = Object.keys(settings2.enabledPlugins ?? {}).find(
       (k) => k === "reflex" || k.startsWith("reflex@")
     );
@@ -3397,34 +3691,34 @@ function checkHooks(env) {
   const paths = homePaths(env);
   const session = `rfx-doctor-${process.pid}-${Date.now()}`;
   const hook = distFile("hook.mjs");
-  if (!existsSync15(hook))
+  if (!existsSync16(hook))
     return {
       name,
       status: "fail",
       detail: `missing ${hook}`,
       fix: "Reinstall the plugin, or run pnpm build."
     };
-  const r = spawnSync2(process.execPath, [hook, "user-prompt-submit"], {
+  const r = spawnSync3(process.execPath, [hook, "user-prompt-submit"], {
     input: JSON.stringify({ session_id: session, cwd: paths.root, prompt: "rfx doctor test" }),
     encoding: "utf8",
     env: { ...env, [INTERNAL_ENV]: "" },
     timeout: 1e4
   });
-  const file = join15(paths.journal, `${session}.jsonl`);
-  const wrote = existsSync15(file);
-  rmSync5(file, { force: true });
+  const file = join16(paths.journal, `${session}.jsonl`);
+  const wrote = existsSync16(file);
+  rmSync6(file, { force: true });
   if (r.status !== 0 || !wrote) {
     return {
       name,
       status: "fail",
       detail: `hook exited ${r.status}: ${r.stderr.trim()}`,
-      fix: `See ${join15(paths.root, "hook-errors.log")}`
+      fix: `See ${join16(paths.root, "hook-errors.log")}`
     };
   }
   let last = "";
   try {
-    const files = readdirSync8(paths.journal).filter((f) => f.endsWith(".jsonl"));
-    const newest = Math.max(0, ...files.map((f) => statSync9(join15(paths.journal, f)).mtimeMs));
+    const files = readdirSync9(paths.journal).filter((f) => f.endsWith(".jsonl"));
+    const newest = Math.max(0, ...files.map((f) => statSync9(join16(paths.journal, f)).mtimeMs));
     last = newest > 0 ? `; last real capture ${ago(newest)}` : "; no real sessions captured yet";
   } catch {
     last = "; no real sessions captured yet";
@@ -3449,7 +3743,7 @@ function checkBash() {
 function checkHome(env) {
   const p = homePaths(env);
   try {
-    mkdirSync10(p.root, { recursive: true });
+    mkdirSync11(p.root, { recursive: true });
     accessSync(p.root, constants.W_OK);
   } catch {
     return {
@@ -3459,7 +3753,7 @@ function checkHome(env) {
       fix: "Fix permissions or set REFLEX_HOME."
     };
   }
-  if (existsSync15(p.pausedFlag)) {
+  if (existsSync16(p.pausedFlag)) {
     return {
       name: "REFLEX_HOME",
       status: "warn",
@@ -3508,7 +3802,7 @@ function setUpTerminal(ctx) {
 }
 function checkDaemon(env) {
   const p = homePaths(env);
-  return existsSync15(p.daemon) ? { name: "Daemon", status: "pass", detail: "running" } : {
+  return existsSync16(p.daemon) ? { name: "Daemon", status: "pass", detail: "running" } : {
     name: "Daemon",
     status: "pass",
     detail: "not running (optional; routing falls back to lexical matching)"
@@ -3571,7 +3865,7 @@ async function holeSmoke(ctx) {
     },
     { kind: "fix", name: "json", input: '{"a": 1,}' }
   ];
-  const cacheDir = mkdtempSync(join15(tmpdir(), "reflex-holes-"));
+  const cacheDir = mkdtempSync(join16(tmpdir(), "reflex-holes-"));
   const rows = [];
   let total = 0;
   let failed = false;
@@ -3617,7 +3911,7 @@ async function holeSmoke(ctx) {
       }
     }
   } finally {
-    rmSync5(cacheDir, { recursive: true, force: true });
+    rmSync6(cacheDir, { recursive: true, force: true });
   }
   if (ctx.json) ctx.out(JSON.stringify({ rows, totalUsd: total }, null, 2));
   else {
@@ -3657,25 +3951,29 @@ async function doctor(ctx, opts = {}) {
       if (ch.fix && ch.status !== "pass") ctx.out(`      ${c.dim(`fix: ${ch.fix}`)}`);
     }
   }
-  return checks.some((ch) => ch.status === "fail") ? 1 : 0;
+  const failed = checks.some((ch) => ch.status === "fail");
+  const offer = failed || ctx.json ? null : importOffer(ctx.env);
+  if (offer) ctx.out(`
+${c.bold("Next:")} ${offer}`);
+  return failed ? 1 : 0;
 }
 
 // src/commands/prompt.ts
-import { spawn, spawnSync as spawnSync3 } from "node:child_process";
+import { spawn, spawnSync as spawnSync4 } from "node:child_process";
 import {
   closeSync,
-  existsSync as existsSync16,
-  mkdirSync as mkdirSync12,
+  existsSync as existsSync17,
+  mkdirSync as mkdirSync13,
   openSync,
-  readFileSync as readFileSync16,
-  rmSync as rmSync6,
-  writeFileSync as writeFileSync11
+  readFileSync as readFileSync17,
+  rmSync as rmSync7,
+  writeFileSync as writeFileSync12
 } from "node:fs";
-import { dirname as dirname7, join as join17 } from "node:path";
+import { dirname as dirname8, join as join18 } from "node:path";
 
 // src/next.ts
-import { mkdirSync as mkdirSync11, readFileSync as readFileSync15, writeFileSync as writeFileSync10 } from "node:fs";
-import { join as join16 } from "node:path";
+import { mkdirSync as mkdirSync12, readFileSync as readFileSync16, writeFileSync as writeFileSync11 } from "node:fs";
+import { join as join17 } from "node:path";
 var NEXT_DEFAULTS = { windowMs: 30 * 6e4, min: 3, ratio: 0.5, history: 20 };
 function nextStep(runs2, after, dismissed = /* @__PURE__ */ new Set(), o = NEXT_DEFAULTS) {
   const live = runs2.filter((r) => r.mode === "live" && r.id !== after.excludeRun).sort((a, b) => a.startedAt - b.startedAt);
@@ -3694,10 +3992,10 @@ function nextStep(runs2, after, dismissed = /* @__PURE__ */ new Set(), o = NEXT_
   if (!best || best[1] < o.min || best[1] / mine.length < o.ratio) return null;
   return { script: best[0], count: best[1], of: mine.length };
 }
-var dismissedFile = (env) => join16(homePaths(env).root, "next-dismissed.json");
+var dismissedFile = (env) => join17(homePaths(env).root, "next-dismissed.json");
 function readDismissed(env) {
   try {
-    return new Set(JSON.parse(readFileSync15(dismissedFile(env), "utf8")));
+    return new Set(JSON.parse(readFileSync16(dismissedFile(env), "utf8")));
   } catch {
     return /* @__PURE__ */ new Set();
   }
@@ -3714,8 +4012,8 @@ function nextLine(ctx, script, runId) {
 function dismissNextCommand(ctx, a, b) {
   const all = readDismissed(ctx.env);
   all.add(`${a}>${b}`);
-  mkdirSync11(homePaths(ctx.env).root, { recursive: true });
-  writeFileSync10(dismissedFile(ctx.env), JSON.stringify([...all], null, 2));
+  mkdirSync12(homePaths(ctx.env).root, { recursive: true });
+  writeFileSync11(dismissedFile(ctx.env), JSON.stringify([...all], null, 2));
   ctx.out(`Reflex will not suggest ${b} after ${a} again.`);
   return 0;
 }
@@ -3751,18 +4049,18 @@ var PASSTHROUGH = /* @__PURE__ */ new Set([
 ]);
 var PENDING_MS = 15 * 6e4;
 function pendingFile(ctx, session) {
-  return join17(homePaths(ctx.env).root, "pending", `${safeFileName(session)}.json`);
+  return join18(homePaths(ctx.env).root, "pending", `${safeFileName(session)}.json`);
 }
 function readPending(ctx, session) {
   try {
-    const p = JSON.parse(readFileSync16(pendingFile(ctx, session), "utf8"));
+    const p = JSON.parse(readFileSync17(pendingFile(ctx, session), "utf8"));
     return Date.now() - p.at < PENDING_MS ? p : null;
   } catch {
     return null;
   }
 }
 function clearPending(ctx, session) {
-  rmSync6(pendingFile(ctx, session), { force: true });
+  rmSync7(pendingFile(ctx, session), { force: true });
 }
 var quoteArg = (v) => /^[\w./:@=+-]+$/.test(v) ? v : JSON.stringify(v);
 function usage(card, params = {}) {
@@ -3776,11 +4074,11 @@ function candidateList(cands) {
      ${usage(c2.card)}`).join("\n");
 }
 async function fillMissing(ctx, llm, text, card, e) {
-  const cacheFile = join17(homePaths(ctx.env).root, "cache", "params.json");
+  const cacheFile = join18(homePaths(ctx.env).root, "cache", "params.json");
   const key = sha256(`${card.name}\0${card.sourceHash}\0${text}`);
   let cache = {};
   try {
-    cache = JSON.parse(readFileSync16(cacheFile, "utf8"));
+    cache = JSON.parse(readFileSync17(cacheFile, "utf8"));
   } catch {
   }
   let found = cache[key];
@@ -3809,8 +4107,8 @@ ${asData("request", text)}`,
       });
       found = res.structured ?? {};
       cache[key] = found;
-      mkdirSync12(join17(homePaths(ctx.env).root, "cache"), { recursive: true });
-      writeFileSync11(cacheFile, JSON.stringify(cache));
+      mkdirSync13(join18(homePaths(ctx.env).root, "cache"), { recursive: true });
+      writeFileSync12(cacheFile, JSON.stringify(cache));
     } catch {
       return;
     }
@@ -3882,19 +4180,19 @@ function summarizeRun(script, runId, events) {
   return { status: end.status, text: [head, ...lines, ...tail].filter(Boolean).join("\n") };
 }
 async function waitForRun(ctx, runId, waitMs) {
-  const file = join17(homePaths(ctx.env).runs, `${runId}.jsonl`);
+  const file = join18(homePaths(ctx.env).runs, `${runId}.jsonl`);
   const deadline = Date.now() + waitMs;
   for (; ; ) {
     let events = [];
-    if (existsSync16(file)) events = parseRunJournal(readFileSync16(file, "utf8"));
+    if (existsSync17(file)) events = parseRunJournal(readFileSync17(file, "utf8"));
     if (events.some((e) => e.t === "end") || Date.now() >= deadline) return events;
     await new Promise((r) => setTimeout(r, 100));
   }
 }
 function startDetached(ctx, args, cwd, runId) {
   const runs2 = homePaths(ctx.env).runs;
-  mkdirSync12(runs2, { recursive: true });
-  const log2 = openSync(join17(runs2, `${runId}.log`), "a");
+  mkdirSync13(runs2, { recursive: true });
+  const log2 = openSync(join18(runs2, `${runId}.log`), "a");
   const child = spawn(process.execPath, [distFile("rfx.mjs"), ...args], {
     cwd,
     detached: true,
@@ -3916,14 +4214,14 @@ ${next}`;
   }
   if (outcome.status === "held") {
     const file = pendingFile(ctx, session);
-    mkdirSync12(join17(file, ".."), { recursive: true });
+    mkdirSync13(join18(file, ".."), { recursive: true });
     const p = { runId, script, preview: outcome.preview, cwd, at: Date.now() };
-    writeFileSync11(file, JSON.stringify(p));
+    writeFileSync12(file, JSON.stringify(p));
   }
   return outcome.text;
 }
 function passthrough(ctx, args) {
-  const r = spawnSync3(
+  const r = spawnSync4(
     process.execPath,
     [distFile("rfx.mjs"), ...args[0] === "help" ? ["--help"] : args],
     {
@@ -3937,7 +4235,12 @@ function passthrough(ctx, args) {
   );
   return `${r.stdout ?? ""}${r.stderr ?? ""}`.trimEnd() || `rfx ${args.join(" ")} finished.`;
 }
-var SLOW = /* @__PURE__ */ new Set(["accept", "save"]);
+var CHECKING = "Still compiling and checking the recorded runs.";
+var SLOW = /* @__PURE__ */ new Map([
+  ["accept", CHECKING],
+  ["save", CHECKING],
+  ["import", "Still reading your past sessions."]
+]);
 var SLOW_WAIT_MS = 23e3;
 var JOB_MS = 30 * 6e4;
 function alive(pid) {
@@ -3949,12 +4252,12 @@ function alive(pid) {
   }
 }
 async function passthroughSlow(ctx, args, waitMs) {
-  const dir = join17(homePaths(ctx.env).root, "jobs");
-  const base = join17(dir, sha256(`${findRepoRoot(ctx.cwd)}\0${args.join("\0")}`).slice(0, 16));
-  mkdirSync12(dir, { recursive: true });
+  const dir = join18(homePaths(ctx.env).root, "jobs");
+  const base = join18(dir, sha256(`${findRepoRoot(ctx.cwd)}\0${args.join("\0")}`).slice(0, 16));
+  mkdirSync13(dir, { recursive: true });
   let pid;
   try {
-    const job = JSON.parse(readFileSync16(`${base}.json`, "utf8"));
+    const job = JSON.parse(readFileSync17(`${base}.json`, "utf8"));
     if (Date.now() - job.at < JOB_MS) pid = job.pid;
   } catch {
   }
@@ -3973,18 +4276,18 @@ async function passthroughSlow(ctx, args, waitMs) {
     if (child.pid === void 0) return `Could not start rfx ${args.join(" ")}.`;
     child.unref();
     pid = child.pid;
-    writeFileSync11(`${base}.json`, JSON.stringify({ pid, at: Date.now() }));
+    writeFileSync12(`${base}.json`, JSON.stringify({ pid, at: Date.now() }));
   }
   const deadline = Date.now() + waitMs;
   while (alive(pid)) {
     if (Date.now() >= deadline)
-      return `Still compiling and checking the recorded runs. This goes on in the background.
+      return `${SLOW.get(args[0])} This goes on in the background.
 Send \`rfx ${args.join(" ")}\` again to see the result.`;
     await new Promise((r) => setTimeout(r, 100));
   }
-  const out = readFileSync16(`${base}.log`, "utf8").trimEnd();
-  rmSync6(`${base}.json`, { force: true });
-  rmSync6(`${base}.log`, { force: true });
+  const out = readFileSync17(`${base}.log`, "utf8").trimEnd();
+  rmSync7(`${base}.json`, { force: true });
+  rmSync7(`${base}.log`, { force: true });
   return out || `rfx ${args.join(" ")} finished.`;
 }
 function splitArgs(text) {
@@ -4067,7 +4370,7 @@ function justRan(ctx, card, params) {
   const last = ctx.store().listRuns(50).find((r) => {
     if (r.script !== card.name || r.mode !== "live") return false;
     try {
-      const start = parseRunJournal(readFileSync16(r.journal, "utf8")).find((e) => e.t === "start");
+      const start = parseRunJournal(readFileSync17(r.journal, "utf8")).find((e) => e.t === "start");
       return start?.t === "start" && findRepoRoot(start.cwd) === root;
     } catch {
       return false;
@@ -4129,7 +4432,7 @@ ${p.script} did the steps before it; \`rfx resume ${p.runId} --yes\` finishes it
   const ago2 = r.kind === "run" ? justRan(ctx, r.card, r.params) : null;
   if (r.kind === "suggest" || ago2 !== null) {
     const file = pendingFile(ctx, session);
-    mkdirSync12(dirname7(file), { recursive: true });
+    mkdirSync13(dirname8(file), { recursive: true });
     const p = {
       kind: "suggest",
       runId: "",
@@ -4139,7 +4442,7 @@ ${p.script} did the steps before it; \`rfx resume ${p.runId} --yes\` finishes it
       at: Date.now(),
       params: r.params
     };
-    writeFileSync11(file, JSON.stringify(p));
+    writeFileSync12(file, JSON.stringify(p));
     if (r.kind === "run")
       return `${usage(r.card, r.params)} already ran ${ago2 < 6e4 ? "less than a minute" : `${Math.round(ago2 / 6e4)} min`} ago with the same values, so it was not run again.
 Reply \`rfx yes\` to run it anyway.`;
@@ -4165,23 +4468,23 @@ async function promptCommand(ctx, words, opts) {
 }
 
 // src/commands/scripts.ts
-import { spawnSync as spawnSync5 } from "node:child_process";
-import { existsSync as existsSync18, readdirSync as readdirSync10, readFileSync as readFileSync18 } from "node:fs";
-import { join as join19 } from "node:path";
+import { spawnSync as spawnSync6 } from "node:child_process";
+import { existsSync as existsSync19, readdirSync as readdirSync11, readFileSync as readFileSync19 } from "node:fs";
+import { join as join20 } from "node:path";
 import { createInterface } from "node:readline/promises";
 
 // src/heal.ts
-import { spawnSync as spawnSync4 } from "node:child_process";
+import { spawnSync as spawnSync5 } from "node:child_process";
 import {
   copyFileSync as copyFileSync2,
-  existsSync as existsSync17,
-  mkdirSync as mkdirSync13,
-  readdirSync as readdirSync9,
-  readFileSync as readFileSync17,
-  rmSync as rmSync7,
-  writeFileSync as writeFileSync12
+  existsSync as existsSync18,
+  mkdirSync as mkdirSync14,
+  readdirSync as readdirSync10,
+  readFileSync as readFileSync18,
+  rmSync as rmSync8,
+  writeFileSync as writeFileSync13
 } from "node:fs";
-import { dirname as dirname8, isAbsolute as isAbsolute3, join as join18, relative as relative3, resolve as resolve4 } from "node:path";
+import { dirname as dirname9, isAbsolute as isAbsolute3, join as join19, relative as relative3, resolve as resolve4 } from "node:path";
 
 // ../healer/src/classify.ts
 var TRANSIENT = [
@@ -4333,13 +4636,13 @@ function shapeOf2(def) {
   };
 }
 function readCases(ctx, entry) {
-  const dir = join18(entry.dir, "tests");
-  if (!existsSync17(dir)) return [];
+  const dir = join19(entry.dir, "tests");
+  if (!existsSync18(dir)) return [];
   const store = ctx.store();
   const out = [];
-  for (const f of readdirSync9(dir).filter((x) => x.endsWith(".json"))) {
+  for (const f of readdirSync10(dir).filter((x) => x.endsWith(".json"))) {
     try {
-      const t = JSON.parse(readFileSync17(join18(dir, f), "utf8"));
+      const t = JSON.parse(readFileSync18(join19(dir, f), "utf8"));
       const episode = store.episode(t.episode);
       if (!episode || typeof t.reference !== "string") continue;
       out.push({
@@ -4354,31 +4657,31 @@ function readCases(ctx, entry) {
   }
   return out;
 }
-var versionNumbers = (dir) => existsSync17(dir) ? readdirSync9(dir).map((f) => /^v(\d+)\.ts$/.exec(f)?.[1]).filter((n) => n !== void 0).map(Number).sort((a, b) => a - b) : [];
+var versionNumbers = (dir) => existsSync18(dir) ? readdirSync10(dir).map((f) => /^v(\d+)\.ts$/.exec(f)?.[1]).filter((n) => n !== void 0).map(Number).sort((a, b) => a - b) : [];
 function replaceWithVersion(entry, source) {
-  const versions = join18(entry.dir, "versions");
-  mkdirSync13(versions, { recursive: true });
+  const versions = join19(entry.dir, "versions");
+  mkdirSync14(versions, { recursive: true });
   const next = (versionNumbers(versions).at(-1) ?? 0) + 1;
-  copyFileSync2(entry.file, join18(versions, `v${next}.ts`));
-  writeFileSync12(entry.file, source);
+  copyFileSync2(entry.file, join19(versions, `v${next}.ts`));
+  writeFileSync13(entry.file, source);
 }
 function rollback(entry) {
-  const versions = join18(entry.dir, "versions");
+  const versions = join19(entry.dir, "versions");
   const last = versionNumbers(versions).at(-1);
   if (last === void 0) return null;
-  const file = join18(versions, `v${last}.ts`);
-  copyFileSync2(entry.file, join18(versions, `rolled-back-${Date.now()}.ts`));
+  const file = join19(versions, `v${last}.ts`);
+  copyFileSync2(entry.file, join19(versions, `rolled-back-${Date.now()}.ts`));
   copyFileSync2(file, entry.file);
-  rmSync7(file);
+  rmSync8(file);
   return `v${last}`;
 }
 var run2 = (cwd, args) => {
-  const r = spawnSync4("git", args, { cwd, encoding: "utf8", windowsHide: true, timeout: 1e4 });
+  const r = spawnSync5("git", args, { cwd, encoding: "utf8", windowsHide: true, timeout: 1e4 });
   return r.status === 0 ? r.stdout.trimEnd() : "";
 };
 function listing(dir, limit = 60) {
   try {
-    return readdirSync9(dir, { withFileTypes: true }).filter((e) => e.name !== ".git" && e.name !== "node_modules").slice(0, limit).map((e) => e.isDirectory() ? `${e.name}/` : e.name);
+    return readdirSync10(dir, { withFileTypes: true }).filter((e) => e.name !== ".git" && e.name !== "node_modules").slice(0, limit).map((e) => e.isDirectory() ? `${e.name}/` : e.name);
   } catch {
     return [];
   }
@@ -4393,8 +4696,8 @@ function describeWorld(cwd, error) {
   for (const m of error.matchAll(/(?:^|\s)([\w./\\-]+): No such file or directory/g))
     missing.add(m[1]);
   for (const p of [...missing].slice(0, 3)) {
-    let dir = isAbsolute3(p) ? dirname8(p) : dirname8(resolve4(cwd, p));
-    while (!existsSync17(dir) && dirname8(dir) !== dir) dir = dirname8(dir);
+    let dir = isAbsolute3(p) ? dirname9(p) : dirname9(resolve4(cwd, p));
+    while (!existsSync18(dir) && dirname9(dir) !== dir) dir = dirname9(dir);
     const rel = relative3(cwd, dir) || ".";
     if (rel.startsWith("..") || isAbsolute3(rel)) continue;
     parts.push(
@@ -4447,7 +4750,7 @@ async function healFailedRun(ctx, h) {
   }
   const entry = h.entry;
   const name = h.def.name;
-  const before = readFileSync17(h.entry.file, "utf8");
+  const before = readFileSync18(h.entry.file, "utf8");
   ctx.err(c.dim(`Asking Claude for a small repair of ${name} (${why.kind})\u2026`));
   let proposal;
   try {
@@ -4470,12 +4773,12 @@ async function healFailedRun(ctx, h) {
     );
     return fallback(ctx, h);
   }
-  const drafts = join18(homePaths(ctx.env).root, "drafts", `${name}-repair`);
-  rmSync7(drafts, { recursive: true, force: true });
-  mkdirSync13(drafts, { recursive: true });
-  writeFileSync12(join18(drafts, "..", "package.json"), '{ "private": true, "type": "module" }\n');
-  const draftFile = join18(drafts, "script.ts");
-  writeFileSync12(draftFile, proposal.source);
+  const drafts = join19(homePaths(ctx.env).root, "drafts", `${name}-repair`);
+  rmSync8(drafts, { recursive: true, force: true });
+  mkdirSync14(drafts, { recursive: true });
+  writeFileSync13(join19(drafts, "..", "package.json"), '{ "private": true, "type": "module" }\n');
+  const draftFile = join19(drafts, "script.ts");
+  writeFileSync13(draftFile, proposal.source);
   let candidate;
   try {
     candidate = await loadScript(draftFile);
@@ -4513,7 +4816,7 @@ async function healFailedRun(ctx, h) {
   } else {
     replaceWithVersion(h.entry, proposal.source);
   }
-  rmSync7(drafts, { recursive: true, force: true });
+  rmSync8(drafts, { recursive: true, force: true });
   await writeCard(h.entry);
   ctx.err(c.dim("Finishing the failed run with the repaired script\u2026"));
   const code = await h.resume(true);
@@ -4604,9 +4907,9 @@ function holeBackend(ctx, script, hash) {
   const perRun = Number(ctx.env.REFLEX_HOLE_BUDGET_USD ?? 0.5);
   return createHoleBackend({
     llm: claudeCli,
-    cacheDir: join19(homePaths(ctx.env).root, "cache", "holes"),
+    cacheDir: join20(homePaths(ctx.env).root, "cache", "holes"),
     scope: `${script}@${hash}`,
-    ...ctx.env.REFLEX_NO_LEARN === "1" ? {} : { learnFile: join19(homePaths(ctx.env).root, "learned.json") },
+    ...ctx.env.REFLEX_NO_LEARN === "1" ? {} : { learnFile: join20(homePaths(ctx.env).root, "learned.json") },
     perRunUsd: Number.isFinite(perRun) && perRun > 0 ? perRun : 0.5
   });
 }
@@ -4646,7 +4949,7 @@ var EXIT = { ok: 0, failed: 1, aborted: 2, held: 3 };
 async function execute(ctx, entry, def, params, flags, resumeFrom, cwdOverride) {
   const mode = flags.dryRun ? "dry-run" : flags.record ? "record" : "live";
   const runId = flags.runId ?? newId("run_");
-  const journal = join19(homePaths(ctx.env).runs, `${runId}.jsonl`);
+  const journal = join20(homePaths(ctx.env).runs, `${runId}.jsonl`);
   const cwd = cwdOverride ?? findRepoRoot(ctx.cwd);
   const unmet = unmetRequirements(def.requires, ctx.cwd, ctx.env);
   if (unmet.length) {
@@ -4670,7 +4973,7 @@ async function execute(ctx, entry, def, params, flags, resumeFrom, cwdOverride) 
     error: null
   });
   const interactive = process.stdin.isTTY === true && !ctx.json && !flags.unattended;
-  const sourceHash2 = sha256(readFileSync18(entry.file));
+  const sourceHash2 = sha256(readFileSync19(entry.file));
   const result = await runScript(def, {
     cwd,
     invokedFrom: cwdOverride ? cwd : ctx.cwd,
@@ -4689,7 +4992,7 @@ async function execute(ctx, entry, def, params, flags, resumeFrom, cwdOverride) 
       mode,
       allowExternal: flags.yes === true,
       ...interactive ? { confirm: askTty } : {},
-      holes: (script, file) => ctx.env.REFLEX_NO_LLM === "1" ? void 0 : holeBackend(ctx, script, sha256(readFileSync18(file))),
+      holes: (script, file) => ctx.env.REFLEX_NO_LLM === "1" ? void 0 : holeBackend(ctx, script, sha256(readFileSync19(file))),
       print: printer(ctx, flags.verbose === true),
       depth: 1
     })
@@ -4731,7 +5034,7 @@ Re-run with --yes to allow it, or run in a terminal to confirm.` : result.error
       result,
       resume: async () => {
         const current = await loadScript(entry.file);
-        const events = parseRunJournal(readFileSync18(journal, "utf8"));
+        const events = parseRunJournal(readFileSync19(journal, "utf8"));
         return execute(
           ctx,
           entry,
@@ -4765,9 +5068,9 @@ async function runCommand(ctx, name, extra, flags) {
 }
 function findRunJournal(ctx, id) {
   const dir = homePaths(ctx.env).runs;
-  if (!existsSync18(dir)) return null;
-  const matches = readdirSync10(dir).filter((f) => f.endsWith(".jsonl") && f.startsWith(id));
-  return matches.length === 1 ? join19(dir, matches[0]) : null;
+  if (!existsSync19(dir)) return null;
+  const matches = readdirSync11(dir).filter((f) => f.endsWith(".jsonl") && f.startsWith(id));
+  return matches.length === 1 ? join20(dir, matches[0]) : null;
 }
 async function resumeRun(ctx, id, flags) {
   const file = findRunJournal(ctx, id);
@@ -4775,7 +5078,7 @@ async function resumeRun(ctx, id, flags) {
     ctx.err(`No run matches "${id}". \`rfx runs\` lists recent runs.`);
     return 1;
   }
-  const events = parseRunJournal(readFileSync18(file, "utf8"));
+  const events = parseRunJournal(readFileSync19(file, "utf8"));
   const start = events.find((e) => e.t === "start");
   const end = events.find((e) => e.t === "end");
   if (!start) {
@@ -4791,7 +5094,7 @@ async function resumeRun(ctx, id, flags) {
     ctx.err(`Script "${start.script}" no longer exists.`);
     return 1;
   }
-  const hash = sha256(readFileSync18(entry.file));
+  const hash = sha256(readFileSync19(entry.file));
   if (start.sourceHash && start.sourceHash !== hash && !flags.force) {
     ctx.err(
       "The script changed since that run. Completed steps may not line up; pass --force to resume anyway."
@@ -4872,7 +5175,7 @@ function editCommand(ctx, name) {
     ctx.out(entry.file);
     return 0;
   }
-  const r = spawnSync5(`${editor} "${entry.file}"`, { stdio: "inherit", shell: true });
+  const r = spawnSync6(`${editor} "${entry.file}"`, { stdio: "inherit", shell: true });
   return r.status ?? 0;
 }
 async function rmCommand(ctx, name, opts) {
@@ -4929,7 +5232,7 @@ function runsCommand(ctx, opts) {
 }
 
 // src/commands/sessions.ts
-import { existsSync as existsSync19, mkdirSync as mkdirSync14, rmSync as rmSync8, writeFileSync as writeFileSync13 } from "node:fs";
+import { existsSync as existsSync20, mkdirSync as mkdirSync15, rmSync as rmSync9, writeFileSync as writeFileSync14 } from "node:fs";
 import { basename as basename3 } from "node:path";
 function listSessions(ctx, opts = {}) {
   const rows = ctx.store().listSessions(opts.limit ?? 20);
@@ -5005,8 +5308,8 @@ function showSession(ctx, id) {
 }
 function pauseCapture(ctx) {
   const p = homePaths(ctx.env);
-  mkdirSync14(p.root, { recursive: true });
-  writeFileSync13(p.pausedFlag, `${(/* @__PURE__ */ new Date()).toISOString()}
+  mkdirSync15(p.root, { recursive: true });
+  writeFileSync14(p.pausedFlag, `${(/* @__PURE__ */ new Date()).toISOString()}
 `);
   ctx.out(
     ctx.json ? JSON.stringify({ paused: true }) : "Capture paused. `rfx resume` turns it back on."
@@ -5015,8 +5318,8 @@ function pauseCapture(ctx) {
 }
 function resumeCapture(ctx) {
   const p = homePaths(ctx.env);
-  const was = existsSync19(p.pausedFlag);
-  rmSync8(p.pausedFlag, { force: true });
+  const was = existsSync20(p.pausedFlag);
+  rmSync9(p.pausedFlag, { force: true });
   ctx.out(
     ctx.json ? JSON.stringify({ paused: false }) : was ? "Capture resumed." : "Capture was not paused."
   );
@@ -5038,8 +5341,8 @@ function forgetSession(ctx, id) {
 }
 
 // src/commands/tweak.ts
-import { mkdirSync as mkdirSync15, readFileSync as readFileSync19, rmSync as rmSync9, writeFileSync as writeFileSync14 } from "node:fs";
-import { join as join20 } from "node:path";
+import { mkdirSync as mkdirSync16, readFileSync as readFileSync20, rmSync as rmSync10, writeFileSync as writeFileSync15 } from "node:fs";
+import { join as join21 } from "node:path";
 async function tweakCommand(ctx, name, request, opts) {
   const found = findScript(name, ctx.cwd, ctx.env);
   if (!found) {
@@ -5065,11 +5368,11 @@ async function tweakCommand(ctx, name, request, opts) {
         )
       );
   }
-  const before = readFileSync19(entry.file, "utf8");
+  const before = readFileSync20(entry.file, "utf8");
   const def = await loadScript(entry.file);
   const was = shapeOf2(def);
   const cases = readCases(ctx, entry);
-  const drafts = join20(homePaths(ctx.env).root, "drafts", `${name}-tweak`);
+  const drafts = join21(homePaths(ctx.env).root, "drafts", `${name}-tweak`);
   const clean = (t) => t.replace(/[.\s]+$/, "");
   let feedback = "";
   let spent = 0;
@@ -5095,13 +5398,13 @@ async function tweakCommand(ctx, name, request, opts) {
       ctx.err(`Claude found nothing to change (${p.explanation || "no reason given"}).`);
       return 1;
     }
-    rmSync9(drafts, { recursive: true, force: true });
-    mkdirSync15(drafts, { recursive: true });
-    writeFileSync14(join20(drafts, "..", "package.json"), '{ "private": true, "type": "module" }\n');
-    writeFileSync14(join20(drafts, "script.ts"), p.source);
+    rmSync10(drafts, { recursive: true, force: true });
+    mkdirSync16(drafts, { recursive: true });
+    writeFileSync15(join21(drafts, "..", "package.json"), '{ "private": true, "type": "module" }\n');
+    writeFileSync15(join21(drafts, "script.ts"), p.source);
     let candidate;
     try {
-      candidate = await loadScript(join20(drafts, "script.ts"));
+      candidate = await loadScript(join21(drafts, "script.ts"));
     } catch (err) {
       feedback = `the script does not load (${clean(err.message)})`;
       continue;
@@ -5146,7 +5449,7 @@ async function tweakCommand(ctx, name, request, opts) {
       checked = `the ${cases.length} recorded run${cases.length === 1 ? "" : "s"} still do everything they did`;
     }
     replaceWithVersion(entry, p.source);
-    rmSync9(drafts, { recursive: true, force: true });
+    rmSync10(drafts, { recursive: true, force: true });
     await writeCard(entry);
     if (ctx.json) {
       ctx.out(
@@ -5165,24 +5468,24 @@ async function tweakCommand(ctx, name, request, opts) {
     ctx.err(c.dim(`  ${checked}. \`rfx rollback ${name}\` puts back the previous version.`));
     return 0;
   }
-  rmSync9(drafts, { recursive: true, force: true });
+  rmSync10(drafts, { recursive: true, force: true });
   ctx.err(`Rejected the change: ${feedback}. Nothing saved.`);
   return 1;
 }
 
 // src/triggers.ts
-import { spawnSync as spawnSync6 } from "node:child_process";
+import { spawnSync as spawnSync7 } from "node:child_process";
 import {
   appendFileSync as appendFileSync3,
   chmodSync as chmodSync2,
-  existsSync as existsSync20,
-  mkdirSync as mkdirSync16,
-  readFileSync as readFileSync20,
+  existsSync as existsSync21,
+  mkdirSync as mkdirSync17,
+  readFileSync as readFileSync21,
   realpathSync as realpathSync3,
   watch,
-  writeFileSync as writeFileSync15
+  writeFileSync as writeFileSync16
 } from "node:fs";
-import { isAbsolute as isAbsolute4, join as join21, relative as relative4, resolve as resolve5 } from "node:path";
+import { isAbsolute as isAbsolute4, join as join22, relative as relative4, resolve as resolve5 } from "node:path";
 var GIT_HOOKS = /* @__PURE__ */ new Set([
   "post-commit",
   "post-merge",
@@ -5192,19 +5495,19 @@ var GIT_HOOKS = /* @__PURE__ */ new Set([
   "pre-push"
 ]);
 function triggersFile(root) {
-  return join21(root, ".reflex", "triggers.json");
+  return join22(root, ".reflex", "triggers.json");
 }
 function readTriggers(root) {
   try {
-    const t = JSON.parse(readFileSync20(triggersFile(root), "utf8"));
+    const t = JSON.parse(readFileSync21(triggersFile(root), "utf8"));
     return Array.isArray(t.triggers) ? t.triggers : [];
   } catch {
     return [];
   }
 }
 function writeTriggers(root, triggers) {
-  mkdirSync16(join21(root, ".reflex"), { recursive: true });
-  writeFileSync15(triggersFile(root), `${JSON.stringify({ triggers }, null, 2)}
+  mkdirSync17(join22(root, ".reflex"), { recursive: true });
+  writeFileSync16(triggersFile(root), `${JSON.stringify({ triggers }, null, 2)}
 `);
 }
 function parseEvent(raw) {
@@ -5268,19 +5571,19 @@ function cronMatches(expr, d) {
 var BEGIN = "# >>> reflex (managed by `rfx on`; remove with `rfx off`)";
 var END = "# <<< reflex";
 function hooksDir(root) {
-  const r = spawnSync6("git", ["rev-parse", "--git-path", "hooks"], { cwd: root, encoding: "utf8" });
-  const p = r.status === 0 ? r.stdout.trim() : join21(".git", "hooks");
-  return isAbsolute4(p) ? p : join21(root, p);
+  const r = spawnSync7("git", ["rev-parse", "--git-path", "hooks"], { cwd: root, encoding: "utf8" });
+  const p = r.status === 0 ? r.stdout.trim() : join22(".git", "hooks");
+  return isAbsolute4(p) ? p : join22(root, p);
 }
 function installGitHook(root, hook, rfx) {
   const dir = hooksDir(root);
-  mkdirSync16(dir, { recursive: true });
-  const file = join21(dir, hook);
+  mkdirSync17(dir, { recursive: true });
+  const file = join22(dir, hook);
   const q = (s) => `"${s.replace(/\\/g, "/").replace(/"/g, '\\"')}"`;
   const block = `${BEGIN}
 ${q(process.execPath)} ${q(rfx)} trigger git:${hook} >/dev/null 2>&1 &
 ${END}`;
-  let text = existsSync20(file) ? readFileSync20(file, "utf8") : "#!/bin/sh\n";
+  let text = existsSync21(file) ? readFileSync21(file, "utf8") : "#!/bin/sh\n";
   const start = text.indexOf(BEGIN);
   if (start >= 0) {
     const end = text.indexOf(END, start);
@@ -5288,18 +5591,18 @@ ${END}`;
   } else text = `${text.replace(/\s*$/, "")}
 ${block}
 `;
-  writeFileSync15(file, text);
+  writeFileSync16(file, text);
   chmodSync2(file, 493);
   return file;
 }
 function removeGitHook(root, hook) {
-  const file = join21(hooksDir(root), hook);
-  if (!existsSync20(file)) return;
-  const text = readFileSync20(file, "utf8");
+  const file = join22(hooksDir(root), hook);
+  if (!existsSync21(file)) return;
+  const text = readFileSync21(file, "utf8");
   const start = text.indexOf(BEGIN);
   if (start < 0) return;
   const end = text.indexOf(END, start);
-  writeFileSync15(file, text.slice(0, start).replace(/\n$/, "") + text.slice(end + END.length));
+  writeFileSync16(file, text.slice(0, start).replace(/\n$/, "") + text.slice(end + END.length));
 }
 function onCommand(ctx, rawEvent, words) {
   const parsed = parseEvent(rawEvent);
@@ -5390,10 +5693,10 @@ function samePath(a, b) {
   };
   return canon(a) === canon(b);
 }
-var heldFile = (ctx) => join21(homePaths(ctx.env).root, "held.jsonl");
+var heldFile = (ctx) => join22(homePaths(ctx.env).root, "held.jsonl");
 function heldRuns(ctx) {
   try {
-    const all = readFileSync20(heldFile(ctx), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+    const all = readFileSync21(heldFile(ctx), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
     const store = ctx.store();
     return all.filter((h) => store.listRuns(200).find((r) => r.id === h.runId)?.status === "held");
   } catch {
@@ -5402,8 +5705,8 @@ function heldRuns(ctx) {
 }
 function log(ctx, entry) {
   const root = homePaths(ctx.env).root;
-  mkdirSync16(root, { recursive: true });
-  appendFileSync3(join21(root, "triggers.log"), `${JSON.stringify({ at: Date.now(), ...entry })}
+  mkdirSync17(root, { recursive: true });
+  appendFileSync3(join22(root, "triggers.log"), `${JSON.stringify({ at: Date.now(), ...entry })}
 `);
 }
 async function fire(ctx, event, opts = {}) {
@@ -5516,18 +5819,18 @@ async function watchCommand(ctx, opts) {
 
 // src/ui/command.ts
 import { spawn as spawn2 } from "node:child_process";
-import { existsSync as existsSync23 } from "node:fs";
+import { existsSync as existsSync24 } from "node:fs";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 
 // src/ui/server.ts
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { existsSync as existsSync22, mkdirSync as mkdirSync17, readFileSync as readFileSync22, rmSync as rmSync10, statSync as statSync11, writeFileSync as writeFileSync16 } from "node:fs";
+import { existsSync as existsSync23, mkdirSync as mkdirSync18, readFileSync as readFileSync23, rmSync as rmSync11, statSync as statSync11, writeFileSync as writeFileSync17 } from "node:fs";
 import { createServer } from "node:http";
-import { extname, join as join23, normalize, resolve as resolve6, sep } from "node:path";
+import { extname, join as join24, normalize, resolve as resolve6, sep } from "node:path";
 
 // src/ui/data.ts
-import { existsSync as existsSync21, readdirSync as readdirSync11, readFileSync as readFileSync21, statSync as statSync10 } from "node:fs";
-import { join as join22 } from "node:path";
+import { existsSync as existsSync22, readdirSync as readdirSync12, readFileSync as readFileSync22, statSync as statSync10 } from "node:fs";
+import { join as join23 } from "node:path";
 var DAY = 864e5;
 var journalCache = /* @__PURE__ */ new Map();
 function readRunJournal(file) {
@@ -5544,7 +5847,7 @@ function readRunJournal(file) {
   const logs = [];
   const holes2 = [];
   let durationMs = null;
-  for (const line of readFileSync21(file, "utf8").split("\n")) {
+  for (const line of readFileSync22(file, "utf8").split("\n")) {
     if (!line) continue;
     let e;
     try {
@@ -5650,7 +5953,7 @@ function runSaving(run4, base) {
 }
 function cardOf(entry) {
   try {
-    const c2 = JSON.parse(readFileSync21(join22(entry.dir, "card.json"), "utf8"));
+    const c2 = JSON.parse(readFileSync22(join23(entry.dir, "card.json"), "utf8"));
     return {
       effects: c2.effects ?? [],
       params: (c2.params ?? []).map(({ name, type, required, description }) => ({
@@ -5666,7 +5969,7 @@ function cardOf(entry) {
 }
 var count = (dir, re) => {
   try {
-    return readdirSync11(dir).filter((f) => re.test(f)).length;
+    return readdirSync12(dir).filter((f) => re.test(f)).length;
   } catch {
     return 0;
   }
@@ -5685,7 +5988,7 @@ function library(ctx) {
     }
     let source = "";
     try {
-      source = readFileSync21(e.file, "utf8");
+      source = readFileSync22(e.file, "utf8");
     } catch {
     }
     return {
@@ -5694,8 +5997,8 @@ function library(ctx) {
       description: e.description,
       ...cardOf(e),
       holes: holeNames(source),
-      versions: count(join22(e.dir, "versions"), /\.ts$/) + 1,
-      cases: count(join22(e.dir, "tests"), /\.json$/),
+      versions: count(join23(e.dir, "versions"), /\.ts$/) + 1,
+      cases: count(join23(e.dir, "tests"), /\.json$/),
       runs: runs2.length,
       okRuns: runs2.filter((r) => r.status === "ok").length,
       lastRun: runs2[0]?.startedAt ?? null,
@@ -5859,13 +6162,13 @@ function settings(ctx) {
   };
   const dir = (d) => {
     try {
-      return readdirSync11(d).reduce((a, f) => a + size(join22(d, f)), 0);
+      return readdirSync12(d).reduce((a, f) => a + size(join23(d, f)), 0);
     } catch {
       return 0;
     }
   };
   return {
-    capturePaused: existsSync21(p.pausedFlag),
+    capturePaused: existsSync22(p.pausedFlag),
     home: p.root,
     dataBytes: size(p.db) + dir(p.journal) + dir(p.runs),
     builtins: listBuiltins(ctx.env).map((b) => ({ name: b.name, on: builtinEnabled(b.name, s) })),
@@ -5874,7 +6177,7 @@ function settings(ctx) {
       event: t.event,
       script: t.script
     })),
-    reflexignore: existsSync21(join22(ctx.cwd, ".reflexignore")),
+    reflexignore: existsSync22(join23(ctx.cwd, ".reflexignore")),
     pricesAsOf: PRICES_AS_OF
   };
 }
@@ -6022,15 +6325,15 @@ function serveStatic(res, dir, pathname, token, method) {
     return send(res, 400, "Bad path");
   }
   if (rel.includes("\0")) return send(res, 400, "Bad path");
-  const file = normalize(join23(dir, rel));
+  const file = normalize(join24(dir, rel));
   if (file !== dir && !file.startsWith(dir + sep)) return send(res, 403, "Forbidden");
   let target = file;
-  if (!existsSync22(target) || statSync11(target).isDirectory()) {
+  if (!existsSync23(target) || statSync11(target).isDirectory()) {
     if (extname(rel)) return send(res, 404, "Not found");
-    target = join23(dir, "index.html");
+    target = join24(dir, "index.html");
   }
-  if (!existsSync22(target)) return send(res, 503, "The dashboard is not built. Run `pnpm bundle`.");
-  let content = readFileSync22(target);
+  if (!existsSync23(target)) return send(res, 503, "The dashboard is not built. Run `pnpm bundle`.");
+  let content = readFileSync23(target);
   const type = TYPES[extname(target)] ?? "application/octet-stream";
   if (target.endsWith("index.html"))
     content = Buffer.from(
@@ -6080,10 +6383,10 @@ async function api(ctx, req, res, url, method) {
     if (typeof input.paused !== "boolean")
       return json(res, 400, { error: "paused must be true or false" });
     if (input.paused) {
-      mkdirSync17(paths.root, { recursive: true });
-      writeFileSync16(paths.pausedFlag, `${(/* @__PURE__ */ new Date()).toISOString()}
+      mkdirSync18(paths.root, { recursive: true });
+      writeFileSync17(paths.pausedFlag, `${(/* @__PURE__ */ new Date()).toISOString()}
 `);
-    } else rmSync10(paths.pausedFlag, { force: true });
+    } else rmSync11(paths.pausedFlag, { force: true });
     return json(res, 200, settings(ctx));
   }
   if (p === "/api/builtins") {
@@ -6109,11 +6412,11 @@ async function api(ctx, req, res, url, method) {
 
 // src/ui/command.ts
 function uiDir(env) {
-  if (env.REFLEX_UI_DIR) return existsSync23(env.REFLEX_UI_DIR) ? env.REFLEX_UI_DIR : null;
+  if (env.REFLEX_UI_DIR) return existsSync24(env.REFLEX_UI_DIR) ? env.REFLEX_UI_DIR : null;
   for (const rel of ["./ui", "../../../plugin/dist/ui"])
     try {
       const p = fileURLToPath3(new URL(rel, import.meta.url));
-      if (existsSync23(p)) return p;
+      if (existsSync24(p)) return p;
     } catch {
     }
   return null;
@@ -6223,11 +6526,7 @@ function buildProgram(make, setExit) {
       (ctx, episode, o) => saveCommand(ctx, episode, o)
     )
   );
-  program.command("import").description("read past Claude Code sessions on this machine and suggest scripts for repeats").option("--days <n>", "how far back to look (Claude Code keeps 30 days by default)", "30").option("--here", "only sessions in this repository").option("--active", "include sessions used in the last 10 minutes").option("--dry-run", "count what would be imported, change nothing").action(
-    wrap2(
-      (ctx, o) => importCommand(ctx, o)
-    )
-  );
+  program.command("import").description("read past Claude Code sessions on this machine and suggest scripts for repeats").option("--days <n>", "how far back to look (Claude Code keeps 30 days by default)", "30").option("--here", "only sessions in this repository").option("--active", "include sessions used in the last 10 minutes").option("--dry-run", "count what would be imported, change nothing").option("--never", "import nothing, and stop offering it").action(wrap2((ctx, o) => importCommand(ctx, o)));
   program.command("prompt <words...>").description(
     'route a prompt typed as "rfx <task>" inside Claude Code (used by the prompt hook)'
   ).option("--session <id>", 'Claude Code session, for "rfx yes" confirmations').option("--no-llm", "do not ask Claude for missing parameters").action(

@@ -12,6 +12,7 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { importOffer } from '@reflex/capture/offer';
 import { homePaths, INTERNAL_ENV } from '@reflex/core/home';
 import {
   claudeCli,
@@ -388,5 +389,8 @@ export async function doctor(
       if (ch.fix && ch.status !== 'pass') ctx.out(`      ${c.dim(`fix: ${ch.fix}`)}`);
     }
   }
-  return checks.some((ch) => ch.status === 'fail') ? 1 : 0;
+  const failed = checks.some((ch) => ch.status === 'fail');
+  const offer = failed || ctx.json ? null : importOffer(ctx.env);
+  if (offer) ctx.out(`\n${c.bold('Next:')} ${offer}`);
+  return failed ? 1 : 0;
 }

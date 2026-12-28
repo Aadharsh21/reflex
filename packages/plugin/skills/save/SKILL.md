@@ -12,4 +12,4 @@ Save the most recent task in this repository as a Reflex script.
    - If the user gave a name (`$ARGUMENTS` is not empty): `node "${CLAUDE_PLUGIN_ROOT}/dist/rfx.mjs" save --name $ARGUMENTS`
    - Otherwise: `node "${CLAUDE_PLUGIN_ROOT}/dist/rfx.mjs" save`
 2. Report the result in two or three lines: whether it was saved and verified, the script name, its parameters, and the "Run it" line from the output.
-3. If the output says "Not saved", show the reason and the mismatches as printed. Do not write or edit the script by hand, and do not retry with different flags unless the user asks.
+3. If the output says "Not saved", show the reason, the "Blocked by" step and the "Try" line as printed. Do not write or edit the script by hand, and do not retry with different flags unless the user asks.

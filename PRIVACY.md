@@ -10,7 +10,7 @@ Once installed, Reflex records Claude Code sessions so that it can turn repeated
 - the tool calls Claude makes, such as commands, file reads, edits, searches and web requests, with their output
 - the folder, the git commit and the time
 
-`rfx import`, which runs only when you type it, reads the past sessions Claude Code already keeps on your machine and records the same things from them.
+`rfx import`, which runs only when you type it, reads the past sessions Claude Code already keeps on your machine and records the same things from them. After a fresh install Reflex offers it a few times. The offer itself reads nothing, and `rfx import --never` ends it.
 
 These recordings can contain personal data if your prompts, files or command output do. Known kinds of secrets, such as API keys, tokens and passwords, are removed before anything is written. That catches common formats, not every possible secret.
 

@@ -211,10 +211,16 @@ describe('repeat compilation on fixture pairs', () => {
     expect(r.excluded.map((e) => e.sessionId)).toEqual(['c']);
     expect(r.notes.join()).toMatch(/1 run\(s\) took different steps/);
     const refused = compileCluster([tag('a', 'v1.0.0', 1000), odd]);
-    expect(refused).toEqual({ ok: false, reason: expect.stringMatching(/did different steps/) });
+    expect(refused).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/did different steps/),
+      cause: 'different-steps',
+      step: 'git push origin v1.0.0 (only some of the runs did this)',
+    });
     expect(compileCluster([odd])).toEqual({
       ok: false,
       reason: expect.stringMatching(/at least two/),
+      cause: 'one-run',
     });
   });
 });

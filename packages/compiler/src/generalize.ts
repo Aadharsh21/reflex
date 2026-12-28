@@ -25,12 +25,13 @@ import type {
   Extraction,
   GrepStep,
   Part,
+  Refusal,
   ScriptPlan,
   StepPlan,
   Template,
   Transform,
 } from './plan.ts';
-import { lit } from './plan.ts';
+import { describeStep, lit } from './plan.ts';
 import { salientTokens } from './prune.ts';
 
 /**
@@ -450,9 +451,7 @@ export function ownWords(episodes: Episode[]): string[] {
   );
 }
 
-export type PlanResult =
-  | { ok: true; plan: ScriptPlan; warnings: string[] }
-  | { ok: false; reason: string };
+export type PlanResult = { ok: true; plan: ScriptPlan; warnings: string[] } | Refusal;
 
 const UNSUPPORTED: Record<string, string> = {
   mcp: 'an MCP tool',
@@ -526,6 +525,8 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
     return {
       ok: false,
       reason: `This task uses ${UNSUPPORTED[blocker.kind]} (${blocker.tool}), which Reflex cannot turn into a script yet.`,
+      cause: blocker.kind === 'mcp' || blocker.kind === 'web' ? blocker.kind : 'tool',
+      step: `step ${recorded.indexOf(blocker) + 1} of ${recorded.length}, ${describeStep(blocker)}`,
     };
   const changes = recorded.filter(
     (a) =>
@@ -538,12 +539,14 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
       ok: false,
       reason:
         'This task is mostly judgment (the result was an answer, not changes); a script would not save much.',
+      cause: 'judgment',
     };
   }
   if (recorded.length === 0)
     return {
       ok: false,
       reason: 'Nothing in this task changed anything or produced output worth replaying.',
+      cause: 'nothing-to-replay',
     };
 
   const prompts = ep.prompts.join('\n');
@@ -1030,6 +1033,8 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
       ok: false,
       reason:
         'This task is mostly judgment (most of its output had to be written fresh); a script would not save much.',
+      cause: 'judgment',
+      step: `the ${live.find((b) => b.kind === 'judgment')!.judgment!.purpose}`,
     };
   }
 

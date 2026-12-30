@@ -8,6 +8,7 @@ import {
   classifyShell,
   createdRef,
   folderAliases,
+  inlineCode,
   maxEffect,
   needsConfirmation,
   newId,
@@ -15,9 +16,11 @@ import {
   powerShellUsesNetwork,
   quoteArg,
   quotePs,
+  readCode,
   sha256,
   tryParseBash,
-  usesNetwork
+  usesNetwork,
+  withoutKeywords
 } from "./rfx-shared3.mjs";
 
 // ../verifier/src/sandbox.ts
@@ -183,7 +186,7 @@ function diffDigests(a, b) {
 // ../runtime/src/runner.ts
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawnSync as spawnSync2 } from "node:child_process";
-import { appendFileSync, mkdirSync as mkdirSync2 } from "node:fs";
+import { appendFileSync, existsSync as existsSync3, mkdirSync as mkdirSync2 } from "node:fs";
 import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname as dirname3, isAbsolute, relative as relative2, resolve, sep as sep2 } from "node:path";
 
@@ -251,6 +254,150 @@ function matchesAny(path, globs) {
     if (g.regex.test(norm)) matched = !g.negated;
   }
   return matched;
+}
+
+// ../core/src/path-args.ts
+var TAKES_NAMES = /^(?:xargs|parallel|read|mapfile|readarray|eval|source|\.|cpio|tar|rsync|pax)$/;
+var value = (text) => ({ text });
+function textPositions(args, optionText, takesValue) {
+  const out = /* @__PURE__ */ new Set();
+  let i = 1;
+  let given = false;
+  let operand = -1;
+  for (; i < args.length; i++) {
+    const a = args[i];
+    if (optionText.test(a)) {
+      given = true;
+      out.add(++i);
+    } else if (takesValue?.test(a)) i++;
+    else if (a === "--") {
+      if (operand === -1) operand = i + 1;
+      break;
+    } else if (!a.startsWith("-") && a !== "" && operand === -1) operand = i;
+  }
+  if (!given && takesValue && operand !== -1) out.add(operand);
+  return out;
+}
+function sedWrites(script) {
+  return script.split(/[\n;]/).flatMap((s) => [
+    /^\s*(?:[\d,$~+! ]|\/[^/]*\/|\{)*[wW]\s+(\S+)/.exec(s)?.[1],
+    /s([/|#,@:!]).*?\1.*?\1[gpiIm0-9]*w\s+(\S+)/.exec(s)?.[2]
+  ]).filter((f) => f !== void 0);
+}
+function ofCommand(args, printsText) {
+  const all = (skip) => args.filter((_, i) => !skip.has(i)).map(value);
+  const name = args[0] ?? "";
+  if (name === "echo" || name === "printf") return printsText ? [] : args.map(value);
+  if (/^(?:[ef]?grep|rg)$/.test(name))
+    return all(
+      textPositions(args, /^(?:-[a-zA-Z]*e|--regexp)$/, /^(?:-[ABCmgtf]|--(?:glob|type|file))$/)
+    );
+  if (name === "git" && args[1] === "grep")
+    return all(new Set([...textPositions(args.slice(1), /^-e$/, /^-[ABC]$/)].map((i) => i + 1)));
+  if (name === "git" && (args[1] === "commit" || args[1] === "tag"))
+    return all(textPositions(args, /^(?:-[a-zA-Z]*m|--message)$/, null));
+  if (name === "sed") {
+    const text = textPositions(args, /^(?:-[nErsuz]*e|--expression)$/, /^(?:-f|-l|--file)$/);
+    return [...all(text), ...[...text].flatMap((i) => sedWrites(args[i] ?? "")).map(value)];
+  }
+  if (name === "awk") {
+    const text = textPositions(args, /^$/, /^(?:-F|-v|-f)$/);
+    return [...text].some((i) => /[<>]|getline/.test(args[i] ?? "")) ? args.map(value) : all(text);
+  }
+  if (name === "jq") {
+    const text = args.flatMap((a, i) => /^--arg(?:json)?$/.test(a) ? [i + 1, i + 2] : []);
+    return all(new Set(text));
+  }
+  const code = inlineCode(args);
+  const reading = code?.code ? readCode(code.code, code.language) : null;
+  if (reading)
+    return [
+      ...all(/* @__PURE__ */ new Set([code.index])),
+      ...reading.absolute.map((a) => a.used ? { text: a.text } : { text: a.text, maybe: true })
+    ];
+  return args.map(value);
+}
+function ofList(list, names) {
+  return list.items.flatMap(
+    ({ pipeline }) => pipeline.commands.flatMap((cmd, i) => {
+      const after = pipeline.commands.slice(i + 1);
+      const piped = after.some(
+        (c) => c.type !== "command" || !/^(?:tee|cat)$/.test(argv(c)[0] ?? "")
+      );
+      const redirects = cmd.redirects.flatMap((r) => [value(r.target.value)]);
+      if (cmd.type !== "command") return [...ofList(cmd.body, names || piped), ...redirects];
+      return [...ofSimple(cmd, !names && !piped), ...redirects];
+    })
+  );
+}
+function ofSimple(cmd, printsText) {
+  const inner = [...cmd.assignments, ...cmd.words, ...cmd.redirects.map((r) => r.target)].flatMap(
+    (w) => w.substitutions.flatMap((s) => ofList(s, true))
+  );
+  const heredoc = cmd.redirects.find((r) => r.heredoc)?.heredoc;
+  const args = withoutKeywords(argv(cmd)) ?? argv(cmd);
+  const code = heredoc ? inlineCode(args) : null;
+  const reading = code && code.code === null ? readCode(heredoc.body, code.language) : null;
+  return [
+    ...cmd.assignments.map((w) => value(w.value.replace(/^\w+=/, ""))),
+    ...ofCommand(args, printsText),
+    ...(reading?.absolute ?? []).map(
+      (a) => a.used ? { text: a.text } : { text: a.text, maybe: true }
+    ),
+    ...inner
+  ];
+}
+function commandNames(list) {
+  return list.items.flatMap(
+    ({ pipeline }) => pipeline.commands.flatMap(
+      (c) => c.type === "command" ? [(withoutKeywords(argv(c)) ?? [])[0] ?? ""] : commandNames(c.body)
+    )
+  );
+}
+var PS_WRITES_TEXT = /^(?:add-content|ac|set-content|sc)$/i;
+var PS_PRINTS = /^(?:write-output|echo|write|write-host)$/i;
+function ofPowerShell(args, last) {
+  const name = args[0] ?? "";
+  if (PS_PRINTS.test(name)) return last ? [] : args.map(value);
+  if (!PS_WRITES_TEXT.test(name)) return args.map(value);
+  const named = args.findIndex((a) => /^-value$/i.test(a));
+  if (named !== -1) return args.filter((_, i) => i !== named + 1).map(value);
+  const free = [];
+  let path = false;
+  for (let i = 1; i < args.length; i++) {
+    if (/^-(?:path|literalpath)$/i.test(args[i])) path = true;
+    if (/^-(?:nonewline|force|passthru)$/i.test(args[i])) continue;
+    if (/^-[a-z]/i.test(args[i])) i++;
+    else free.push(i);
+  }
+  const text = free[path ? 0 : 1];
+  return args.filter((_, i) => i !== text).map(value);
+}
+function pathArgs(command, shell = "bash") {
+  if (shell === "powershell") {
+    const list2 = parsePowerShell(command);
+    if (list2)
+      return list2.items.flatMap(
+        (i) => i.commands.flatMap((c, k) => [
+          ...ofPowerShell(
+            c.words.map((w) => w.value),
+            k === i.commands.length - 1
+          ),
+          ...c.redirects.flatMap((r) => r.target ? [value(r.target.value)] : [])
+        ])
+      );
+    const q = `'(?:[^']|'')*'`;
+    const swaps = new RegExp(`(-[ci]?replace\\s+|\\.Replace\\(\\s*)${q}\\s*,\\s*${q}`, "gi");
+    const rest = command.replace(swaps, "$1");
+    return [...rest.matchAll(/(?:^|[\s'"(,])([^\s'"();,|&]+)/g)].map((m) => value(m[1]));
+  }
+  const list = tryParseBash(command);
+  if (!list)
+    return [...command.matchAll(/(?:^|[\s'"(>])([^\s'";|&()<>]+)/g)].map((m) => value(m[1]));
+  return ofList(
+    list,
+    commandNames(list).some((n) => TAKES_NAMES.test(n))
+  );
 }
 
 // ../runtime/src/runner.ts
@@ -359,15 +506,15 @@ function findBash(env = process.env, platform = process.platform) {
   if (env === process.env && platform === process.platform) cachedBash = found;
   return found;
 }
-function toShellWords(value) {
-  if (Array.isArray(value)) return value.map((v) => toShellWords(v)).join(" ");
-  if (value === null || value === void 0) {
+function toShellWords(value2) {
+  if (Array.isArray(value2)) return value2.map((v) => toShellWords(v)).join(" ");
+  if (value2 === null || value2 === void 0) {
     throw new TypeError("sh: cannot interpolate null or undefined");
   }
-  if (typeof value === "object" && "stdout" in value && typeof value.stdout === "string") {
-    return quoteArg(value.stdout.trim());
+  if (typeof value2 === "object" && "stdout" in value2 && typeof value2.stdout === "string") {
+    return quoteArg(value2.stdout.trim());
   }
-  return quoteArg(String(value));
+  return quoteArg(String(value2));
 }
 function buildCommand(strings, values) {
   let cmd = strings[0] ?? "";
@@ -441,14 +588,14 @@ function findPowerShell(env = process.env, platform = process.platform) {
   if (env === process.env && platform === process.platform) cachedPs = found;
   return found;
 }
-function toPowerShellWords(value) {
-  if (Array.isArray(value)) return value.map((v) => toPowerShellWords(v)).join(" ");
-  if (value === null || value === void 0)
+function toPowerShellWords(value2) {
+  if (Array.isArray(value2)) return value2.map((v) => toPowerShellWords(v)).join(" ");
+  if (value2 === null || value2 === void 0)
     throw new TypeError("ps: cannot interpolate null or undefined");
-  if (typeof value === "object" && "stdout" in value && typeof value.stdout === "string") {
-    return quotePs(value.stdout.trim());
+  if (typeof value2 === "object" && "stdout" in value2 && typeof value2.stdout === "string") {
+    return quotePs(value2.stdout.trim());
   }
-  return quotePs(String(value));
+  return quotePs(String(value2));
 }
 function buildPowerShell(strings, values) {
   let cmd = strings[0] ?? "";
@@ -859,7 +1006,7 @@ async function runScript(def, opts) {
       },
       void 0
     ),
-    writeJson: (p, value) => fs.write(p, `${JSON.stringify(value, null, 2)}
+    writeJson: (p, value2) => fs.write(p, `${JSON.stringify(value2, null, 2)}
 `),
     append: (p, content) => fsOp(
       writeEffect(p),
@@ -1192,26 +1339,10 @@ function namesConfined(command, folders) {
 function pathsOutside(command, root, shell = "bash") {
   const inside = folderSpellings(root).map((r) => r.replace(/\\/g, "/"));
   const absolute = /^(?:[A-Za-z]:[\\/]|\/|~(?:[\\/]|$)|\$HOME(?:[\\/]|$)|\$env:\w+[\\/])/;
-  let args;
-  if (shell === "powershell") {
-    const list = parsePowerShell(command);
-    args = list ? list.items.flatMap(
-      (i) => i.commands.flatMap((c) => [
-        ...c.words.map((w) => w.value),
-        ...c.redirects.flatMap((r) => r.target ? [r.target.value] : [])
-      ])
-    ) : [...command.matchAll(/(?:^|[\s'"(,])([^\s'"();,|&]+)/g)].map((m) => m[1]);
-  } else {
-    const list = tryParseBash(command);
-    args = list ? allCommands(list).flatMap((c) => [
-      ...c.assignments.map((w) => w.value.replace(/^\w+=/, "")),
-      ...c.words.map((w) => w.value),
-      ...c.redirects.map((r) => r.target.value)
-    ]) : [...command.matchAll(/(?:^|[\s'"(>])([^\s'";|&()<>]+)/g)].map((m) => m[1]);
-  }
   const out = [];
-  for (const a of args) {
+  for (const { text: a, maybe } of pathArgs(command, shell)) {
     if (!absolute.test(a)) continue;
+    if (maybe && /^\/[^/]/.test(a) && !existsSync3(`/${a.split("/")[1]}`)) continue;
     const p = a.toLowerCase().replace(/\\/g, "/");
     if (/^\/dev\/(?:null|stdout|stderr|stdin|tty)$/.test(p)) continue;
     if (inside.some((r) => p === r || p.startsWith(`${r}/`))) continue;
@@ -1327,7 +1458,10 @@ async function verify(input) {
         sandbox: a.kind
       };
     };
+    const notRun = (o) => `the run cannot be reproduced in the sandbox: \`${o.detail.slice(0, 120)}\` was replayed from its recording, not run (Reflex cannot tell what it does), so its result is unknown`;
     if (ref.status !== "ok") {
+      const cause = ref.ops.find((o) => o.outcome === "replayed" && o.effect === "unknown");
+      if (cause) return finish("inconclusive", [notRun(cause)], externalRan(ref), 0);
       return finish(
         "inconclusive",
         [`the recorded steps do not replay from the start commit: ${ref.error ?? ref.status}`],
@@ -1339,15 +1473,7 @@ async function verify(input) {
       const unreproduced = ref.ops.find(
         (o) => (o.kind === "sh" || o.kind === "ps") && o.outcome === "replayed" && o.effect !== "external"
       );
-      if (unreproduced)
-        return finish(
-          "inconclusive",
-          [
-            `the run cannot be reproduced in the sandbox: \`${unreproduced.detail.slice(0, 120)}\` was replayed from its recording, not run (Reflex cannot tell what it does), so its result is unknown`
-          ],
-          externalRan(ref),
-          0
-        );
+      if (unreproduced) return finish("inconclusive", [notRun(unreproduced)], externalRan(ref), 0);
     }
     const cand = await runScript(input.candidate, {
       cwd: b.dir,

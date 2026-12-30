@@ -1,4 +1,12 @@
-import { allCommands, argv, type CommandList, type SimpleCommand, tryParseBash } from './bash.ts';
+import {
+  allCommands,
+  argv,
+  type CommandList,
+  type SimpleCommand,
+  tryParseBash,
+  type Word,
+} from './bash.ts';
+import { inlineCode, readCode } from './inline-code.ts';
 
 /**
  * Effect classes, from harmless to dangerous.
@@ -595,7 +603,16 @@ const goTool: Rule = (args) => {
   if (['version', 'env', 'list', 'doc', 'vet', 'help'].includes(s)) return 'read';
   return 'local-write';
 };
+const LOCAL_CODE = 'code that only works on local files';
+/** `node -e '...'` or `python3 -c '...'` whose code only works on local files, or null. */
+const localCode = (args: string[]): [EffectClass, string] | null => {
+  const code = inlineCode(args)?.code;
+  const reading = code ? readCode(code, args[0] === 'node' ? 'node' : 'python') : null;
+  return reading && [reading.effect, LOCAL_CODE];
+};
 const python: Rule = (args) => {
+  const code = localCode(['python', ...args]);
+  if (code) return code;
   if (has(args, '--version', '-V')) return 'read';
   const m = args.indexOf('-m');
   if (m !== -1) {
@@ -608,12 +625,12 @@ const python: Rule = (args) => {
   return ['unknown', 'runs arbitrary code'];
 };
 const node: Rule = (args) =>
-  has(args, '--version', '-v', '--help', '-h')
+  args.length === 1 && has(args, '--version', '-v', '--help', '-h')
     ? 'read'
     : // Node's built-in test runner, classed like every other test runner (vitest, pytest).
       args[0] === '--test'
       ? 'local-write'
-      : ['unknown', 'runs arbitrary code'];
+      : (localCode(['node', ...args]) ?? ['unknown', 'runs arbitrary code']);
 const testRunner: Rule = (args) =>
   has(args, '--version', '--help', '--list', '--listTests') ? 'read' : 'local-write';
 const gem: Rule = (args) => {
@@ -727,7 +744,7 @@ const TABLE: Record<string, Rule> = {
       : sub(a) === 'fmt'
         ? 'local-write'
         : ['unknown', 'runs arbitrary code'],
-  ruby: node,
+  ruby: (a) => (has(a, '--version', '-v') ? 'read' : ['unknown', 'runs arbitrary code']),
   vitest: testRunner,
   jest: testRunner,
   mocha: testRunner,
@@ -837,14 +854,13 @@ function redirectEffect(cmd: SimpleCommand): EffectClass {
   return e;
 }
 
-/** Classify a parsed command list: the most dangerous command decides. */
 /**
  * The command inside loop and branch syntax, which the reader splits at `;`: `do echo x` is
  * `echo x`, `if git diff --quiet` is `git diff --quiet`. Null for syntax that runs nothing on
  * its own (`for f in a b`, `done`, `fi`, `else`). Words are only stripped from the front, so
  * what is left is classified like any other command.
  */
-function withoutKeywords(args: string[]): string[] | null {
+export function withoutKeywords(args: string[]): string[] | null {
   let rest = args;
   while (rest.length && /^(?:do|then|else|elif|if|while|until|!|\{)$/.test(rest[0]!))
     rest = rest.slice(1);
@@ -859,6 +875,66 @@ function withoutKeywords(args: string[]): string[] | null {
   return rest;
 }
 
+/** Loop variables whose every value is written out: `for l in en es de` gives `l` those three. */
+function loopValues(list: CommandList): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const cmd of allCommands(list)) {
+    const [first, name, , ...values] = cmd.words;
+    if (first?.value !== 'for' || !name) continue;
+    const plain = values.every((w) => !w.expands && /^[\w./-]+$/.test(w.value));
+    // Used by two loops: the values of either could be meant.
+    out.set(name.value, plain && !out.has(name.value) ? values.map((w) => w.value) : []);
+  }
+  return out;
+}
+
+/** Text the shell fills in before the program sees it, with every value it can have (or null). */
+function expansions(w: Word, loops: Map<string, string[]>): string[] | null {
+  if (!w.expands) return [w.value];
+  if (w.substitutions.length > 0) return null;
+  let out = [w.value];
+  for (const [name, values] of loops) {
+    const use = new RegExp(`\\$(?:${name}(?![A-Za-z0-9_])|\\{${name}\\})`, 'g');
+    if (use.test(w.value)) out = out.flatMap((t) => values.map((v) => t.replace(use, v)));
+    if (out.length === 0 || out.length > 200) return null;
+  }
+  return out.some((t) => /\$[\w{(@*#?!$-]/.test(t)) ? null : out;
+}
+
+/**
+ * Code given to `node` or `python` where the plain arguments do not show it: in a heredoc, or
+ * in double quotes, where the shell fills in variables first.
+ */
+function codeEffect(
+  cmd: SimpleCommand,
+  args: string[],
+  list: CommandList,
+): [EffectClass, string] | null {
+  const found = inlineCode(args);
+  if (!found) return null;
+  const arbitrary: [EffectClass, string] = ['unknown', 'runs arbitrary code'];
+  const word = cmd.words.slice(cmd.words.length - args.length)[found.index];
+  // Behind another program (`sudo node -e ...`, `xargs node -e ...`) that program's rule decides.
+  if (!/^(?:node|python3?|py)$/.test(head(args[0]!))) return word?.expands ? arbitrary : null;
+  let texts: string[] | null;
+  if (found.code === null) {
+    const doc = cmd.redirects.filter((r) => r.op.startsWith('<'));
+    const body = doc[0]?.heredoc;
+    texts =
+      doc.length === 1 && body && (body.quoted || !/[$`\\]/.test(body.body)) ? [body.body] : null;
+  } else {
+    texts = word ? expansions(word, loopValues(list)) : null;
+  }
+  let effect: EffectClass = 'read';
+  for (const text of texts ?? [null]) {
+    const reading = text === null ? null : readCode(text, found.language);
+    if (!reading) return arbitrary;
+    effect = maxEffect(effect, reading.effect);
+  }
+  return [effect, LOCAL_CODE];
+}
+
+/** Classify a parsed command list: the most dangerous command decides. */
 export function classifyList(list: CommandList): ShellEffect {
   const commands: CommandEffect[] = [];
   let effect: EffectClass = 'pure';
@@ -870,6 +946,7 @@ export function classifyList(list: CommandList): ShellEffect {
         : args.length
           ? classifyArgv(args)
           : (['pure', 'assignment only'] as [EffectClass, string]);
+    if (args) [e, reason] = codeEffect(cmd, args, list) ?? [e, reason];
     const re = redirectEffect(cmd);
     if (re !== 'pure' && maxEffect(e, re) !== e) {
       e = re;

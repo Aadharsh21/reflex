@@ -1,13 +1,15 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseBash, quoteArg, tryParseBash } from '@reflex/core/bash';
+import { allCommands, argv, parseBash, quoteArg, tryParseBash } from '@reflex/core/bash';
 import { EFFECT_ORDER, type EffectClass } from '@reflex/core/effects';
+import { inlineCode } from '@reflex/core/inline-code';
 import type { Action, EditHunk, Episode } from '@reflex/core/ir';
 import { textOf } from '@reflex/core/journal';
 import {
   canonicalPowerShell,
   classifyScript,
+  type PsWord,
   parsePowerShell,
   quotePs,
 } from '@reflex/core/powershell';
@@ -25,6 +27,7 @@ import type {
   Extraction,
   GrepStep,
   Part,
+  PathPart,
   Refusal,
   ScriptPlan,
   StepPlan,
@@ -247,6 +250,20 @@ export function bumpVersion(v: string, part: 'patch' | 'minor' | 'major'): strin
   return `${prefix}${maj}.${min}.${pat + 1}`;
 }
 
+/** Each part of a path as a JavaScript replacement, used here and written into scripts. */
+export const PATH_PARTS: Record<PathPart, RegExp> = {
+  folder: /\/[^/]*$/,
+  'no-ext': /\.\w+$/,
+  route: /^[^/]*\/|\.\w+$/g,
+  stem: /^.*\/|\.\w+$/g,
+};
+const FILE_PATH = /^(?:[\w@.-]+\/)+[\w@.-]*\w\.[A-Za-z]\w*$/;
+
+/** A part of a file path, or null when `v` is not a relative path to a file with an extension. */
+export function pathPart(part: PathPart, v: string): string | null {
+  return FILE_PATH.test(v) ? v.replace(PATH_PARTS[part], '') : null;
+}
+
 function applyTransform(t: Transform, v: string): string {
   switch (t) {
     case 'lower':
@@ -255,6 +272,11 @@ function applyTransform(t: Transform, v: string): string {
       return v.toUpperCase();
     case 'capitalize':
       return v.charAt(0).toUpperCase() + v.slice(1);
+    case 'folder':
+    case 'no-ext':
+    case 'route':
+    case 'stem':
+      return pathPart(t, v) ?? v;
     case 'regex-escape':
       return v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     default:
@@ -629,6 +651,31 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
             value: v,
             kind: 'derived',
             name: `${p.name}${t === 'lower' ? 'Lower' : t === 'upper' ? 'Upper' : 'Cap'}`,
+            derived: { of: p.id, transform: t },
+          });
+      }
+    }
+
+    // Parts of a typed path: `mkdir -p docs/guides` and the address `/docs/guides/setup` for
+    // `docs/guides/setup.md`. One word (`docs`, `setup`) could mean anything else, so it stays.
+    const made = kept.flatMap((a) =>
+      argvLists(a).flatMap((argv) => (argv[0] === 'mkdir' ? argv.slice(1) : [])),
+    );
+    for (const p of bindings.filter((b) => b.kind === 'param')) {
+      for (const t of ['folder', 'no-ext', 'route'] as const) {
+        const v = pathPart(t, p.value);
+        if (!v?.includes('/') || bindings.some((b) => b.value === v)) continue;
+        const written =
+          t === 'folder'
+            ? made.includes(v)
+            : allInputs.some(({ text }) =>
+                new RegExp(`(?<![\\w./-])/${escapeRe(v)}(?![\\w./-])`).test(text),
+              );
+        if (written)
+          add({
+            value: v,
+            kind: 'derived',
+            name: `${p.name}Part`,
             derived: { of: p.id, transform: t },
           });
       }
@@ -1132,6 +1179,39 @@ function powerShellTemplate(command: string, bindings: Binding[]): Template {
   const filled = out
     .map((p) => ('ref' in p ? quotePs(bindings.find((b) => b.id === p.ref)?.value ?? '') : p.lit))
     .join('');
+  if (canonicalPowerShell(filled) === canonicalPowerShell(command)) return out;
+  const heads = new Set(list.items.flatMap((i) => i.commands.map((c) => c.words[0])));
+  return singleQuoted(
+    command,
+    words.filter((w) => !w.expands && !heads.has(w)),
+    bindings,
+  );
+}
+
+/**
+ * The same command with each word that holds a value as one single-quoted string, for words that
+ * start with the value: `Add-Content _redirects '/api /v2/api 301'`.
+ */
+function singleQuoted(command: string, words: PsWord[], bindings: Binding[]): Template {
+  const out: Part[] = [];
+  let pos = 0;
+  for (const w of words) {
+    const parts = substitute(w.value, bindings);
+    if (!parts.some((p) => 'ref' in p)) continue;
+    out.push({ lit: `${command.slice(pos, w.start)}'` });
+    for (const p of parts)
+      out.push(
+        'ref' in p ? { ref: p.ref, raw: true, quote: "'" } : { lit: p.lit.replace(/'/g, "''") },
+      );
+    out.push({ lit: "'" });
+    pos = w.end;
+  }
+  out.push({ lit: command.slice(pos) });
+  const filled = out
+    .map((p) =>
+      'ref' in p ? (bindings.find((b) => b.id === p.ref)?.value ?? '').replace(/'/g, "''") : p.lit,
+    )
+    .join('');
   return canonicalPowerShell(filled) === canonicalPowerShell(command) ? out : lit(command);
 }
 
@@ -1212,6 +1292,9 @@ function heredocTemplate(command: string, bindings: Binding[]): Template {
     bodies.push({ start, end: start + hit.index });
     op.lastIndex = start + hit.index;
   }
+  const programs = allCommands(tryParseBash(command) ?? { items: [] }).flatMap((c) =>
+    inlineCode(argv(c))?.code === null ? c.redirects.map((r) => r.heredoc?.body) : [],
+  );
   const out: Part[] = [];
   let pos = 0;
   for (const b of bodies) {
@@ -1220,8 +1303,10 @@ function heredocTemplate(command: string, bindings: Binding[]): Template {
       bindings.filter((x) => !x.value.includes('\n')),
     );
     if (!parts.some((p) => 'ref' in p)) continue;
+    const code = programs.includes(command.slice(b.start, b.end)) || undefined;
     if (b.start > pos) out.push({ lit: command.slice(pos, b.start) });
-    for (const p of parts) out.push('ref' in p ? { ref: p.ref, raw: true } : p);
+    for (const p of parts)
+      out.push('ref' in p ? { ref: p.ref, raw: true, ...(code ? { code } : {}) } : p);
     pos = b.end;
   }
   if (out.length === 0) return lit(command);
@@ -1252,15 +1337,30 @@ export function shellTemplate(
         : [],
     ),
   );
+  const codes = new Set(
+    allCommands(list).flatMap((c) => {
+      const code = inlineCode(argv(c));
+      return code ? [c.words[code.index]] : [];
+    }),
+  );
   for (const w of words) {
-    if (w.expands) continue;
+    // `"locales/$l.json ..."`: the shell fills in `$l`, so the text around a value keeps its
+    // double quotes and the value goes between them.
+    const filledIn = w.expands;
+    if (filledIn && (w.substitutions.length > 0 || !/^"(?:[^"\\]|\\[\s\S])*"$/.test(w.text)))
+      continue;
     const start = command.indexOf(w.text, pos);
     if (start === -1) continue;
-    const parts = substitute(w.value, bindings);
+    const parts = substitute(filledIn ? w.text.slice(1, -1) : w.value, bindings);
     if (!parts.some((p) => 'ref' in p)) continue;
     if (start > pos) out.push({ lit: command.slice(pos, start) });
+    const code = codes.has(w) || undefined;
     for (const p of parts)
-      out.push('ref' in p ? p : { lit: quoteArg(p.lit) === p.lit ? p.lit : quoteArg(p.lit) });
+      out.push(
+        'ref' in p
+          ? { ...p, ...(code ? { code } : {}) }
+          : { lit: filledIn ? `"${p.lit}"` : quoteArg(p.lit) === p.lit ? p.lit : quoteArg(p.lit) },
+      );
     pos = start + w.text.length;
   }
   if (pos < command.length) out.push({ lit: command.slice(pos) });

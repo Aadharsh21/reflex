@@ -28,6 +28,22 @@ const bind = (id: string, value: string): Binding => ({
 const fill = (t: Template, bindings: Binding[], q = (s: string) => s) =>
   t.map((p) => ('lit' in p ? p.lit : q(bindings.find((b) => b.id === p.ref)!.value))).join('');
 
+describe('parts of a typed path', () => {
+  it('follow the path in a task saved from one run', () => {
+    const b = new SessionBuilder();
+    b.prompt('move docs/faq.md to docs/help/faq.md and add a redirect');
+    b.bash('mkdir -p docs/help && git mv docs/faq.md docs/help/faq.md');
+    b.bash("echo '/docs/faq /docs/help/faq 301' >> _redirects");
+    b.stop('Done.');
+    const r = buildPlan(segment(b.lines, { root: ROOT })[0]!);
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.plan.bindings.filter((x) => x.kind === 'param')).toHaveLength(2);
+    const source = synthesize(r.plan);
+    expect(source).not.toMatch(/sh`[^`]*faq/);
+    expect(source).not.toMatch(/mkdir -p docs/);
+  });
+});
+
 describe('substitution (property-based)', () => {
   it('filling a template with the recorded values gives back the original text', () => {
     fc.assert(

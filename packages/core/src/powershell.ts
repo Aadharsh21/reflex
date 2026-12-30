@@ -5,6 +5,7 @@ import {
   type ShellEffect,
   usesNetwork,
 } from './effects.ts';
+import { inlineCode } from './inline-code.ts';
 
 /**
  * A small reader for the PowerShell commands Claude Code runs through its PowerShell tool on
@@ -388,6 +389,9 @@ export function classifyPowerShell(command: string): ShellEffect {
       let [e, reason] = argv.length
         ? classifyPowerShellArgv(argv)
         : (['pure', 'empty'] as [EffectClass, string]);
+      // `node -e "...$x..."`: what the code says is only known once PowerShell fills it in.
+      const code = inlineCode(argv);
+      if (code && c.words[code.index]?.expands) [e, reason] = ['unknown', 'runs arbitrary code'];
       for (const r of c.redirects) {
         const t = r.target?.value.toLowerCase();
         if (r.op.includes('>') && t && t !== '$null' && t !== 'nul') {

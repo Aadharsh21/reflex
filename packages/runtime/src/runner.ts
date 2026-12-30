@@ -1,9 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { allCommands, canonicalCommand, tryParseBash } from '@reflex/core/bash';
+import { canonicalCommand } from '@reflex/core/bash';
 import {
   classifyShell,
   type EffectClass,
@@ -13,11 +13,11 @@ import {
 } from '@reflex/core/effects';
 import { compileGlob } from '@reflex/core/glob';
 import { newId } from '@reflex/core/hash';
+import { pathArgs } from '@reflex/core/path-args';
 import { folderAliases } from '@reflex/core/paths';
 import {
   canonicalPowerShell,
   classifyPowerShell,
-  parsePowerShell,
   powerShellUsesNetwork,
 } from '@reflex/core/powershell';
 import { z } from 'zod';
@@ -999,8 +999,8 @@ export function namesConfined(command: string, folders: string[] | undefined): b
 
 /**
  * Absolute paths a command passes as arguments or redirects to that are outside `root` (null
- * devices aside). Whole arguments only: a commit message that mentions `/api/users` is not a
- * path. `~` and `$HOME` count as the home folder. Text neither parser reads is scanned as is.
+ * devices aside). Whole arguments only, and not the ones that are text (`pathArgs`): a commit
+ * message that mentions `/api/users` is not a path. `~` and `$HOME` count as the home folder. Text neither parser reads is scanned as is.
  */
 export function pathsOutside(
   command: string,
@@ -1009,30 +1009,11 @@ export function pathsOutside(
 ): string[] {
   const inside = folderSpellings(root).map((r) => r.replace(/\\/g, '/'));
   const absolute = /^(?:[A-Za-z]:[\\/]|\/|~(?:[\\/]|$)|\$HOME(?:[\\/]|$)|\$env:\w+[\\/])/;
-  let args: string[];
-  if (shell === 'powershell') {
-    const list = parsePowerShell(command);
-    args = list
-      ? list.items.flatMap((i) =>
-          i.commands.flatMap((c) => [
-            ...c.words.map((w) => w.value),
-            ...c.redirects.flatMap((r) => (r.target ? [r.target.value] : [])),
-          ]),
-        )
-      : [...command.matchAll(/(?:^|[\s'"(,])([^\s'"();,|&]+)/g)].map((m) => m[1]!);
-  } else {
-    const list = tryParseBash(command);
-    args = list
-      ? allCommands(list).flatMap((c) => [
-          ...c.assignments.map((w) => w.value.replace(/^\w+=/, '')),
-          ...c.words.map((w) => w.value),
-          ...c.redirects.map((r) => r.target.value),
-        ])
-      : [...command.matchAll(/(?:^|[\s'"(>])([^\s'";|&()<>]+)/g)].map((m) => m[1]!);
-  }
   const out: string[] = [];
-  for (const a of args) {
+  for (const { text: a, maybe } of pathArgs(command, shell)) {
     if (!absolute.test(a)) continue;
+    // Text in a small program is a site address (`/api`) unless this machine has such a folder.
+    if (maybe && /^\/[^/]/.test(a) && !existsSync(`/${a.split('/')[1]}`)) continue;
     const p = a.toLowerCase().replace(/\\/g, '/');
     if (/^\/dev\/(?:null|stdout|stderr|stdin|tty)$/.test(p)) continue;
     if (inside.some((r) => p === r || p.startsWith(`${r}/`))) continue;

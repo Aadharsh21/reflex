@@ -483,6 +483,283 @@ function canonicalCommand(command) {
   );
 }
 
+// ../core/src/inline-code.ts
+var words = (s) => new Set(s.split(/\s+/).filter(Boolean));
+var NODE_MODULES = words("fs path fs/promises");
+var NODE_PROCESS = words("argv exit exitCode cwd stdout stderr platform");
+var NODE_DENIED = words(`
+  eval Function globalThis global self window this arguments module exports import WebAssembly
+  fetch WebSocket WebSocketStream EventSource XMLHttpRequest Worker SharedWorker BroadcastChannel
+  MessageChannel navigator localStorage sessionStorage Reflect Proxy Bun Deno
+  async_hooks child_process cluster dgram diagnostics_channel dns domain http http2 https
+  inspector net os perf_hooks process punycode querystring quic readline repl require sea sqlite
+  stream test tls trace_events tty v8 vm wasi worker_threads zlib
+  constructor prototype __proto__ __defineGetter__ __defineSetter__ __lookupGetter__ callee caller
+  binding mainModule getBuiltinModule dlopen`);
+var NODE_WRITES = /^(?:write|append|mkdir|mkdtemp|rm|unlink|rename|copy|cp|truncate|symlink|link|open|createWriteStream|l?chmod|l?chown|l?utimes|f(?:truncate|chmod|chown|utimes|write))/;
+var PYTHON_MODULES = words(
+  "json re glob pathlib io collections itertools functools string textwrap csv copy math typing unicodedata datetime tomllib os os.path sys shutil"
+);
+var PYTHON_OS = words(
+  "path listdir scandir walk makedirs mkdir rename replace remove unlink rmdir sep linesep getcwd stat fspath"
+);
+var PYTHON_SYS = words("argv exit stdin stdout stderr");
+var PYTHON_DENIED = words(`
+  eval exec compile globals locals vars getattr setattr delattr breakpoint input
+  subprocess socket importlib builtins ctypes codecs home expanduser expandvars`);
+var PYTHON_WRITES = /^(?:write|dump$|remove|unlink|rename|replace$|mkdir|makedirs|rmdir|rmtree|touch|copy|move|symlink_to|hardlink_to|link_to|chmod|make_archive|unpack_archive)/;
+var TEXT_CALLS = words(`
+  push unshift append insert extend add set get has includes indexOf startsWith endsWith startswith
+  endswith replace replaceAll split find count match test sub findall search log print concat`);
+var BEFORE_REGEX = words("return typeof case in of delete void throw new else do await yield");
+var ESCAPES = { n: "\n", t: "	", r: "\r", b: "\b", f: "\f", v: "\v" };
+function unescaped(s) {
+  return s.replace(
+    /\\(?:x([0-9a-fA-F]{2})|u\{([0-9a-fA-F]{1,6})\}|u([0-9a-fA-F]{4})|(\r?\n)|([\s\S]))/g,
+    (_, x, braced, u, line, ch) => {
+      const hex = x ?? braced ?? u;
+      if (hex) {
+        const n = Number.parseInt(hex, 16);
+        return n <= 1114111 ? String.fromCodePoint(n) : "";
+      }
+      return line ? "" : ESCAPES[ch] ?? ch;
+    }
+  );
+}
+function tokenize(src, language) {
+  const js = language === "node";
+  const out = [];
+  let i = 0;
+  const holeEnd = (text, from) => {
+    let depth = 1;
+    for (let k = from; k < text.length; k++) {
+      const c = text[k];
+      if (c === '"' || c === "'" || c === "`") {
+        const end = text.indexOf(c, k + 1);
+        if (end === -1) return -1;
+        k = end;
+      } else if (c === "{") depth++;
+      else if (c === "}" && --depth === 0) return k;
+    }
+    return -1;
+  };
+  const interpolated = (body) => {
+    let text = "";
+    const flush = () => {
+      if (text) out.push({ kind: "string", value: unescaped(text) });
+      text = "";
+    };
+    out.push({ kind: "punct", value: "(" });
+    for (let k = 0; k < body.length; k++) {
+      if (body[k] === "\\") {
+        text += body.slice(k, k + 2);
+        k++;
+      } else if (!js && (body.startsWith("{{", k) || body.startsWith("}}", k))) {
+        text += body[k++];
+      } else if (js ? body.startsWith("${", k) : body[k] === "{") {
+        const start = k + (js ? 2 : 1);
+        const end = holeEnd(body, start);
+        const inner = end === -1 ? null : tokenize(body.slice(start, end), language);
+        if (!inner) return false;
+        flush();
+        out.push({ kind: "punct", value: "+" }, ...inner, { kind: "punct", value: "+" });
+        k = end;
+      } else text += body[k];
+    }
+    flush();
+    out.push({ kind: "punct", value: ")" });
+    return true;
+  };
+  while (i < src.length) {
+    const rest = src.slice(i);
+    const skip = (js ? /^(?:\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\/)/ : /^(?:\s+|#[^\n]*|\\\r?\n)/).exec(
+      rest
+    );
+    if (skip) {
+      i += skip[0].length;
+      continue;
+    }
+    if (!js) {
+      const str = /^([rbfuRBFU]{0,2})('''|"""|'|")/.exec(rest);
+      if (str) {
+        const [open, prefix, q] = str;
+        let end = i + open.length;
+        while (end < src.length && !src.startsWith(q, end)) {
+          if (q.length === 1 && src[end] === "\n") return null;
+          end += src[end] === "\\" ? 2 : 1;
+        }
+        if (end >= src.length) return null;
+        const body = src.slice(i + open.length, end);
+        if (/f/i.test(prefix)) {
+          if (!interpolated(body)) return null;
+        } else out.push({ kind: "string", value: /r/i.test(prefix) ? body : unescaped(body) });
+        i = end + q.length;
+        continue;
+      }
+    } else if (rest[0] === "'" || rest[0] === '"') {
+      const m = /^(['"])((?:\\[\s\S]|(?!\1)[^\\\n])*)\1/.exec(rest);
+      if (!m) return null;
+      out.push({ kind: "string", value: unescaped(m[2]) });
+      i += m[0].length;
+      continue;
+    } else if (rest[0] === "`") {
+      let end = i + 1;
+      while (end < src.length && src[end] !== "`") {
+        if (src[end] === "\\") end += 2;
+        else if (src.startsWith("${", end)) {
+          const close = holeEnd(src, end + 2);
+          if (close === -1) return null;
+          end = close + 1;
+        } else end++;
+      }
+      if (end >= src.length || !interpolated(src.slice(i + 1, end))) return null;
+      i = end + 1;
+      continue;
+    } else if (rest[0] === "/") {
+      const prev = out.at(-1);
+      const value = prev && (prev.kind === "punct" ? /^[)\]}]$/.test(prev.value) : !(prev.kind === "name" && BEFORE_REGEX.has(prev.value)));
+      if (!value) {
+        const m = /^\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/.exec(rest);
+        if (!m) return null;
+        out.push({ kind: "regex", value: m[0] });
+        i += m[0].length;
+        continue;
+      }
+      if (prev?.kind === "punct" && prev.value !== "]" && /^\/[^\n]*\//.test(rest)) return null;
+    }
+    const name = /^[\p{L}_$][\p{L}\p{N}_$]*/u.exec(rest);
+    const num = /^\d[\w.]*/.exec(rest);
+    if (name) out.push({ kind: "name", value: name[0] });
+    else if (num) out.push({ kind: "number", value: num[0] });
+    else {
+      const p = /^(?:=>|\?\.(?!\d)|\.\.\.|[=!]==?|[-+*/%&|^<>=!~?:;,.(){}[\]@])/.exec(rest);
+      if (!p) return null;
+      out.push({ kind: "punct", value: p[0] });
+    }
+    i += (name ?? num ?? [out.at(-1).value])[0].length;
+  }
+  return out;
+}
+var is = (t, value) => t?.kind === "punct" && t.value === value;
+var member = (t) => is(t, ".") || is(t, "?.");
+function enclosingCalls(tokens) {
+  const stack = [];
+  return tokens.map((t, i) => {
+    if (t.kind === "punct" && /^[)\]}]$/.test(t.value)) stack.pop();
+    const at = stack.at(-1) ?? null;
+    if (t.kind === "punct" && /^[([{]$/.test(t.value)) {
+      const before = tokens[i - 1];
+      stack.push(t.value === "(" && before?.kind === "name" ? before.value : "");
+    }
+    return at;
+  });
+}
+function absolutePaths(tokens) {
+  const calls = enclosingCalls(tokens);
+  return tokens.flatMap((t, i) => {
+    if (t.kind !== "string" || !/^(?:[A-Za-z]:[\\/]|\/|~(?:[\\/]|$))/.test(t.value)) return [];
+    const call = calls[i];
+    return [{ text: t.value, used: !!call && !TEXT_CALLS.has(call) }];
+  });
+}
+function readNode(tokens) {
+  let writes = false;
+  for (const [i, t] of tokens.entries()) {
+    const prev = tokens[i - 1];
+    const next = tokens[i + 1];
+    if (t.kind === "string") {
+      if (is(prev, "[") && NODE_DENIED.has(t.value)) return null;
+      if (is(prev, "[") && NODE_WRITES.test(t.value)) writes = true;
+      continue;
+    }
+    if (t.kind !== "name") continue;
+    if (NODE_WRITES.test(t.value)) writes = true;
+    if (t.value === "process" && !member(prev)) {
+      if (!member(next) || !NODE_PROCESS.has(tokens[i + 2]?.value ?? "")) return null;
+      continue;
+    }
+    if (t.value === "require" && !member(prev)) {
+      const mod = tokens[i + 2];
+      if (!is(next, "(") || mod?.kind !== "string" || !is(tokens[i + 3], ")")) return null;
+      const local = /^\.{1,2}\/.*\.json$/.test(mod.value);
+      if (!local && !NODE_MODULES.has(mod.value.replace(/^node:/, ""))) return null;
+      continue;
+    }
+    if (t.value === "import" && !member(prev)) {
+      const mod = tokens.slice(i + 1).find((x) => x.kind === "string");
+      if (is(next, "(") || is(next, ".") || !mod) return null;
+      if (!NODE_MODULES.has(mod.value.replace(/^node:/, ""))) return null;
+      continue;
+    }
+    if (!NODE_DENIED.has(t.value)) continue;
+    const inData = member(prev) || is(next, ":") && (is(prev, "{") || is(prev, ","));
+    if (!inData || /^(?:constructor|prototype|__|calle[er]$|binding$|mainModule$|getBuiltin|dlopen$)/.test(
+      t.value
+    ))
+      return null;
+  }
+  return { effect: writes ? "local-write" : "read", absolute: absolutePaths(tokens) };
+}
+function readPython(tokens, src) {
+  for (const m of src.matchAll(/(?:^|[;:\n])[ \t]*import[ \t]+([^\n;#]+)/g))
+    for (const one of m[1].split(",")) {
+      const [name, as, alias] = one.trim().split(/\s+/);
+      if (!PYTHON_MODULES.has(name)) return null;
+      if (as && (as !== "as" || !alias || name === "os" || name === "sys")) return null;
+    }
+  for (const m of src.matchAll(/(?:^|[;:\n])[ \t]*from[ \t]+(\S+)[ \t]+import[ \t]+([^\n;#]+)/g)) {
+    if (!PYTHON_MODULES.has(m[1])) return null;
+    const names = m[2].replace(/[()]/g, "").split(",");
+    const allowed = m[1] === "os" ? PYTHON_OS : m[1] === "sys" ? PYTHON_SYS : null;
+    if (allowed && names.some((n) => !allowed.has(n.trim().split(/\s+/)[0]))) return null;
+    if (names.some((n) => ["os", "sys", "*"].includes(n.trim().split(/\s+/)[0]))) return null;
+  }
+  const statements = [...src.matchAll(/(?:^|[;:\n])[ \t]*(?:import|from)[ \t]/g)].length;
+  const imports = tokens.filter((t) => t.kind === "name" && t.value === "import").length;
+  if (imports !== statements) return null;
+  let writes = false;
+  for (const [i, t] of tokens.entries()) {
+    const prev = tokens[i - 1];
+    const next = tokens[i + 1];
+    if (t.kind === "string" && /^[rbt]*[wax+][rwaxbt+]*$/.test(t.value)) writes = true;
+    if (t.kind !== "name") continue;
+    if (PYTHON_WRITES.test(t.value)) writes = true;
+    if (/^__/.test(t.value) && t.value !== "__name__" || member(prev) && t.value[0] === "_")
+      return null;
+    if (PYTHON_DENIED.has(t.value)) return null;
+    if (t.value !== "os" && t.value !== "sys") continue;
+    if (prev?.kind === "name" && (prev.value === "import" || prev.value === "from")) continue;
+    if (is(prev, ",") && !is(next, ".")) {
+      const start = tokens.slice(0, i).findLastIndex((x) => x.value === "import");
+      const list = tokens.slice(start + 1, i);
+      if (start !== -1 && list.every((x) => x.kind === "name" || is(x, ",") || is(x, ".")))
+        continue;
+    }
+    const allowed = t.value === "os" ? PYTHON_OS : PYTHON_SYS;
+    if (member(prev) || !is(next, ".") || !allowed.has(tokens[i + 2]?.value ?? "")) return null;
+  }
+  return { effect: writes ? "local-write" : "read", absolute: absolutePaths(tokens) };
+}
+function readCode(src, language) {
+  const tokens = tokenize(src, language);
+  if (!tokens) return null;
+  return language === "node" ? readNode(tokens) : readPython(tokens, src);
+}
+function inlineCode(args) {
+  const at = args.findIndex(
+    (a) => /^(?:node|python3?|py)(?:\.exe)?$/i.test(a.replace(/\\/g, "/").split("/").pop() ?? "")
+  );
+  if (at === -1) return null;
+  const language = /node(?:\.exe)?$/i.test(args[at]) ? "node" : "python";
+  const harmless = language === "node" ? /^--input-type=(?:module|commonjs)$/ : /^-(?:[uBIEsS]+|Xutf8)$/;
+  const takesCode = language === "node" ? /^(?:-e|-p|-pe|--eval|--print)$/ : /^-c$/;
+  let i = at + 1;
+  while (i < args.length && harmless.test(args[i])) i++;
+  if (i === args.length || args[i] === "-") return { language, code: null, index: -1 };
+  if (!takesCode.test(args[i]) || args[i + 1] === void 0) return null;
+  return { language, code: args[i + 1], index: i + 1 };
+}
+
 // ../core/src/effects.ts
 var EFFECT_ORDER = [
   "pure",
@@ -832,18 +1109,18 @@ var helm = (args) => {
   return "local-write";
 };
 var cloudCli = (args) => {
-  const words = args.filter((a) => !a.startsWith("-"));
-  const verb = words.find((w) => /^(?:describe|get|list|ls|show|wait|help|version|whoami)/.test(w));
-  if (words[0] === "s3" || words[0] === "storage") {
-    const op = words[1] ?? "";
+  const words2 = args.filter((a) => !a.startsWith("-"));
+  const verb = words2.find((w) => /^(?:describe|get|list|ls|show|wait|help|version|whoami)/.test(w));
+  if (words2[0] === "s3" || words2[0] === "storage") {
+    const op = words2[1] ?? "";
     if (op === "ls") return "read";
     if (op === "cp" || op === "mv" || op === "sync") {
-      const dest = words[words.length - 1] ?? "";
+      const dest = words2[words2.length - 1] ?? "";
       return /^(?:s3|gs):\/\//.test(dest) ? "external" : "local-write";
     }
     return "external";
   }
-  if (words.includes("configure") || words.includes("config")) return "local-write";
+  if (words2.includes("configure") || words2.includes("config")) return "local-write";
   return verb ? "read" : "external";
 };
 var sed = (args) => {
@@ -937,7 +1214,15 @@ var goTool = (args) => {
   if (["version", "env", "list", "doc", "vet", "help"].includes(s)) return "read";
   return "local-write";
 };
+var LOCAL_CODE = "code that only works on local files";
+var localCode = (args) => {
+  const code = inlineCode(args)?.code;
+  const reading = code ? readCode(code, args[0] === "node" ? "node" : "python") : null;
+  return reading && [reading.effect, LOCAL_CODE];
+};
 var python = (args) => {
+  const code = localCode(["python", ...args]);
+  if (code) return code;
   if (has(args, "--version", "-V")) return "read";
   const m = args.indexOf("-m");
   if (m !== -1) {
@@ -949,9 +1234,9 @@ var python = (args) => {
   }
   return ["unknown", "runs arbitrary code"];
 };
-var node = (args) => has(args, "--version", "-v", "--help", "-h") ? "read" : (
+var node = (args) => args.length === 1 && has(args, "--version", "-v", "--help", "-h") ? "read" : (
   // Node's built-in test runner, classed like every other test runner (vitest, pytest).
-  args[0] === "--test" ? "local-write" : ["unknown", "runs arbitrary code"]
+  args[0] === "--test" ? "local-write" : localCode(["node", ...args]) ?? ["unknown", "runs arbitrary code"]
 );
 var testRunner = (args) => has(args, "--version", "--help", "--list", "--listTests") ? "read" : "local-write";
 var gem = (args) => {
@@ -1048,7 +1333,7 @@ var TABLE = {
   python3: python,
   node,
   deno: (a) => sub(a) === "publish" || sub(a) === "deploy" ? "external" : sub(a) === "fmt" ? "local-write" : ["unknown", "runs arbitrary code"],
-  ruby: node,
+  ruby: (a) => has(a, "--version", "-v") ? "read" : ["unknown", "runs arbitrary code"],
   vitest: testRunner,
   jest: testRunner,
   mocha: testRunner,
@@ -1153,12 +1438,56 @@ function withoutKeywords(args) {
     return null;
   return rest;
 }
+function loopValues(list) {
+  const out = /* @__PURE__ */ new Map();
+  for (const cmd of allCommands(list)) {
+    const [first, name, , ...values] = cmd.words;
+    if (first?.value !== "for" || !name) continue;
+    const plain = values.every((w) => !w.expands && /^[\w./-]+$/.test(w.value));
+    out.set(name.value, plain && !out.has(name.value) ? values.map((w) => w.value) : []);
+  }
+  return out;
+}
+function expansions(w, loops) {
+  if (!w.expands) return [w.value];
+  if (w.substitutions.length > 0) return null;
+  let out = [w.value];
+  for (const [name, values] of loops) {
+    const use = new RegExp(`\\$(?:${name}(?![A-Za-z0-9_])|\\{${name}\\})`, "g");
+    if (use.test(w.value)) out = out.flatMap((t) => values.map((v) => t.replace(use, v)));
+    if (out.length === 0 || out.length > 200) return null;
+  }
+  return out.some((t) => /\$[\w{(@*#?!$-]/.test(t)) ? null : out;
+}
+function codeEffect(cmd, args, list) {
+  const found = inlineCode(args);
+  if (!found) return null;
+  const arbitrary = ["unknown", "runs arbitrary code"];
+  const word = cmd.words.slice(cmd.words.length - args.length)[found.index];
+  if (!/^(?:node|python3?|py)$/.test(head(args[0]))) return word?.expands ? arbitrary : null;
+  let texts;
+  if (found.code === null) {
+    const doc = cmd.redirects.filter((r) => r.op.startsWith("<"));
+    const body = doc[0]?.heredoc;
+    texts = doc.length === 1 && body && (body.quoted || !/[$`\\]/.test(body.body)) ? [body.body] : null;
+  } else {
+    texts = word ? expansions(word, loopValues(list)) : null;
+  }
+  let effect = "read";
+  for (const text of texts ?? [null]) {
+    const reading = text === null ? null : readCode(text, found.language);
+    if (!reading) return arbitrary;
+    effect = maxEffect(effect, reading.effect);
+  }
+  return [effect, LOCAL_CODE];
+}
 function classifyList(list) {
   const commands = [];
   let effect = "pure";
   for (const cmd of allCommands(list)) {
     const args = withoutKeywords(argv(cmd));
     let [e, reason] = args === null ? ["pure", "loop or branch syntax"] : args.length ? classifyArgv(args) : ["pure", "assignment only"];
+    if (args) [e, reason] = codeEffect(cmd, args, list) ?? [e, reason];
     const re = redirectEffect(cmd);
     if (re !== "pure" && maxEffect(e, re) !== e) {
       e = re;
@@ -1555,6 +1884,8 @@ function classifyPowerShell(command) {
     for (const c of item.commands) {
       const argv2 = c.words.map((w) => w.value);
       let [e, reason] = argv2.length ? classifyPowerShellArgv(argv2) : ["pure", "empty"];
+      const code = inlineCode(argv2);
+      if (code && c.words[code.index]?.expands) [e, reason] = ["unknown", "runs arbitrary code"];
       for (const r of c.redirects) {
         const t = r.target?.value.toLowerCase();
         if (r.op.includes(">") && t && t !== "$null" && t !== "nul") {
@@ -1600,10 +1931,13 @@ export {
   argv,
   quoteArg,
   canonicalCommand,
+  readCode,
+  inlineCode,
   EFFECT_ORDER,
   maxEffect,
   needsConfirmation,
   createdRef,
+  withoutKeywords,
   classifyShell,
   usesNetwork,
   sha256,

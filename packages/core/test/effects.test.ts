@@ -6,6 +6,7 @@ import {
   maxEffect,
   needsConfirmation,
 } from '../src/effects.ts';
+import { classifyPowerShell } from '../src/powershell.ts';
 
 const TABLE: [string, EffectClass][] = [
   // git
@@ -325,6 +326,62 @@ describe('effect classification', () => {
     expect(needsConfirmation('unknown')).toBe(true);
     expect(needsConfirmation('local-write')).toBe(false);
     expect(classifyArgv([])[0]).toBe('pure');
+  });
+});
+
+describe('code typed into a command', () => {
+  const cases: [string, string][] = [
+    [`node -e "require('child_process').execSync('git push')"`, 'unknown'],
+    [`node -e "fetch('https://x.y')"`, 'unknown'],
+    [`node -e "const f=require('fs');f.writeFileSync('a','b')"`, 'local-write'],
+    [`node -p "require('./package.json').version"`, 'read'],
+    [`node -e "\${CODE}"`, 'unknown'],
+    [`node -e "$CODE"`, 'unknown'],
+    [
+      `for l in en es; do node -e "const p='l/$l.json';require('fs').writeFileSync(p,'x')"; done`,
+      'local-write',
+    ],
+    [
+      `for l in *.json; do node -e "const p='$l';require('fs').writeFileSync(p,'x')"; done`,
+      'unknown',
+    ],
+    [`for l in fetch; do node -e "$l('http://x')"; done`, 'unknown'],
+    [`node -r ./x.js -e "1"`, 'unknown'],
+    [`node -e "[]['constructor']['constructor']('x')()"`, 'unknown'],
+    [`node -e "[]['\\x63onstructor']"`, 'unknown'],
+    [`node -e "if(x) /'/.test(y); fetch('a')"`, 'unknown'],
+    [`python3 -c "import os; os.system('x')"`, 'unknown'],
+    [`python3 -c "import os as o; o.system('x')"`, 'unknown'],
+    [`python3 -c "from os import system"`, 'unknown'],
+    [`python3 -c "import json,os; os.remove('x')"`, 'local-write'],
+    [`python3 -c "import glob; glob.os.system('x')"`, 'unknown'],
+    [`python3 -c "x=__import__('os')"`, 'unknown'],
+    [`python3 -c "import json;print(json.load(open('a.json'))['v'])"`, 'read'],
+    [`python3 -c "open('a','w').write('x')"`, 'local-write'],
+    [`python3 -c "import urllib.request"`, 'unknown'],
+    [`python3 - <<'EOF'\nimport json\nprint(1)\nEOF`, 'read'],
+    [`python3 - <<EOF\nprint("$X")\nEOF`, 'unknown'],
+    [`python3 -`, 'unknown'],
+    [`node`, 'unknown'],
+    [`sudo node -e "1"`, 'unknown'],
+    [`xargs node -e "$X"`, 'unknown'],
+    [`node -e "process.env.X"`, 'unknown'],
+    [`node -e "import('http')"`, 'unknown'],
+    [`node --input-type=module -e "import fs from 'node:fs'; fs.rmSync('a')"`, 'local-write'],
+    [`node --input-type=module -e "import h from 'node:http'"`, 'unknown'],
+    [`node -e "const r=require; r('http')"`, 'unknown'],
+    [`node -e "const {test}={test:1}"`, 'unknown'],
+    [`node x.js --help`, 'unknown'],
+    [`python3 -c "f=f'{__import__(1)}'"`, 'unknown'],
+    ["node -e 'console.log(`${fetch(1)}`)'", 'unknown'],
+    ["node -e 'console.log(`a ${1+1} b`)'", 'read'],
+  ];
+  it.each(cases)('%s is %s', (command, effect) => {
+    expect(classifyShell(command).effect).toBe(effect);
+  });
+  it('is unknown when PowerShell fills in part of it', () => {
+    expect(classifyPowerShell(`node -e "require('fs').rmSync('$f')"`).effect).toBe('unknown');
+    expect(classifyPowerShell(`node -e "require('fs').rmSync('a')"`).effect).toBe('local-write');
   });
 });
 

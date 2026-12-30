@@ -118,6 +118,21 @@ describe('parameter extraction (F6.5)', () => {
     expect(extractParams('not minor but major', bump).sources.bump).toBe('default');
   });
 
+  it('tells apart two values that differ only by a capital letter', () => {
+    const card: ScriptCard = {
+      ...byName.get('tag-release')!,
+      params: ['text', 'key'].map((name) => ({ name, type: 'string' as const, required: true })),
+      examples: [
+        {
+          prompt: 'add the translation key cancel with the text Cancel to every locale file',
+          params: { key: 'cancel', text: 'Cancel' },
+        },
+      ],
+    };
+    const ask = 'add the translation key share with the text Share to every locale file';
+    expect(extractParams(ask, card).params).toEqual({ key: 'share', text: 'Share' });
+  });
+
   it('reports a required value it cannot find instead of guessing', () => {
     expect(extractParams('tag it and push', tag)).toMatchObject({ missing: ['tag'] });
     expect(extractParams('tag v1.0.0 or v2.0.0', tag).missing).toEqual(['tag']);

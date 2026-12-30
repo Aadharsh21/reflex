@@ -97,18 +97,21 @@ function fromTemplate(
 ): void {
   const tpl = tokensWithQuotes(example.prompt).tokens;
   const slotOf = new Map<number, ParamCard>();
-  for (const p of card.params) {
-    if (p.name in out.params) continue;
-    const v = example.params[p.name];
-    if (typeof v !== 'string' && typeof v !== 'number') continue;
-    const vt = rawTokens(String(v));
-    for (let i = 0; i + vt.length <= tpl.length; i++) {
-      const same = (a: string, b: string) =>
-        a.toLowerCase() === b.toLowerCase() ||
-        (NUMBER.test(a) && NUMBER.test(b) && Number.parseFloat(a) === Number.parseFloat(b));
-      if (vt.every((t, k) => same(tpl[i + k]!, t))) {
-        slotOf.set(i, p);
-        for (let k = 1; k < vt.length; k++) slotOf.set(i + k, p);
+  const exact = (a: string, b: string) => a === b;
+  const alike = (a: string, b: string) =>
+    a.toLowerCase() === b.toLowerCase() ||
+    (NUMBER.test(a) && NUMBER.test(b) && Number.parseFloat(a) === Number.parseFloat(b));
+  const open = new Set(card.params.filter((p) => !(p.name in out.params)));
+  // Exact spellings first: "add the key cancel with the text Cancel" holds two values.
+  for (const same of [exact, alike]) {
+    for (const p of open) {
+      const v = example.params[p.name];
+      if (typeof v !== 'string' && typeof v !== 'number') continue;
+      const vt = rawTokens(String(v));
+      for (let i = 0; i + vt.length <= tpl.length; i++) {
+        if (!vt.every((t, k) => !slotOf.has(i + k) && same(tpl[i + k]!, t))) continue;
+        for (let k = 0; k < vt.length; k++) slotOf.set(i + k, p);
+        open.delete(p);
         break;
       }
     }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.1 (2026-12-30)
+
+- Tasks that edit files with a small program (`node -e`, `python3 -c`, or either with a heredoc) can be saved, such as adding a translation key to every language file. The program must only work on local files; anything else still asks first.
+- Tasks that write site addresses can be saved, such as moving a docs page and adding `/api /reference/api 301` to `_redirects`. Reflex took the address for a file outside your project.
+- A request with two values that differ only by a capital letter ("the key cancel with the text Cancel") fills in both.
+- When you move a file, the script works out its folder and page address from the path you type.
+- On Windows, PowerShell steps that write text starting with one of your values can be saved.
+- When Reflex can't tell what a step does, it names that step. It used to blame the commit after it.
+
 ## 1.2.0 (2026-12-25)
 
 - After a fresh install, Reflex offers to look for tasks you already repeat, at the start of up to three sessions and in `rfx doctor`. It reads nothing until you type `rfx import`. `rfx import --never` or `REFLEX_IMPORT_OFFER=off` ends the offer.

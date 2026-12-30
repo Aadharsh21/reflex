@@ -9,6 +9,7 @@ import {
   bumpVersion,
   learnExtractions,
   ownWords,
+  pathPart,
   promptCandidates,
   typedIn,
 } from './generalize.ts';
@@ -265,6 +266,34 @@ function applyT(t: Transform, v: string): string {
   if (t === 'upper') return v.toUpperCase();
   if (t === 'capitalize') return v.charAt(0).toUpperCase() + v.slice(1);
   return SEMVER.test(v) ? bumpVersion(v, t.slice(5) as 'patch' | 'minor' | 'major') : `\0${v}`;
+}
+
+/**
+ * A value found only inside a path the user typed (`docs/guides` and `setup` in "move
+ * docs/setup.md to docs/guides/setup.md") follows from that path: asking for both is one
+ * question too many, and the two could disagree.
+ */
+function partsOfPaths(ctx: Ctx): void {
+  const typed = ctx.eps.map((e) => new Set(promptCandidates(e.prompts)));
+  const params = ctx.bindings.filter((b) => b.kind === 'param');
+  for (const b of params) {
+    const values = ctx.values.get(b.id)!;
+    if (values.every((v, i) => typed[i]!.has(v))) continue;
+    for (const whole of params) {
+      if (whole === b || whole.kind !== 'param') continue;
+      const paths = ctx.values.get(whole.id)!;
+      const part = (['folder', 'no-ext', 'route', 'stem'] as const).find((t) =>
+        values.every((v, i) => pathPart(t, paths[i]!) === v),
+      );
+      if (!part) continue;
+      b.kind = 'derived';
+      b.derived = { of: whole.id, transform: part };
+      delete b.param;
+      // `path2` was only the second name because the part came first.
+      if (whole.name.replace(/\d+$/, '') === b.name) whole.name = b.name;
+      break;
+    }
+  }
 }
 
 /** Try to explain one hole's values with a source that holds in every episode. */
@@ -823,6 +852,8 @@ function compileAligned(recorded: Episode[], opts: ClusterCompileOptions): Clust
       judgment(inserted ?? texts, ctx);
     }
   }
+
+  partsOfPaths(ctx);
 
   // Values the user typed the same way every time are still parameters (with that default).
   const pivotPlan = buildPlan(eps[0]!);

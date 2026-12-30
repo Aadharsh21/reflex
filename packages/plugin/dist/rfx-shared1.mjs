@@ -1,11 +1,14 @@
 import { createRequire as __reflexCreateRequire } from 'node:module'; const require = __reflexCreateRequire(import.meta.url);
 import {
   EFFECT_ORDER,
+  allCommands,
+  argv,
   canonicalPowerShell,
   classifyPowerShell,
   classifyScript,
   classifyShell,
   folderAliases,
+  inlineCode,
   parseBash,
   parsePowerShell,
   quoteArg,
@@ -855,10 +858,10 @@ function actionSkeleton(a) {
     case "shell": {
       const cmds = a.args.commands ?? [];
       if (cmds.length === 0) return [`sh:${String(a.args.command ?? "").split(/\s+/)[0] ?? ""}`];
-      return cmds.map(({ argv }) => {
-        const head = (argv[0] ?? "").replace(/\\/g, "/").split("/").pop().toLowerCase().replace(/\.(?:exe|cmd)$/, "");
+      return cmds.map(({ argv: argv2 }) => {
+        const head = (argv2[0] ?? "").replace(/\\/g, "/").split("/").pop().toLowerCase().replace(/\.(?:exe|cmd)$/, "");
         const parts = [head];
-        argv.slice(1).forEach((w, i) => {
+        argv2.slice(1).forEach((w, i) => {
           if (TEXT_COMMANDS.has(head)) {
             if (parts.at(-1) !== "<text>") parts.push("<text>");
           } else if (w.startsWith("-")) parts.push(w.split("=")[0]);
@@ -1184,6 +1187,16 @@ function bumpVersion(v, part) {
   if (part === "minor") return `${prefix}${maj}.${min + 1}.0`;
   return `${prefix}${maj}.${min}.${pat + 1}`;
 }
+var PATH_PARTS = {
+  folder: /\/[^/]*$/,
+  "no-ext": /\.\w+$/,
+  route: /^[^/]*\/|\.\w+$/g,
+  stem: /^.*\/|\.\w+$/g
+};
+var FILE_PATH = /^(?:[\w@.-]+\/)+[\w@.-]*\w\.[A-Za-z]\w*$/;
+function pathPart(part, v) {
+  return FILE_PATH.test(v) ? v.replace(PATH_PARTS[part], "") : null;
+}
 function applyTransform(t, v) {
   switch (t) {
     case "lower":
@@ -1192,6 +1205,11 @@ function applyTransform(t, v) {
       return v.toUpperCase();
     case "capitalize":
       return v.charAt(0).toUpperCase() + v.slice(1);
+    case "folder":
+    case "no-ext":
+    case "route":
+    case "stem":
+      return pathPart(t, v) ?? v;
     case "regex-escape":
       return v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     default:
@@ -1440,6 +1458,25 @@ function buildPlan(ep, opts = {}) {
             value: v,
             kind: "derived",
             name: `${p.name}${t === "lower" ? "Lower" : t === "upper" ? "Upper" : "Cap"}`,
+            derived: { of: p.id, transform: t }
+          });
+      }
+    }
+    const made = kept.flatMap(
+      (a) => argvLists(a).flatMap((argv2) => argv2[0] === "mkdir" ? argv2.slice(1) : [])
+    );
+    for (const p of bindings.filter((b) => b.kind === "param")) {
+      for (const t of ["folder", "no-ext", "route"]) {
+        const v = pathPart(t, p.value);
+        if (!v?.includes("/") || bindings.some((b) => b.value === v)) continue;
+        const written = t === "folder" ? made.includes(v) : allInputs.some(
+          ({ text }) => new RegExp(`(?<![\\w./-])/${escapeRe(v)}(?![\\w./-])`).test(text)
+        );
+        if (written)
+          add({
+            value: v,
+            kind: "derived",
+            name: `${p.name}Part`,
             derived: { of: p.id, transform: t }
           });
       }
@@ -1847,6 +1884,32 @@ function powerShellTemplate(command, bindings) {
   }
   if (pos < command.length) out.push({ lit: command.slice(pos) });
   const filled = out.map((p) => "ref" in p ? quotePs(bindings.find((b) => b.id === p.ref)?.value ?? "") : p.lit).join("");
+  if (canonicalPowerShell(filled) === canonicalPowerShell(command)) return out;
+  const heads = new Set(list.items.flatMap((i) => i.commands.map((c) => c.words[0])));
+  return singleQuoted(
+    command,
+    words3.filter((w) => !w.expands && !heads.has(w)),
+    bindings
+  );
+}
+function singleQuoted(command, words3, bindings) {
+  const out = [];
+  let pos = 0;
+  for (const w of words3) {
+    const parts = substitute(w.value, bindings);
+    if (!parts.some((p) => "ref" in p)) continue;
+    out.push({ lit: `${command.slice(pos, w.start)}'` });
+    for (const p of parts)
+      out.push(
+        "ref" in p ? { ref: p.ref, raw: true, quote: "'" } : { lit: p.lit.replace(/'/g, "''") }
+      );
+    out.push({ lit: "'" });
+    pos = w.end;
+  }
+  out.push({ lit: command.slice(pos) });
+  const filled = out.map(
+    (p) => "ref" in p ? (bindings.find((b) => b.id === p.ref)?.value ?? "").replace(/'/g, "''") : p.lit
+  ).join("");
   return canonicalPowerShell(filled) === canonicalPowerShell(command) ? out : lit(command);
 }
 function scriptTemplate(command, bindings) {
@@ -1913,6 +1976,9 @@ function heredocTemplate(command, bindings) {
     bodies.push({ start, end: start + hit.index });
     op.lastIndex = start + hit.index;
   }
+  const programs = allCommands(tryParseBash(command) ?? { items: [] }).flatMap(
+    (c) => inlineCode(argv(c))?.code === null ? c.redirects.map((r) => r.heredoc?.body) : []
+  );
   const out = [];
   let pos = 0;
   for (const b of bodies) {
@@ -1921,8 +1987,10 @@ function heredocTemplate(command, bindings) {
       bindings.filter((x) => !x.value.includes("\n"))
     );
     if (!parts.some((p) => "ref" in p)) continue;
+    const code = programs.includes(command.slice(b.start, b.end)) || void 0;
     if (b.start > pos) out.push({ lit: command.slice(pos, b.start) });
-    for (const p of parts) out.push("ref" in p ? { ref: p.ref, raw: true } : p);
+    for (const p of parts)
+      out.push("ref" in p ? { ref: p.ref, raw: true, ...code ? { code } : {} } : p);
     pos = b.end;
   }
   if (out.length === 0) return lit(command);
@@ -1943,15 +2011,26 @@ function shellTemplate(command, bindings, shell = "bash") {
       (c) => c.type === "command" ? [...c.assignments, ...c.words, ...c.redirects.map((r) => r.target)] : []
     )
   );
+  const codes = new Set(
+    allCommands(list).flatMap((c) => {
+      const code = inlineCode(argv(c));
+      return code ? [c.words[code.index]] : [];
+    })
+  );
   for (const w of words3) {
-    if (w.expands) continue;
+    const filledIn = w.expands;
+    if (filledIn && (w.substitutions.length > 0 || !/^"(?:[^"\\]|\\[\s\S])*"$/.test(w.text)))
+      continue;
     const start = command.indexOf(w.text, pos);
     if (start === -1) continue;
-    const parts = substitute(w.value, bindings);
+    const parts = substitute(filledIn ? w.text.slice(1, -1) : w.value, bindings);
     if (!parts.some((p) => "ref" in p)) continue;
     if (start > pos) out.push({ lit: command.slice(pos, start) });
+    const code = codes.has(w) || void 0;
     for (const p of parts)
-      out.push("ref" in p ? p : { lit: quoteArg(p.lit) === p.lit ? p.lit : quoteArg(p.lit) });
+      out.push(
+        "ref" in p ? { ...p, ...code ? { code } : {} } : { lit: filledIn ? `"${p.lit}"` : quoteArg(p.lit) === p.lit ? p.lit : quoteArg(p.lit) }
+      );
     pos = start + w.text.length;
   }
   if (pos < command.length) out.push({ lit: command.slice(pos) });
@@ -2141,6 +2220,11 @@ function expr(id, ctx) {
           return `${inner}.toUpperCase()`;
         case "capitalize":
           return `(${inner}.charAt(0).toUpperCase() + ${inner}.slice(1))`;
+        case "folder":
+        case "no-ext":
+        case "route":
+        case "stem":
+          return `${inner}.replace(${PATH_PARTS[d.transform]}, '')`;
         case "regex-escape":
           return `${inner}.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&')`;
         default:
@@ -2161,9 +2245,13 @@ function jsString(t, ctx) {
 function shTemplate(t, ctx, tag = "sh") {
   if (t.some((p) => "raw" in p && p.raw))
     return `${tag}.raw(\`${t.map(
-      (p) => "lit" in p ? escapeTemplate(p.lit) : "quote" in p && p.quote === "'" ? `\${String(${expr(p.ref, ctx)}).replace(/['\\u2018-\\u201b]/g, '$&$&')}` : `\${String(${expr(p.ref, ctx)})}`
+      (p) => "lit" in p ? escapeTemplate(p.lit) : "quote" in p && p.quote === "'" ? `\${String(${expr(p.ref, ctx)}).replace(/['\\u2018-\\u201b]/g, '$&$&')}` : `\${${"code" in p && p.code ? inCode(p.ref, ctx) : `String(${expr(p.ref, ctx)})`}}`
     ).join("")}\`)`;
-  return `${tag}\`${t.map((p) => "lit" in p ? escapeTemplate(p.lit) : `\${${expr(p.ref, ctx)}}`).join("")}\``;
+  return `${tag}\`${t.map((p) => "lit" in p ? escapeTemplate(p.lit) : `\${${p.code ? inCode(p.ref, ctx) : expr(p.ref, ctx)}}`).join("")}\``;
+}
+function inCode(ref, ctx) {
+  ctx.helpers.add("inCode");
+  return `inCode(${expr(ref, ctx)})`;
 }
 function extraction(how, source, what, ctx) {
   ctx.helpers.add("pick");
@@ -2459,6 +2547,17 @@ function synthesize(plan) {
         "  if (typeof found !== 'string' && typeof found !== 'number') throw new Error(`Could not find ${what}`);",
         "  if (found === '') throw new Error(`Could not find ${what}`);",
         "  return String(found);",
+        "}"
+      ].join("\n")
+    );
+  }
+  if (ctx.helpers.has("inCode")) {
+    helpers.push(
+      [
+        "",
+        "/** A value as it is written inside a string of a small program. */",
+        "function inCode(value: unknown): string {",
+        `  return String(value).replace(/[\\\\'"]/g, '\\\\$&').replace(/\\n/g, '\\\\n');`,
         "}"
       ].join("\n")
     );
@@ -3260,6 +3359,27 @@ function applyT(t, v) {
   if (t === "capitalize") return v.charAt(0).toUpperCase() + v.slice(1);
   return SEMVER2.test(v) ? bumpVersion(v, t.slice(5)) : `\0${v}`;
 }
+function partsOfPaths(ctx) {
+  const typed = ctx.eps.map((e) => new Set(promptCandidates(e.prompts)));
+  const params = ctx.bindings.filter((b) => b.kind === "param");
+  for (const b of params) {
+    const values = ctx.values.get(b.id);
+    if (values.every((v, i) => typed[i].has(v))) continue;
+    for (const whole of params) {
+      if (whole === b || whole.kind !== "param") continue;
+      const paths = ctx.values.get(whole.id);
+      const part = ["folder", "no-ext", "route", "stem"].find(
+        (t) => values.every((v, i) => pathPart(t, paths[i]) === v)
+      );
+      if (!part) continue;
+      b.kind = "derived";
+      b.derived = { of: whole.id, transform: part };
+      delete b.param;
+      if (whole.name.replace(/\d+$/, "") === b.name) whole.name = b.name;
+      break;
+    }
+  }
+}
 function explain(values, ctx) {
   const { eps, acts, position } = ctx;
   if (values.some((v) => v === "")) return null;
@@ -3638,6 +3758,7 @@ function compileAligned(recorded, opts) {
       judgment(inserted ?? texts, ctx);
     }
   }
+  partsOfPaths(ctx);
   const pivotPlan = buildPlan(eps[0]);
   if (pivotPlan.ok) {
     for (const b of pivotPlan.plan.bindings) {
@@ -3942,6 +4063,8 @@ export {
   learnExtraction,
   learnExtractions,
   bumpVersion,
+  PATH_PARTS,
+  pathPart,
   ownWords,
   buildPlan,
   shellTemplate,

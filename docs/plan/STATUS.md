@@ -1,6 +1,6 @@
 # Reflex: Status
 
-Last updated: 2026-12-24
+Last updated: 2026-12-30
 
 ## Understanding (10 lines)
 
@@ -26,7 +26,7 @@ Plan as written before building M12:
 2. README: what it is, measured numbers, install from the marketplace, quick start, how it works (diagram), where it does not help, commands, configuration, FAQ, author. Every command checked against the current Claude Code plugin docs.
 3. Versions to 1.0.0 in every package.json, plugin.json and marketplace.json; changelog and release notes.
 
-1.1.0 (dated 2026-12-24, not tagged yet) adds Node.js 22.18 support (ADR 0041), a privacy page and a plugin folder that passes the plugin directory's checks (ADR 0042). Aadharsh chose to drop the plugin's `bin/` folder, which stopped claude.ai and Cowork from installing Reflex. Notes: `docs/releases/v1.1.0.md`. 1.2.0 improves the first run (ADR 0043) and is published after 1.1.0. Notes: `docs/releases/v1.2.0.md`.
+1.1.0 (published 2026-12-28) adds Node.js 22.18 support (ADR 0041), a privacy page and a plugin folder that passes the plugin directory's checks (ADR 0042). Aadharsh chose to drop the plugin's `bin/` folder, which stopped claude.ai and Cowork from installing Reflex. Notes: `docs/releases/v1.1.0.md`. 1.2.0 improves the first run (ADR 0043) and is published too. Notes: `docs/releases/v1.2.0.md`. 1.2.1 fixes two chores that could not be saved (ADR 0044). Notes: `docs/releases/v1.2.1.md`.
 
 ## Done
 
@@ -180,6 +180,10 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 - [x] An import that finds nothing shows the built-in `standup` (as a dry run) and built-ins that fit the folder. A long import goes on in the background.
 - [x] A task that can't be saved gets the blocking step and a fix. A single run is offered only after it verified in the sandbox.
 
+### Two chores that could not be saved (Aadharsh's request, 2026-12-30, ADR 0044)
+- [x] Translation keys and docs redirects: 22 ways Claude may do them were recorded offline with made-up repositories. All save, and give the right result on a value they had not seen.
+- [ ] Not checked with live Claude Code sessions.
+
 ### M11 Landing page (ADR 0037)
 - [x] F11.1 `apps/site`: Vite, React, GSAP ScrollTrigger and Lenis, prerendered. Redesigned on 2026-12-22 in orange and black, phone first, after Aadharsh's feedback. Numbers are read from `docs/benchmarks.md` and the hero art from the live-eval-5 recordings at build time. Lighthouse on the local build: 100 in all four categories on mobile and desktop. Checked at 320, 390, 430, 768, 1024, 1440 and 1920 px, reduced motion, no JavaScript and 150% text.
 - [x] F11.2 Deploy: Vercel, https://reflex-pi-jade.vercel.app (Aadharsh chose the free address, 2026-12-22). A custom domain can be added later.
@@ -195,7 +199,7 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 
 ## Next
 
-- Aadharsh: tag `v1.1.0` on `82b6926` and publish the GitHub release, then merge the first-run pull request and do the same for `v1.2.0`. Then submit `packages/plugin` to the plugin directory. Update the plugin on your own machine, then run `rfx doctor --terminal`.
+- Aadharsh: merge the 1.2.1 pull request and publish the GitHub release `v1.2.1`. Submit `packages/plugin` to the plugin directory. Update the plugin on your own machine, then run `rfx doctor --terminal`.
 - Live eval on Windows to confirm 11/11 (about 24 Claude sessions).
 - Pull request descriptions in compiled scripts still copy a "Generated with Claude Code" footer if the recorded run had one (ADR 0035 covers commits only).
 - The Stop hook mentions a repeat one turn late: the search runs in the background after the second run ends, at most once a minute.

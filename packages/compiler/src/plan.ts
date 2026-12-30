@@ -40,9 +40,10 @@ export function describeStep(a: Action): string {
  */
 /**
  * A template piece. `raw` refs go in as plain text (a quoted heredoc body); with `quote: "'"`
- * they sit inside a PowerShell single-quoted string and their quotes are doubled.
+ * they sit inside a PowerShell single-quoted string and their quotes are doubled. `code` refs
+ * sit in the code of `node -e` or `python3 -c`, where a quote in the value must not end a string.
  */
-export type Part = { lit: string } | { ref: string; raw?: true; quote?: "'" };
+export type Part = { lit: string } | { ref: string; raw?: true; quote?: "'"; code?: true };
 export type Template = Part[];
 
 /** How a derived value is pulled out of an earlier step's output. */
@@ -62,6 +63,13 @@ export type Extraction =
   /** The lines of an earlier output, sorted (`nocase`: ignoring case first), optionally unique. */
   | { type: 'sorted'; unique: boolean; nocase: boolean };
 
+/**
+ * A part of a typed file path. For `docs/guides/setup.md`: `folder` is `docs/guides`, `no-ext`
+ * is `docs/guides/setup`, `route` is `guides/setup` (the page's address on a site whose pages
+ * are in `docs`) and `stem` is `setup`.
+ */
+export type PathPart = 'folder' | 'no-ext' | 'route' | 'stem';
+
 export type Transform =
   | 'lower'
   | 'upper'
@@ -69,6 +77,7 @@ export type Transform =
   | 'bump-patch'
   | 'bump-minor'
   | 'bump-major'
+  | PathPart
   /** Escaped for a regular expression (`1.4.0` written as `1\.4\.0` in a `sed` pattern). */
   | 'regex-escape';
 

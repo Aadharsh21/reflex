@@ -432,6 +432,11 @@ describe('rfx save across symlinked paths', () => {
 let tagRuns = 0;
 /** A tag-and-push task as Claude would do it, sent through the hooks. */
 function tagRun(version: string, prompt: string, thenTool?: string) {
+  shellRun(prompt, [`git tag ${version}`, `git push origin ${version}`], thenTool);
+}
+
+/** A task done with these shell commands, sent through the hooks. */
+function shellRun(prompt: string, commands: string[], thenTool?: string) {
   const session = `sess-rep-${tagRuns++}`;
   const send = (event: string, payload: Record<string, unknown>) =>
     spawnSync(process.execPath, [HOOK, event], {
@@ -439,7 +444,7 @@ function tagRun(version: string, prompt: string, thenTool?: string) {
       env: env(),
     });
   send('user-prompt-submit', { prompt });
-  for (const command of [`git tag ${version}`, `git push origin ${version}`]) {
+  for (const command of commands) {
     const r = execBashSync(command, repo.dir);
     send('post-tool-use', {
       tool_name: 'Bash',
@@ -449,8 +454,77 @@ function tagRun(version: string, prompt: string, thenTool?: string) {
   }
   if (thenTool)
     send('post-tool-use', { tool_name: thenTool, tool_input: {}, tool_response: { ok: true } });
-  send('stop', { last_assistant_message: `Tagged ${version}.` });
+  send('stop', { last_assistant_message: 'Done.' });
 }
+
+describe('chores that could not be saved before 1.2.1', () => {
+  /** Two runs, then the script on a third value; returns what the script printed. */
+  const learnThenRun = (chore: (v: string) => [string, string[]], values: string[]) => {
+    for (const v of values.slice(0, 2)) shellRun(...chore(v));
+    const [{ id }] = JSON.parse(rfx(['--json', 'suggest']).out) as [{ id: string }];
+    const accepted = rfx(['accept', id, '--no-llm']);
+    expect(accepted.code, accepted.out + accepted.err).toBe(0);
+    expect(accepted.out).toMatch(/verified 2\/2 episodes, 0 external effects executed/);
+    const ran = rfx(chore(values[2]!)[0].split(' '));
+    expect(ran.code, ran.out + ran.err).toBe(0);
+  };
+
+  it('adds a translation key to every language', () => {
+    mkdirSync(join(repo.dir, 'locales'));
+    for (const l of ['en', 'es']) writeFileSync(join(repo.dir, `locales/${l}.json`), '{}\n');
+    git(repo.dir, 'add', '-A');
+    git(repo.dir, 'commit', '-qm', 'start');
+    const add = (key: string): [string, string[]] => {
+      const text = key[0]!.toUpperCase() + key.slice(1);
+      return [
+        `add the translation key ${key} with the text ${text} to every locale file`,
+        [
+          `for f in locales/*.json; do node -e "const fs=require('fs');const f=process.argv[1];const j=JSON.parse(fs.readFileSync(f));j['${key}']='${text}';fs.writeFileSync(f,JSON.stringify(j)+'\\n')" "$f"; done`,
+          `git add -A && git commit -q -m "Add ${key}"`,
+        ],
+      ];
+    };
+    learnThenRun(add, ['cancel', 'delete', 'share']);
+    const want = { cancel: 'Cancel', delete: 'Delete', share: 'Share' };
+    for (const l of ['en', 'es'])
+      expect(JSON.parse(readFileSync(join(repo.dir, `locales/${l}.json`), 'utf8'))).toEqual(want);
+    expect(git(repo.dir, 'log', '-1', '--format=%s').trim()).toBe('Add share');
+  });
+
+  it('moves a docs page and adds a redirect', () => {
+    mkdirSync(join(repo.dir, 'docs'));
+    for (const p of ['setup', 'api', 'faq']) writeFileSync(join(repo.dir, `docs/${p}.md`), p);
+    writeFileSync(join(repo.dir, '_redirects'), '/start /setup 301\n');
+    git(repo.dir, 'add', '-A');
+    git(repo.dir, 'commit', '-qm', 'start');
+    const move = (page: string): [string, string[]] => [
+      `move docs/${page}.md to docs/${page}s/${page}.md and add a redirect from the old url`,
+      [
+        `mkdir -p docs/${page}s && git mv docs/${page}.md docs/${page}s/${page}.md`,
+        `echo '/${page} /${page}s/${page} 301' >> _redirects`,
+        `git add -A && git commit -q -m "Move ${page}"`,
+      ],
+    ];
+    learnThenRun(move, ['setup', 'api', 'faq']);
+    expect(existsSync(join(repo.dir, 'docs/faqs/faq.md'))).toBe(true);
+    expect(existsSync(join(repo.dir, 'docs/faq.md'))).toBe(false);
+    expect(readFileSync(join(repo.dir, '_redirects'), 'utf8')).toMatch(/^\/faq \/faqs\/faq 301$/m);
+  });
+
+  it('names the step it cannot read, not the commit after it', () => {
+    writeFileSync(join(repo.dir, 'gen.mjs'), "import fs from 'fs'; fs.writeFileSync('o', 'x');");
+    git(repo.dir, 'add', '-A');
+    git(repo.dir, 'commit', '-qm', 'start');
+    shellRun('generate the o file and commit it', [
+      'node gen.mjs',
+      'git add -A && git commit -q -m "Generate o"',
+    ]);
+    const r = rfx(['save', '--no-llm']);
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('could not tell what one of the steps does');
+    expect(r.out).toMatch(/Blocked by: node gen\.mjs/);
+  });
+});
 
 describe('repeats: suggestions, accept, dismiss and merge', () => {
   const notify = () =>

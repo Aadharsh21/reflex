@@ -1336,13 +1336,15 @@ function namesConfined(command, folders) {
     })
   );
 }
+var SYSTEM_FOLDER = /^(?:bin|boot|dev|etc|lib|lib64|mnt|opt|private|proc|root|sbin|sys|tmp|usr|var|Library|System|Users|Volumes|Windows)$/i;
 function pathsOutside(command, root, shell = "bash") {
   const inside = folderSpellings(root).map((r) => r.replace(/\\/g, "/"));
   const absolute = /^(?:[A-Za-z]:[\\/]|\/|~(?:[\\/]|$)|\$HOME(?:[\\/]|$)|\$env:\w+[\\/])/;
   const out = [];
   for (const { text: a, maybe } of pathArgs(command, shell)) {
     if (!absolute.test(a)) continue;
-    if (maybe && /^\/[^/]/.test(a) && !existsSync3(`/${a.split("/")[1]}`)) continue;
+    const top = /^\/([^/]+)/.exec(a)?.[1];
+    if (maybe && top && !SYSTEM_FOLDER.test(top) && !existsSync3(`/${top}`)) continue;
     const p = a.toLowerCase().replace(/\\/g, "/");
     if (/^\/dev\/(?:null|stdout|stderr|stdin|tty)$/.test(p)) continue;
     if (inside.some((r) => p === r || p.startsWith(`${r}/`))) continue;

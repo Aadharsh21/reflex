@@ -27,7 +27,7 @@ For paths: drop the check for `echo` altogether, or name the arguments that are 
 - **Small programs** (`core/src/inline-code.ts`): option 3. Allowed are the file and path modules, JSON and text work. Network, other programs, `eval`, the environment, other modules and dynamic imports keep the command `unknown`. So does code the shell fills in, unless it is a loop variable whose values are all written out. A script file (`node build.mjs`) is still `unknown`.
 - The command is read again on every run, with the values filled in. Values go into the code through `inCode()`, which escapes quotes, so `Don't` works and a value cannot become code.
 - **Text arguments** (`core/src/path-args.ts`): what `echo` and `printf` print, a `grep` pattern, a `sed` or `awk` program, a commit message, `jq --arg`, the value of `Add-Content`. Redirect targets and files a `sed` program writes are still checked. Printed text counts as paths when the command also has something that takes names from text (`xargs`, `read`, `$(...)`).
-- An absolute path inside a small program is refused when it is handed straight to a call that is not a text call, or when its first folder exists on the machine.
+- An absolute path inside a small program is refused when it is handed straight to a call that is not a text call, or when its first folder is a system folder (`/etc`) or exists on the machine.
 - **Router**: exact spelling is matched before spelling that ignores case.
 - **Paths**: the folder, the address and the bare name of a typed path are worked out from it.
 - When a step that was not run is followed by a failure, the message names that step.

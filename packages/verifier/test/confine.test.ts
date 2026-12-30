@@ -135,6 +135,7 @@ describe('pathsOutside', () => {
       "sed 's/a/b/w /etc/x' a.md",
       `awk '/a/ { print > "/etc/x" }' a`,
       `node -e "require('fs').writeFileSync('/nowhere-at-all','x')"`,
+      `node -e "const p='/Volumes/x';require('fs').writeFileSync(p,'x')"`,
       `node -e "const p='/etc/x';require('fs').writeFileSync(p,'x')"`,
       "python3 - <<'EOF'\nopen('/etc/x','w').write('y')\nEOF",
     ])

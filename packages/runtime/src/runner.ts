@@ -997,6 +997,9 @@ export function namesConfined(command: string, folders: string[] | undefined): b
   );
 }
 
+const SYSTEM_FOLDER =
+  /^(?:bin|boot|dev|etc|lib|lib64|mnt|opt|private|proc|root|sbin|sys|tmp|usr|var|Library|System|Users|Volumes|Windows)$/i;
+
 /**
  * Absolute paths a command passes as arguments or redirects to that are outside `root` (null
  * devices aside). Whole arguments only, and not the ones that are text (`pathArgs`): a commit
@@ -1012,8 +1015,10 @@ export function pathsOutside(
   const out: string[] = [];
   for (const { text: a, maybe } of pathArgs(command, shell)) {
     if (!absolute.test(a)) continue;
-    // Text in a small program is a site address (`/api`) unless this machine has such a folder.
-    if (maybe && /^\/[^/]/.test(a) && !existsSync(`/${a.split('/')[1]}`)) continue;
+    // Text in a small program is a site address (`/api`) unless it starts in a system folder, or
+    // in one this machine has. The list keeps the answer the same on Windows, which has no `/etc`.
+    const top = /^\/([^/]+)/.exec(a)?.[1];
+    if (maybe && top && !SYSTEM_FOLDER.test(top) && !existsSync(`/${top}`)) continue;
     const p = a.toLowerCase().replace(/\\/g, '/');
     if (/^\/dev\/(?:null|stdout|stderr|stdin|tty)$/.test(p)) continue;
     if (inside.some((r) => p === r || p.startsWith(`${r}/`))) continue;

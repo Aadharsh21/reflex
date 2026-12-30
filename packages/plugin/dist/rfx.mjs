@@ -498,16 +498,18 @@ function lcsPairs(a, b) {
 function fromTemplate(tokens, used, example, card, out) {
   const tpl = tokensWithQuotes(example.prompt).tokens;
   const slotOf = /* @__PURE__ */ new Map();
-  for (const p of card.params) {
-    if (p.name in out.params) continue;
-    const v = example.params[p.name];
-    if (typeof v !== "string" && typeof v !== "number") continue;
-    const vt = rawTokens(String(v));
-    for (let i = 0; i + vt.length <= tpl.length; i++) {
-      const same2 = (a, b) => a.toLowerCase() === b.toLowerCase() || NUMBER.test(a) && NUMBER.test(b) && Number.parseFloat(a) === Number.parseFloat(b);
-      if (vt.every((t, k) => same2(tpl[i + k], t))) {
-        slotOf.set(i, p);
-        for (let k = 1; k < vt.length; k++) slotOf.set(i + k, p);
+  const exact = (a, b) => a === b;
+  const alike = (a, b) => a.toLowerCase() === b.toLowerCase() || NUMBER.test(a) && NUMBER.test(b) && Number.parseFloat(a) === Number.parseFloat(b);
+  const open = new Set(card.params.filter((p) => !(p.name in out.params)));
+  for (const same2 of [exact, alike]) {
+    for (const p of open) {
+      const v = example.params[p.name];
+      if (typeof v !== "string" && typeof v !== "number") continue;
+      const vt = rawTokens(String(v));
+      for (let i = 0; i + vt.length <= tpl.length; i++) {
+        if (!vt.every((t, k) => !slotOf.has(i + k) && same2(tpl[i + k], t))) continue;
+        for (let k = 0; k < vt.length; k++) slotOf.set(i + k, p);
+        open.delete(p);
         break;
       }
     }
@@ -1273,7 +1275,7 @@ function readTranscriptUsage(file) {
 }
 
 // src/env.ts
-var VERSION2 = true ? "1.2.0" : "1.0.0-dev";
+var VERSION2 = true ? "1.2.1" : "1.0.0-dev";
 function distFile(name) {
   const sibling = fileURLToPath2(new URL(`./${name}`, import.meta.url));
   if (existsSync4(sibling)) return sibling;

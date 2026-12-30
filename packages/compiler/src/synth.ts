@@ -1,7 +1,7 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: this file writes TypeScript source that contains template literals
 import { classifyShell } from '@reflex/core/effects';
 import { classifyPowerShell } from '@reflex/core/powershell';
-import { substitute } from './generalize.ts';
+import { PATH_PARTS, substitute } from './generalize.ts';
 import type { Binding, Extraction, ScriptPlan, StepPlan, Template } from './plan.ts';
 
 /**
@@ -47,7 +47,7 @@ function regexLiteral(source: string): string {
 interface Ctx {
   byId: Map<string, Binding>;
   sourceVar: Map<number, string>;
-  helpers: Set<'pick' | 'bump' | 'next' | 'lines' | 'sortLines'>;
+  helpers: Set<'pick' | 'bump' | 'next' | 'lines' | 'sortLines' | 'inCode'>;
   uses: Set<string>;
 }
 
@@ -74,6 +74,11 @@ function expr(id: string, ctx: Ctx): string {
           return `${inner}.toUpperCase()`;
         case 'capitalize':
           return `(${inner}.charAt(0).toUpperCase() + ${inner}.slice(1))`;
+        case 'folder':
+        case 'no-ext':
+        case 'route':
+        case 'stem':
+          return `${inner}.replace(${PATH_PARTS[d.transform]}, '')`;
         case 'regex-escape':
           return `${inner}.replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&')`;
         default:
@@ -104,10 +109,16 @@ function shTemplate(t: Template, ctx: Ctx, tag = 'sh'): string {
           ? escapeTemplate(p.lit)
           : 'quote' in p && p.quote === "'"
             ? `\${String(${expr(p.ref, ctx)}).replace(/['\\u2018-\\u201b]/g, '$&$&')}`
-            : `\${String(${expr(p.ref, ctx)})}`,
+            : `\${${'code' in p && p.code ? inCode(p.ref, ctx) : `String(${expr(p.ref, ctx)})`}}`,
       )
       .join('')}\`)`;
-  return `${tag}\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${${expr(p.ref, ctx)}}`)).join('')}\``;
+  return `${tag}\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${${p.code ? inCode(p.ref, ctx) : expr(p.ref, ctx)}}`)).join('')}\``;
+}
+
+/** A value inside code: `Don't` must not end the string it is written in. */
+function inCode(ref: string, ctx: Ctx): string {
+  ctx.helpers.add('inCode');
+  return `inCode(${expr(ref, ctx)})`;
 }
 
 function extraction(how: Extraction, source: string, what: string, ctx: Ctx): string {
@@ -464,6 +475,17 @@ export function synthesize(plan: ScriptPlan): string {
         "  if (typeof found !== 'string' && typeof found !== 'number') throw new Error(`Could not find ${what}`);",
         "  if (found === '') throw new Error(`Could not find ${what}`);",
         '  return String(found);',
+        '}',
+      ].join('\n'),
+    );
+  }
+  if (ctx.helpers.has('inCode')) {
+    helpers.push(
+      [
+        '',
+        '/** A value as it is written inside a string of a small program. */',
+        'function inCode(value: unknown): string {',
+        "  return String(value).replace(/[\\\\'\"]/g, '\\\\$&').replace(/\\n/g, '\\\\n');",
         '}',
       ].join('\n'),
     );

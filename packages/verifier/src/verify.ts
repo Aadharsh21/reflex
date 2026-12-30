@@ -185,7 +185,12 @@ export async function verify(input: VerifyInput): Promise<Verdict> {
         sandbox: a.kind,
       };
     };
+    const notRun = (o: OpEvent) =>
+      `the run cannot be reproduced in the sandbox: \`${o.detail.slice(0, 120)}\` was replayed from its recording, not run (Reflex cannot tell what it does), so its result is unknown`;
     if (ref.status !== 'ok') {
+      // A commit that finds nothing to commit after such a step fails because of that step.
+      const cause = ref.ops.find((o) => o.outcome === 'replayed' && o.effect === 'unknown');
+      if (cause) return finish('inconclusive', [notRun(cause)], externalRan(ref), 0);
       return finish(
         'inconclusive',
         [`the recorded steps do not replay from the start commit: ${ref.error ?? ref.status}`],
@@ -203,15 +208,7 @@ export async function verify(input: VerifyInput): Promise<Verdict> {
           o.outcome === 'replayed' &&
           o.effect !== 'external',
       );
-      if (unreproduced)
-        return finish(
-          'inconclusive',
-          [
-            `the run cannot be reproduced in the sandbox: \`${unreproduced.detail.slice(0, 120)}\` was replayed from its recording, not run (Reflex cannot tell what it does), so its result is unknown`,
-          ],
-          externalRan(ref),
-          0,
-        );
+      if (unreproduced) return finish('inconclusive', [notRun(unreproduced)], externalRan(ref), 0);
     }
     const cand = await runScript(input.candidate, {
       cwd: b.dir,

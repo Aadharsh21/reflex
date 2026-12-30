@@ -1,4 +1,5 @@
 import { canonicalCommand, quoteArg } from '@reflex/core/bash';
+import type { Episode } from '@reflex/core/ir';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Template } from '../src/plan.ts';
@@ -18,6 +19,64 @@ function episode(session: string, prompt: string, build: (b: SessionBuilder) => 
   const ep = segment(b.lines, { root: ROOT })[0]!;
   return { ...ep, startedAt: at };
 }
+
+describe('chores with values inside other text', () => {
+  const compiled = (runs: Episode[]) => {
+    const r = compileCluster(runs);
+    if (!r.ok) throw new Error(r.reason);
+    return { plan: r.plan, source: synthesize(r.plan) };
+  };
+
+  it('asks for a moved page once and works out its folder and address', () => {
+    const move = (s: string, from: string, to: string) =>
+      episode(s, `move docs/${from}.md to docs/${to}.md and add a redirect`, (b) => {
+        b.bash(`mkdir -p docs/${to.split('/')[0]} && git mv docs/${from}.md docs/${to}.md`);
+        b.bash(`echo '/${from} /${to} 301' >> _redirects`);
+      });
+    const { plan } = compiled([
+      move('s1', 'setup', 'guides/setup'),
+      move('s2', 'api', 'reference/api'),
+    ]);
+    const params = plan.bindings.filter((b) => b.kind === 'param').map((b) => b.value);
+    expect(params.sort()).toEqual(['docs/guides/setup.md', 'docs/setup.md']);
+  });
+
+  it('writes values into code so that a quote cannot end the string', () => {
+    const add = (s: string, key: string, text: string) =>
+      episode(s, `add the translation key ${key} with the text ${text}`, (b) => {
+        b.bash(
+          `for l in en es; do node -e "const fs=require('fs');const p='l/$l.json';const j=JSON.parse(fs.readFileSync(p));j['${key}']='${text}';fs.writeFileSync(p,JSON.stringify(j))"; done`,
+        );
+      });
+    const { plan, source } = compiled([add('s1', 'cancel', 'Cancel'), add('s2', 'save', 'Save')]);
+    expect(plan.effects).not.toContain('unknown');
+    expect(source.match(/\$\{inCode\(params\.\w+\)\}/g)).toHaveLength(2);
+  });
+
+  it('does not escape values in a text file written next to code', () => {
+    const add = (s: string, key: string) =>
+      episode(s, `add the key ${key}`, (b) => {
+        b.bash(
+          `cat >> keys.txt <<'EOF'\n${key}\nEOF\nnode -e "require('fs').writeFileSync('done','1')"`,
+        );
+      });
+    expect(compiled([add('s1', 'cancel-all'), add('s2', 'save-all')]).source).not.toContain(
+      'inCode',
+    );
+  });
+
+  it('puts a value at the start of a PowerShell string', () => {
+    const add = (s: string, from: string, to: string) =>
+      episode(s, `redirect ${from} to ${to}`, (b) => {
+        b.tool('PowerShell', { command: `Add-Content _redirects "${from} ${to} 301"` });
+      });
+    const { source } = compiled([
+      add('s1', '/setup', '/guides/setup'),
+      add('s2', '/api', '/v2/api'),
+    ]);
+    expect(source).toMatch(/ps\.raw\(`Add-Content _redirects '\$\{.*\} \$\{.*\} 301'`\)/);
+  });
+});
 
 describe('alignment and anti-unification', () => {
   it('aligns sequences with gaps', () => {

@@ -100,6 +100,48 @@ describe('pathsOutside', () => {
       expect(pathsOutside(ok, root), ok).toEqual([]);
     expect(pathsOutside("git commit -q -m @'\nfix: /x\n'@", root, 'powershell')).toEqual([]);
   });
+  it('does not take a site address for a path (moving docs pages with redirects)', () => {
+    for (const ok of [
+      "echo '/api /reference/api 301' >> _redirects",
+      "printf '/api /reference/api 301\\n' >> _redirects",
+      'echo "/api /reference/api 301" | tee -a _redirects',
+      'grep -rl "/api" docs | xargs sed -i "s#(/api)#(/v2)#g"',
+      "sed -i '/draft/d' docs/a.md",
+      "sed -i -e '/draft/d' docs/a.md",
+      "awk '/api/ { print }' a > b",
+      'git commit -am "/api moved"',
+      `jq --arg from /api '.x = $from' a.json > b.json`,
+      `node -e "const c=[];c.push({source:'/api-docs-page'});require('fs').writeFileSync('v.json',JSON.stringify(c))"`,
+    ])
+      expect(pathsOutside(ok, root), ok).toEqual([]);
+    for (const ok of [
+      "Add-Content _redirects '/api /v2/api 301'",
+      "Add-Content -Path _redirects -Value '/api /v2/api 301'",
+      "$c = [IO.File]::ReadAllText('a.md'); [IO.File]::WriteAllText('a.md', $c.Replace('/api', '/v2'))",
+    ])
+      expect(pathsOutside(ok, root, 'powershell'), ok).toEqual([]);
+  });
+  it('still finds paths next to text, and text that becomes a path', () => {
+    for (const bad of [
+      "echo '/api /v2 301' >> /etc/x",
+      "echo '/api /v2 301' | tee -a /etc/x",
+      'echo /etc/x | xargs rm',
+      '{ echo /etc/x; } | xargs rm',
+      'echo /etc/x > list && xargs rm < list',
+      'echo /etc/x | while read f; do rm "$f"; done',
+      'rm $(echo /etc/x)',
+      "sed -i '/draft/d' /etc/x",
+      "sed -i '/draft/w /etc/x' a.md",
+      "sed 's/a/b/w /etc/x' a.md",
+      `awk '/a/ { print > "/etc/x" }' a`,
+      `node -e "require('fs').writeFileSync('/nowhere-at-all','x')"`,
+      `node -e "const p='/Volumes/x';require('fs').writeFileSync(p,'x')"`,
+      `node -e "const p='/etc/x';require('fs').writeFileSync(p,'x')"`,
+      "python3 - <<'EOF'\nopen('/etc/x','w').write('y')\nEOF",
+    ])
+      expect(pathsOutside(bad, root).length, bad).toBeGreaterThan(0);
+    expect(pathsOutside("Set-Content /etc/x '/api'", root, 'powershell')).toEqual(['/etc/x']);
+  });
 });
 
 describe('namesConfined', () => {

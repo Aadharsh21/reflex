@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.4 (2026-12-31)
+
+- In tasks that change a JSON file with `sed`, a text with double quotes or a backslash (`Don't "wait"`) is escaped for JSON. Before, it left an invalid file and Reflex still showed ✓. Tasks with `sed` have to be saved again for this.
+
 ## 1.2.3 (2026-12-31)
 
 - **Security:** a value you give is always treated as text, also in tasks saved with a small program (`node -e`, `python3 -c`) or a `sed` or `awk` command. Before, a crafted value could run as code in some of these scripts and change local files or run another program. Save these tasks again: those with a `sed` or `awk` command from any earlier version, and those with a small program from 1.2.1 or 1.2.2.

@@ -375,7 +375,8 @@ export function readCode(src: string, language: Language): CodeReading | null {
  * - `plain`: inside text whose escapes are not tracked, so only letters, digits and the like;
  * - `line`: the rest of a line (a file name in a `sed` script);
  * - `awk`: anywhere in an `awk` program;
- * - `sedPattern:/`, `sedReplacement:/`, `sedText`: in a `sed` script, with the sign that ends it.
+ * - `sedPattern:/`, `sedReplacement:/`, `sedText`: in a `sed` script, with the sign that ends it;
+ *   with `json:` in front, between the double quotes of a JSON file.
  */
 export type CodePlace =
   | 'string'
@@ -390,9 +391,10 @@ export type CodePlace =
   | 'plain'
   | 'line'
   | 'awk'
-  | 'sedText'
-  | `sedPattern:${string}`
-  | `sedReplacement:${string}`;
+  | SedPlace
+  | `json:${SedPlace}`;
+
+export type SedPlace = 'sedText' | `sedPattern:${string}` | `sedReplacement:${string}`;
 
 /** The place of each `[start, end)` range of the code; null where a value would not be safe. */
 export function codePlaces(

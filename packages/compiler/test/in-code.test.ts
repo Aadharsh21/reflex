@@ -79,7 +79,12 @@ describe('a value written into a sed or awk command stays a value', () => {
         const script = `s${end}${pattern}${end}${text}${end}g`;
         expect(readSed(script)).toEqual({ runs: false, writes: false });
         const start = script.length - 2 - text.length;
-        expect(sedPlaces(script, [{ start, end: start + text.length }])[0]).toContain(`:${end}`);
+        const stop = start + text.length;
+        const edges = sedPlaces(script, [
+          { start, end: start },
+          { start: stop, end: stop },
+        ]);
+        expect(edges).toEqual([`sedReplacement:${end}`, `sedReplacement:${end}`]);
       }),
     );
   });
@@ -101,6 +106,20 @@ describe('a value written into a sed or awk command stays a value', () => {
       expect(sed(`s/x/${helper('sedReplacement')(v, '/')}/`, 'x')).toBe(v);
       if (!v.includes('\n') && !v.includes('\\'))
         expect(sed(`s/x${helper('sedPattern')(v, '/')}y/ok/`, `x${v}y`)).toBe('ok');
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('and a JSON file stays valid', () => {
+    const inJson = (v: string) => JSON.stringify(v).slice(1, -1);
+    for (const v of ['Don\'t "wait"', 'C:\\new\\1', 'a\nb', 'Tom & "Jerry" a/b', '\\"', '[x]*.']) {
+      const sed = (script: string, input: string) =>
+        execFileSync('sed', [script], { input: `${input}\n`, encoding: 'utf8' });
+      const written = sed(`s/{}/{"k": "${helper('sedReplacement')(inJson(v), '/')}"}/`, '{}');
+      expect(JSON.parse(written)).toEqual({ k: v });
+      const found = sed(`s/"${helper('sedPattern')(inJson(v), '/')}"/"found"/`, written);
+      expect(JSON.parse(found)).toEqual({ k: 'found' });
+      const added = sed(`1a ${helper('sedText')(`{"k": "${inJson(v)}"}`)}`, '');
+      expect(JSON.parse(added)).toEqual({ k: v });
     }
   });
 
@@ -165,5 +184,19 @@ describe('compiled scripts', () => {
       const step = source.slice(source.indexOf('=> ', source.indexOf('step(')));
       expect(step).not.toMatch(/\$\{(?:String\()?params\./);
     }
+  });
+
+  it('escapes a text for JSON where sed writes it between quotes in a JSON file', () => {
+    const step = (command: (k: string, t: string) => string) => {
+      const source = compiled(command);
+      return source.slice(source.indexOf('=> ', source.indexOf('step(')));
+    };
+    const loop = step(
+      (k, t) => `for f in locales/*.json; do sed -i 's/{}/{"${k}": "${t}"}/' "$f"; done`,
+    );
+    expect(loop).toMatch(/inReplacement\(inJson\(params\.\w+\), '\/'\).*inReplacement\(inJson\(/);
+    expect(loop).toContain('function inJson(');
+    expect(step((k, t) => `sed -i 's/{}/{"${k}": "${t}"}/' main.js`)).not.toContain('inJson');
+    expect(step((k, t) => `sed -i 's/${k}/${t}/' main.json`)).not.toContain('inJson');
   });
 });

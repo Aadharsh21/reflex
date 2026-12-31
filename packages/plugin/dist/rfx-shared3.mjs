@@ -906,19 +906,37 @@ function readSed(script, spans = []) {
   }
   return out;
 }
-function sedPlaces(script, ranges) {
+function quoteOpen(before, pattern) {
+  const groups = [...pattern.matchAll(/\\?\(((?:\[[^\]]*\]|[^()[])*?)\\?\)/g)].map((m) => m[1]);
+  const text = before.replace(
+    /\\([1-9])/g,
+    (_, n) => (groups[Number(n) - 1] ?? "").replace(/\[[^\]]*\]/g, "")
+  ).replace(/\\./g, "");
+  return (text.match(/"/g) ?? []).length % 2 === 1;
+}
+function sedPlaces(script, ranges, json = false) {
   const spans = [];
   if (!readSed(script, spans)) return ranges.map(() => null);
   return ranges.map(({ start, end }) => {
     if (afterBackslash(script, start)) return null;
     const value = script.slice(start, end);
-    const at = spans.find((s) => s.start <= start && end <= s.end);
+    const k = spans.findIndex((s) => s.start <= start && end <= s.end);
+    const at = spans[k];
     if (!at) return null;
     if (at.place === "number") return at.start === start && at.end === end ? "number" : null;
-    if (at.place.startsWith("sedPattern:") && /[[*]/.test(value.replace(/\\./g, ""))) return null;
-    if (at.place.startsWith("sedReplacement:") && value.includes("\\"))
-      return `sedPattern:${at.place.slice(-1)}`;
-    return at.place;
+    if (at.place === "line") return at.place;
+    const place = at.place;
+    const plain = value.replace(/\\[.*[\]^$/]/g, "");
+    if (place !== "sedText" && /\\/.test(plain)) return null;
+    if (place.startsWith("sedPattern:") && /[[*]/.test(plain)) return null;
+    if (place.startsWith("sedReplacement:") && value.includes("\\"))
+      return `sedPattern:${place.slice(-1)}`;
+    const pattern = place.startsWith("sedReplacement:") ? spans[k - 1] : { start: 0, end: 0 };
+    const quoted = quoteOpen(
+      script.slice(at.start, start),
+      script.slice(pattern.start, pattern.end)
+    );
+    return json && quoted ? `json:${place}` : place;
   });
 }
 function sedWords(args) {

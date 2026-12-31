@@ -1,4 +1,4 @@
-import { afterBackslash, type CodePlace } from './inline-code.ts';
+import { afterBackslash, type CodePlace, type SedPlace } from './inline-code.ts';
 
 /**
  * Reads a `sed` script far enough to know whether it runs a program (GNU sed's `e` command and
@@ -103,25 +103,51 @@ export function readSed(script: string, spans: Span[] = []): SedReading | null {
   return out;
 }
 
-/** The place of each `[start, end)` range of the script; null where a value would not be safe. */
+/** Whether the text before a value leaves a double quote open. `\1` stands for its group. */
+function quoteOpen(before: string, pattern: string): boolean {
+  const groups = [...pattern.matchAll(/\\?\(((?:\[[^\]]*\]|[^()[])*?)\\?\)/g)].map((m) => m[1]!);
+  const text = before
+    .replace(/\\([1-9])/g, (_, n: string) =>
+      (groups[Number(n) - 1] ?? '').replace(/\[[^\]]*\]/g, ''),
+    )
+    .replace(/\\./g, '');
+  return (text.match(/"/g) ?? []).length % 2 === 1;
+}
+
+/**
+ * The place of each `[start, end)` range of the script; null where a value would not be safe.
+ * `json`: the script changes JSON files, where a value between double quotes has its own escapes.
+ */
 export function sedPlaces(
   script: string,
   ranges: { start: number; end: number }[],
+  json = false,
 ): (CodePlace | null)[] {
   const spans: Span[] = [];
   if (!readSed(script, spans)) return ranges.map(() => null);
   return ranges.map(({ start, end }): CodePlace | null => {
     if (afterBackslash(script, start)) return null;
     const value = script.slice(start, end);
-    const at = spans.find((s) => s.start <= start && end <= s.end);
+    const k = spans.findIndex((s) => s.start <= start && end <= s.end);
+    const at = spans[k];
     if (!at) return null;
     if (at.place === 'number') return at.start === start && at.end === end ? 'number' : null;
-    // A pattern the value itself holds (`v[0-9]*`) cannot also be kept as text.
-    if (at.place.startsWith('sedPattern:') && /[[*]/.test(value.replace(/\\./g, ''))) return null;
+    if (at.place === 'line') return at.place;
+    const place = at.place as SedPlace;
+    // Escapes other than those of signs, or a pattern the value itself holds (`v[0-9]*`), cannot
+    // also be kept as text.
+    const plain = value.replace(/\\[.*[\]^$/]/g, '');
+    if (place !== 'sedText' && /\\/.test(plain)) return null;
+    if (place.startsWith('sedPattern:') && /[[*]/.test(plain)) return null;
     // Written with its escapes already (`1\.4\.0`): they stay as they are.
-    if (at.place.startsWith('sedReplacement:') && value.includes('\\'))
-      return `sedPattern:${at.place.slice(-1)}`;
-    return at.place;
+    if (place.startsWith('sedReplacement:') && value.includes('\\'))
+      return `sedPattern:${place.slice(-1)}`;
+    const pattern = place.startsWith('sedReplacement:') ? spans[k - 1]! : { start: 0, end: 0 };
+    const quoted = quoteOpen(
+      script.slice(at.start, start),
+      script.slice(pattern.start, pattern.end),
+    );
+    return json && quoted ? `json:${place}` : place;
   });
 }
 

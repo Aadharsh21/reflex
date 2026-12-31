@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { readSed, sedPlaces } from '@reflex/core/sed';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { segment } from '../src/segment.ts';
@@ -7,7 +9,10 @@ import { ROOT, SessionBuilder } from './helpers.ts';
 
 /** The helper a script gets for a place. */
 const helper = (place: keyof typeof IN_CODE) =>
-  new Function('value', IN_CODE[place].body.join('\n')) as (value: unknown) => string;
+  new Function('value', 'end', IN_CODE[place].body.join('\n')) as (
+    value: unknown,
+    end?: string,
+  ) => string;
 const run = (code: string) => new Function('j', code) as (j: object) => unknown;
 /** Any text, with the signs that end a string or start code made likely. */
 const text = fc
@@ -61,6 +66,52 @@ describe('a value written into a small program stays a value', () => {
   });
 });
 
+describe('a value written into a sed or awk command stays a value', () => {
+  const sedText = fc
+    .array(fc.oneof(fc.constantFrom(...'/#|;\\\\&[]*{}\n\new'), fc.string()))
+    .map((a) => a.join(''));
+
+  it('in a pattern and in the new text, which it cannot end', () => {
+    fc.assert(
+      fc.property(sedText, sedText, fc.constantFrom('/', '#', '|', ','), (a, b, end) => {
+        const pattern = helper('sedPattern')(a, end);
+        const text = helper('sedReplacement')(b, end);
+        const script = `s${end}${pattern}${end}${text}${end}g`;
+        expect(readSed(script)).toEqual({ runs: false, writes: false });
+        const start = script.length - 2 - text.length;
+        expect(sedPlaces(script, [{ start, end: start + text.length }])[0]).toContain(`:${end}`);
+      }),
+    );
+  });
+
+  it('in added lines, which it cannot leave', () => {
+    fc.assert(
+      fc.property(sedText, (v) => {
+        const script = `1a ${helper('sedText')(v)}`;
+        expect(readSed(script)).toEqual({ runs: false, writes: false });
+        expect(sedPlaces(script, [{ start: 3, end: script.length }])).toEqual(['sedText']);
+      }),
+    );
+  });
+
+  it.skipIf(process.platform === 'win32')('and sed itself writes it as it is', () => {
+    const sed = (script: string, input: string) =>
+      execFileSync('sed', [script], { input: `${input}\n`, encoding: 'utf8' }).slice(0, -1);
+    for (const v of ['a/b', 'a&b', 'a\\nb', 'x/;w out\n1e id', '[*', '\\', '$^.', "it's"]) {
+      expect(sed(`s/x/${helper('sedReplacement')(v, '/')}/`, 'x')).toBe(v);
+      if (!v.includes('\n') && !v.includes('\\'))
+        expect(sed(`s/x${helper('sedPattern')(v, '/')}y/ok/`, `x${v}y`)).toBe('ok');
+    }
+  });
+
+  it('or stops the run', () => {
+    for (const v of ['"', 'x;y', '{', '$1', '|', '>', '\n', '(', '\\'])
+      expect(() => helper('awk')(v), v).toThrow('Cannot use');
+    expect(helper('awk')('docs/a-b_1.md')).toBe('docs/a-b_1.md');
+    expect(() => helper('line')('out\n1e id')).toThrow('Cannot use');
+  });
+});
+
 describe('compiled scripts', () => {
   const compiled = (command: (key: string, text: string) => string, tool = 'Bash') => {
     const eps = [
@@ -97,5 +148,22 @@ describe('compiled scripts', () => {
     // No value goes into the program without one of the two.
     const step = source.slice(source.indexOf('run('));
     expect(step).not.toMatch(/\$\{(?:String\()?params\./);
+  });
+
+  it.each([
+    ['sed', 's/^x$/KEY=TEXT/', /="?\$\{inReplacement\(params\.\w+, '\/'\)\}/],
+    ['sed -n -e', 's#KEY#TEXT#p', /inPattern\(params\.\w+, '#'\)/],
+    ['sed', '$a KEY=TEXT', /inSedText\(params\.\w+\)/],
+    ['awk', '/KEY/{print "TEXT"}', /inAwk\(params\.\w+\)/],
+    ['find . -name main.txt -exec sed -i', 's/KEY/TEXT/', /inReplacement\(params\.\w+, '\/'\)/],
+  ])('write a value in %s as text: %s', (program, script, expected) => {
+    const command = (k: string, t: string) =>
+      `${program} '${script.replace('KEY', k).replace('TEXT', t)}' ${program.startsWith('find') ? "'{}' +" : 'main.txt > out.txt'}`;
+    for (const tool of program.startsWith('find') ? ['Bash'] : ['Bash', 'PowerShell']) {
+      const source = compiled(command, tool);
+      expect(source).toMatch(expected);
+      const step = source.slice(source.indexOf('=> ', source.indexOf('step(')));
+      expect(step).not.toMatch(/\$\{(?:String\()?params\./);
+    }
   });
 });

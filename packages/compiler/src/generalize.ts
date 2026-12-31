@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { allCommands, argv, listEnds, parseBash, quoteArg, tryParseBash } from '@reflex/core/bash';
 import { EFFECT_ORDER, type EffectClass } from '@reflex/core/effects';
-import { codePlaces, inlineCode, type Language } from '@reflex/core/inline-code';
+import { type CodePlace, codePlaces, inlineCode } from '@reflex/core/inline-code';
 import type { Action, EditHunk, Episode } from '@reflex/core/ir';
 import { textOf } from '@reflex/core/journal';
 import {
@@ -13,6 +13,7 @@ import {
   parsePowerShell,
   quotePs,
 } from '@reflex/core/powershell';
+import { awkWords, sedPlaces, sedWords } from '@reflex/core/sed';
 import {
   learnLines,
   learnNext,
@@ -1192,18 +1193,49 @@ function quotePsDouble(value: string): string {
   return `"${value.replace(/[`"$]/g, '`$&')}"`;
 }
 
+/** Says what values at the given positions of a program are. */
+type Places = (code: string, ranges: { start: number; end: number }[]) => (CodePlace | null)[];
+
+/** The signs that cannot end a piece of an `awk` program or write a file. */
+const AWK_TEXT = /^[\p{L}\p{N}_ .:,@#%=/+~!?^-]*$/u;
+
+/**
+ * The arguments of a command that are programs themselves (`node -e`, `python3 -c`, `sed`,
+ * `awk`), also behind `xargs` or `find -exec`, each with what tells the places of values in it.
+ */
+function programWords(args: string[]): Map<number, Places> {
+  const out = new Map<number, Places>();
+  const code = inlineCode(args);
+  if (code && code.index >= 0)
+    out.set(code.index, (text, ranges) => codePlaces(text, code.language, ranges));
+  args.forEach((a, i) => {
+    const name = /(?:^|[\\/])(g?sed|[gmn]?awk)(?:\.exe)?$/.exec(a)?.[1];
+    if (!name) return;
+    const rest = args.slice(i + 1);
+    if (name.endsWith('sed'))
+      for (const { index, from } of sedWords(rest) ?? [])
+        out.set(i + 1 + index, (text, ranges) =>
+          sedPlaces(
+            text.slice(from),
+            ranges.map((r) => ({ start: r.start - from, end: r.end - from })),
+          ),
+        );
+    else
+      for (const at of awkWords(rest))
+        out.set(i + 1 + at, (text, ranges) =>
+          ranges.map((r) => (AWK_TEXT.test(text.slice(r.start, r.end)) ? 'awk' : null)),
+        );
+  });
+  return out;
+}
+
 /**
  * `substitute` for the code of a small program: each reference knows its place in the code. A
  * value that stands where no other value could be written safely stays as it was recorded.
  * `quoted`: the text stands between double quotes in Bash, where a backslash hides `"`, `\`,
  * `$` and a backquote.
  */
-function programParts(
-  text: string,
-  bindings: Binding[],
-  language: Language,
-  quoted = false,
-): Template {
+function programParts(text: string, bindings: Binding[], places: Places, quoted = false): Template {
   const parts = substitute(text, bindings);
   if (!parts.some((p) => 'ref' in p)) return parts;
   // Where each character of the text is in the code.
@@ -1225,10 +1257,10 @@ function programParts(
     pos += recorded(p).length;
     return { start: at[start]!, end: at[pos]! };
   });
-  const places = codePlaces(code, language, ranges);
+  const found = places(code, ranges);
   const out: Part[] = [];
   parts.forEach((p, i) => {
-    const place = 'ref' in p ? places[i] : null;
+    const place = 'ref' in p ? found[i] : null;
     const last = out.at(-1);
     if (!('ref' in p) || !place) {
       if (last && 'lit' in last) last.lit += recorded(p);
@@ -1262,15 +1294,13 @@ function powerShellTemplate(command: string, bindings: Binding[]): Template {
       ...c.redirects.flatMap((r) => (r.target ? [r.target] : [])),
     ]),
   );
-  const programs = new Map<PsWord, Language>();
-  for (const c of list.items.flatMap((i) => i.commands)) {
-    const code = inlineCode(c.words.map((w) => w.value));
-    const word = code && c.words[code.index];
-    if (word) programs.set(word, code.language);
-  }
+  const programs = new Map<PsWord, Places>();
+  for (const c of list.items.flatMap((i) => i.commands))
+    for (const [i, places] of programWords(c.words.map((w) => w.value)))
+      programs.set(c.words[i]!, places);
   const split = (w: PsWord): Template => {
-    const language = programs.get(w);
-    return language ? programParts(w.value, bindings, language) : substitute(w.value, bindings);
+    const places = programs.get(w);
+    return places ? programParts(w.value, bindings, places) : substitute(w.value, bindings);
   };
   const out: Part[] = [];
   let pos = 0;
@@ -1409,19 +1439,21 @@ function heredocTemplate(command: string, bindings: Binding[]): Template {
     bodies.push({ start, end: start + hit.index });
     op.lastIndex = start + hit.index;
   }
-  const programs = new Map<string, Language>();
+  const programs = new Map<string, Places>();
   for (const c of allCommands(tryParseBash(command) ?? { items: [] })) {
     const code = inlineCode(argv(c));
     if (code?.code !== null) continue;
-    for (const r of c.redirects) if (r.heredoc) programs.set(r.heredoc.body, code.language);
+    for (const r of c.redirects)
+      if (r.heredoc)
+        programs.set(r.heredoc.body, (text, ranges) => codePlaces(text, code.language, ranges));
   }
   const out: Part[] = [];
   let pos = 0;
   for (const b of bodies) {
     const body = command.slice(b.start, b.end);
     const single = bindings.filter((x) => !x.value.includes('\n'));
-    const language = programs.get(body);
-    const parts = language ? programParts(body, single, language) : substitute(body, single);
+    const places = programs.get(body);
+    const parts = places ? programParts(body, single, places) : substitute(body, single);
     if (!parts.some((p) => 'ref' in p)) continue;
     if (b.start > pos) out.push({ lit: command.slice(pos, b.start) });
     for (const p of parts) out.push('ref' in p ? { ...p, raw: true } : p);
@@ -1484,11 +1516,9 @@ export function shellTemplate(
         : [],
     ),
   );
-  const programs = new Map<unknown, Language>();
-  for (const c of allCommands(list)) {
-    const code = inlineCode(argv(c));
-    if (code && c.words[code.index]) programs.set(c.words[code.index], code.language);
-  }
+  const programs = new Map<unknown, Places>();
+  for (const c of allCommands(list))
+    for (const [i, places] of programWords(argv(c))) programs.set(c.words[i], places);
   for (const w of words) {
     // `"locales/$l.json ..."`: the shell fills in `$l`, so the text around a value keeps its
     // double quotes and the value goes between them.
@@ -1498,9 +1528,9 @@ export function shellTemplate(
     const start = command.indexOf(w.text, pos);
     if (start === -1) continue;
     const text = filledIn ? w.text.slice(1, -1) : w.value;
-    const language = programs.get(w);
-    const parts = language
-      ? programParts(text, bindings, language, filledIn)
+    const places = programs.get(w);
+    const parts = places
+      ? programParts(text, bindings, places, filledIn)
       : substitute(text, bindings);
     if (!parts.some((p) => 'ref' in p)) continue;
     if (start > pos) out.push({ lit: command.slice(pos, start) });

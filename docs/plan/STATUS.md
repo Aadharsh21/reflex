@@ -200,7 +200,6 @@ Aadharsh is on the Claude Pro plan, so the live run is sized to fit: 12 tasks, 2
 ## Next
 
 - Aadharsh: merge the 1.2.3 pull request and publish the GitHub release `v1.2.3`. Submit `packages/plugin` to the plugin directory. Update the plugin on your own machine, then run `rfx doctor --terminal`.
-- Escape values in `sed` scripts, so that a value cannot end its command (ADR 0047).
 - Work out a path inside the folder a step runs in (`faq.md` from `docs/faq.md`), so such a script does not ask for it.
 - A typed value that ends in a backslash loses it on the way through Git Bash to `node -e`.
 - Live eval on Windows to confirm 11/11 (about 24 Claude sessions).

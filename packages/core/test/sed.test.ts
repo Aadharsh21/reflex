@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classifyShell } from '../src/effects.ts';
-import { readSed } from '../src/sed.ts';
+import { awkWords, readSed, sedPlaces } from '../src/sed.ts';
 
 describe('sed scripts', () => {
   it.each([
@@ -43,4 +43,49 @@ describe('sed scripts', () => {
     expect(readSed('k')).toBeNull();
     expect(readSed('p x')).toBeNull();
   });
+});
+
+describe('where a value stands in a sed script', () => {
+  const place = (script: string, value = 'VAL') => {
+    const start = script.indexOf(value);
+    return sedPlaces(script, [{ start, end: start + value.length }])[0];
+  };
+  it.each([
+    ['s/VAL/b/', 'sedPattern:/'],
+    ['s#a#x VAL y#g', 'sedReplacement:#'],
+    ['/VAL/d', 'sedPattern:/'],
+    ['\\#VAL#d', 'sedPattern:#'],
+    ['/a/,/VAL/{s/x/y/}', 'sedPattern:/'],
+    ['/a/i\\\nVAL', 'sedText'],
+    ['1a VAL', 'sedText'],
+    ['s/a/b/w VAL', 'line'],
+    ['r VAL', 'line'],
+    // Where another value could mean something else, it stays as recorded.
+    ['y/VAL/abc/', null],
+    ['b VAL', null],
+    ['s/a/\\VAL/', null],
+    ['VAL', null],
+    ['sxVALxbx', null],
+  ])('%s', (script, expected) => expect(place(script)).toBe(expected));
+  it('takes a whole line number only', () => {
+    expect(place('12d', '12')).toBe('number');
+    expect(place('12d', '1')).toBe(null);
+  });
+  it('keeps a pattern, and leaves escapes that are there', () => {
+    expect(place('s/v[0-9]*/b/', 'v[0-9]*')).toBe(null);
+    expect(place('s/a/1\\.4/', '1\\.4')).toBe('sedPattern:/');
+  });
+});
+
+describe('which words of awk are its program', () => {
+  it.each([
+    [['{print}', 'a.txt'], [0]],
+    [['-F', ',', '-v', 'a=1', '{print}', 'a.txt'], [4]],
+    [['-F,', '--', '{print}', 'a.txt'], [2]],
+    [
+      ['--assign', 'a=1', '{print}'],
+      [0, 1, 2],
+    ],
+    [[], []],
+  ])('%j', (args, expected) => expect(awkWords(args)).toEqual(expected));
 });

@@ -784,6 +784,7 @@ function codePlaces(src, language, ranges) {
       (s) => s.start <= start && end <= s.end && !["name", "number", "punct"].includes(s.kind)
     );
     if (text) {
+      if (afterBackslash(src, start)) return null;
       if (text.kind !== "regex" && text.kind !== "raw") return text.kind;
       return PLAIN.test(src.slice(start, end)) ? "plain" : null;
     }
@@ -806,6 +807,9 @@ function codePlaces(src, language, ranges) {
     return "name";
   });
 }
+function afterBackslash(text, i) {
+  return (/\\*$/.exec(text.slice(0, i))?.[0].length ?? 0) % 2 === 1;
+}
 var PLAIN = /^[\p{L}\p{N}_ :,@#%=<>&;~!-]*$/u;
 function inlineCode(args) {
   const at = args.findIndex(
@@ -823,13 +827,16 @@ function inlineCode(args) {
 }
 
 // ../core/src/sed.ts
-function readSed(script) {
+function readSed(script, spans = []) {
   const out = { runs: false, writes: false };
   let i = 0;
-  const past = (delimiter) => {
+  const mark = (start, place) => spans.push({ start, end: i, place });
+  const past = (delimiter, kind) => {
+    const start = i;
     for (; i < script.length; i++) {
       if (script[i] === "\\") i++;
       else if (script[i] === delimiter) {
+        if (kind && !/[\w\s\\]/.test(delimiter)) mark(start, `${kind}:${delimiter}`);
         i++;
         return true;
       }
@@ -842,12 +849,21 @@ function readSed(script) {
     i += m.length;
     return m;
   };
+  const line = () => {
+    const start = i;
+    match(/.*/y);
+    mark(start, "line");
+  };
   const address = () => {
-    if (match(/\d+(?:~\d+)?|\$|[+~]\d+/y)) return true;
+    const start = i;
+    if (match(/\d+(?:~\d+)?|\$|[+~]\d+/y)) {
+      if (/^\d+$/.test(script.slice(start, i))) mark(start, "number");
+      return true;
+    }
     if (script[i] !== "/" && script[i] !== "\\") return true;
     if (script[i] === "\\") i++;
     const delimiter = script[i++];
-    if (!delimiter || !past(delimiter)) return false;
+    if (!delimiter || !past(delimiter, "sedPattern")) return false;
     match(/[IM]*/y);
     return true;
   };
@@ -861,22 +877,27 @@ function readSed(script) {
     if (command === "{") continue;
     if (command === "s" || command === "y") {
       const delimiter = script[i++];
-      if (!delimiter || !past(delimiter) || !past(delimiter)) return null;
+      const text = command === "s";
+      if (!delimiter || !past(delimiter, text ? "sedPattern" : void 0)) return null;
+      if (!past(delimiter, text ? "sedReplacement" : void 0)) return null;
       const flags = command === "s" ? match(/[gpiIMme\d]*/y) : "";
       if (flags.includes("e")) out.runs = true;
       if (command === "s" && script[i] === "w") {
         out.writes = true;
-        match(/.*/y);
+        i++;
+        line();
       }
     } else if (command === "e") {
       out.runs = true;
       match(/.*/y);
     } else if (command === "w" || command === "W") {
       out.writes = true;
-      match(/.*/y);
+      line();
     } else if (/[aic]/.test(command)) {
+      const start = i;
       match(/(?:\\[\s\S]|[^\\\n])*/y);
-    } else if (/[rR#]/.test(command)) match(/.*/y);
+      mark(start, "sedText");
+    } else if (/[rR#]/.test(command)) line();
     else if (/[btT:]/.test(command)) match(/[^;\n}]*/y);
     else if (/[qQlL]/.test(command)) match(/\s*\d*/y);
     else if (!/[dDgGhHnNpPxzF=]/.test(command)) return null;
@@ -885,34 +906,71 @@ function readSed(script) {
   }
   return out;
 }
-function sedScript(args) {
+function sedPlaces(script, ranges) {
+  const spans = [];
+  if (!readSed(script, spans)) return ranges.map(() => null);
+  return ranges.map(({ start, end }) => {
+    if (afterBackslash(script, start)) return null;
+    const value = script.slice(start, end);
+    const at = spans.find((s) => s.start <= start && end <= s.end);
+    if (!at) return null;
+    if (at.place === "number") return at.start === start && at.end === end ? "number" : null;
+    if (at.place.startsWith("sedPattern:") && /[[*]/.test(value.replace(/\\./g, ""))) return null;
+    if (at.place.startsWith("sedReplacement:") && value.includes("\\"))
+      return `sedPattern:${at.place.slice(-1)}`;
+    return at.place;
+  });
+}
+function sedWords(args) {
   const given = [];
   const operands = [];
+  const add = (index, from) => {
+    if (index < args.length) given.push({ index, from });
+  };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === "--") {
-      operands.push(...args.slice(i + 1));
+      if (i + 1 < args.length) operands.push({ index: i + 1, from: 0 });
       break;
     }
     const long = /^--([\w-]+)(?:=([\s\S]*))?$/.exec(a);
     if (long) {
       if ("file".startsWith(long[1])) return null;
-      if ("expression".startsWith(long[1])) given.push(long[2] ?? args[++i] ?? "");
+      if ("expression".startsWith(long[1])) {
+        if (long[2] !== void 0) add(i, a.indexOf("=") + 1);
+        else add(++i, 0);
+      } else if (long[1] === "line-length" && long[2] === void 0) i++;
       continue;
     }
     if (a === "-" || !a.startsWith("-")) {
-      operands.push(a);
+      operands.push({ index: i, from: 0 });
       continue;
     }
     for (let k = 1; k < a.length; k++) {
       if (a[k] === "f") return null;
-      if (a[k] === "e") given.push(a.slice(k + 1) || (args[++i] ?? ""));
+      if (a[k] === "e") {
+        if (k + 1 < a.length) add(i, k + 1);
+        else add(++i, 0);
+      }
       if (a[k] === "l" && k === a.length - 1) i++;
       if (/[eil]/.test(a[k])) break;
     }
     if (/^-[nErsuz]*i$/.test(a) && /^(?:\.[\w~-]+)?$/.test(args[i + 1] ?? "x")) i++;
   }
-  return given.length ? given.join("\n") : operands[0] ?? "";
+  return given.length ? given : operands.slice(0, 1);
+}
+function sedScript(args) {
+  return sedWords(args)?.map((w) => args[w.index].slice(w.from)).join("\n") ?? null;
+}
+function awkWords(args) {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--") return i + 1 < args.length ? [i + 1] : [];
+    if (/^-[Fvi]$/.test(a)) i++;
+    else if (!/^-./.test(a)) return [i];
+    else if (!/^-[Fv]./.test(a)) return args.flatMap((_, k) => k >= i ? [k] : []);
+  }
+  return [];
 }
 
 // ../core/src/effects.ts
@@ -2217,6 +2275,9 @@ export {
   readCode,
   codePlaces,
   inlineCode,
+  sedPlaces,
+  sedWords,
+  awkWords,
   EFFECT_ORDER,
   maxEffect,
   needsConfirmation,

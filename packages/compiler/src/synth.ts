@@ -51,7 +51,7 @@ function regexLiteral(source: string): string {
 interface Ctx {
   byId: Map<string, Binding>;
   sourceVar: Map<number, string>;
-  helpers: Set<'pick' | 'bump' | 'next' | 'lines' | 'sortLines' | 'inJson' | CodePlace>;
+  helpers: Set<'pick' | 'bump' | 'next' | 'lines' | 'sortLines' | 'inJson' | PlaceKind>;
   uses: Set<string>;
 }
 
@@ -143,11 +143,22 @@ function shTemplate(t: Template, ctx: Ctx, tag = 'sh'): string {
   return `${tag}\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${${value(p)}}`)).join('')}\``;
 }
 
+type PlaceKind = CodePlace extends infer P ? (P extends `${infer K}:${string}` ? K : P) : never;
+
 /**
- * How a value is written into the code of a small program (`node -e`, `python3 -c`), for each
+ * How a value is written into the code of a small program (`node -e`, `sed`), for each
  * place it can stand in, so that it cannot end the text around it or become code.
  */
-export const IN_CODE: Record<CodePlace, { name: string; doc: string; body: string[] }> = {
+export const IN_CODE: Record<
+  PlaceKind,
+  {
+    name: string;
+    doc: string;
+    body: string[];
+    /** Also takes the sign that ends the text. */
+    end?: true;
+  }
+> = {
   string: {
     name: 'inCode',
     doc: 'A value as it is written inside a string of a small program.',
@@ -224,11 +235,53 @@ export const IN_CODE: Record<CodePlace, { name: string; doc: string; body: strin
       'return String(value);',
     ],
   },
+  line: {
+    name: 'inLine',
+    doc: 'Text that ends with its line, such as a file name in a sed script.',
+    body: [
+      String.raw`if (/[\r\n]/.test(String(value)))`,
+      '  throw new Error(`Cannot use ${JSON.stringify(value)} in the text of the program`);',
+      'return String(value);',
+    ],
+  },
+  awk: {
+    name: 'inAwk',
+    doc: 'Text in an awk program, without signs that could end it there.',
+    body: [
+      String.raw`if (!/^[\p{L}\p{N}_ .:,@#%=/+~!?^-]*$/u.test(String(value)))`,
+      '  throw new Error(`Cannot use ${JSON.stringify(value)} in the text of the program`);',
+      'return String(value);',
+    ],
+  },
+  sedPattern: {
+    name: 'inPattern',
+    doc: 'A value in a sed pattern that ends with `end`, which it cannot end.',
+    end: true,
+    body: [
+      String.raw`return String(value).replace(/\\[^\n]|[\s\S]/g, (c) =>`,
+      String.raw`  c === '\n' ? '\\n' : c === end || /^[\\[*]$/.test(c) ? ${'`\\\\${c}`'} : c,`,
+      ');',
+    ],
+  },
+  sedReplacement: {
+    name: 'inReplacement',
+    doc: 'A value in the new text of a sed command that ends with `end`, which it cannot end.',
+    end: true,
+    body: [
+      String.raw`return String(value).replace(/[\s\S]/g, (c) => (c === end || /[\\&\n]/.test(c) ? ${'`\\\\${c}`'} : c));`,
+    ],
+  },
+  sedText: {
+    name: 'inSedText',
+    doc: 'A value in lines that a sed script adds.',
+    body: [String.raw`return String(value).replace(/[\\\n]/g, '\\$&');`],
+  },
 };
 
 function inCode(ref: string, place: CodePlace, ctx: Ctx): string {
-  ctx.helpers.add(place);
-  return `${IN_CODE[place].name}(${expr(ref, ctx)})`;
+  const [kind, end] = place.split(/:(.+)/) as [PlaceKind, string?];
+  ctx.helpers.add(kind);
+  return `${IN_CODE[kind].name}(${expr(ref, ctx)}${end ? `, ${quote(end)}` : ''})`;
 }
 
 function extraction(how: Extraction, source: string, what: string, ctx: Ctx): string {
@@ -595,13 +648,13 @@ export function synthesize(plan: ScriptPlan): string {
       ].join('\n'),
     );
   }
-  for (const [place, { name, doc, body }] of Object.entries(IN_CODE)) {
-    if (!ctx.helpers.has(place as CodePlace)) continue;
+  for (const [place, { name, doc, body, end }] of Object.entries(IN_CODE)) {
+    if (!ctx.helpers.has(place as PlaceKind)) continue;
     helpers.push(
       [
         '',
         `/** ${doc} */`,
-        `function ${name}(value: unknown): string {`,
+        `function ${name}(value: unknown${end ? ', end: string' : ''}): string {`,
         ...body.map((l) => `  ${l}`),
         '}',
       ].join('\n'),

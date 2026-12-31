@@ -372,7 +372,10 @@ export function readCode(src: string, language: Language): CodeReading | null {
  * - `key`: `promo` in `{ promo: 1 }`. Any text can be written there too;
  * - `name`, `part`: a (dotted) name anywhere else, or a piece of one;
  * - `number`;
- * - `plain`: inside text whose escapes are not tracked, so only letters, digits and the like.
+ * - `plain`: inside text whose escapes are not tracked, so only letters, digits and the like;
+ * - `line`: the rest of a line (a file name in a `sed` script);
+ * - `awk`: anywhere in an `awk` program;
+ * - `sedPattern:/`, `sedReplacement:/`, `sedText`: in a `sed` script, with the sign that ends it.
  */
 export type CodePlace =
   | 'string'
@@ -384,7 +387,12 @@ export type CodePlace =
   | 'name'
   | 'part'
   | 'number'
-  | 'plain';
+  | 'plain'
+  | 'line'
+  | 'awk'
+  | 'sedText'
+  | `sedPattern:${string}`
+  | `sedReplacement:${string}`;
 
 /** The place of each `[start, end)` range of the code; null where a value would not be safe. */
 export function codePlaces(
@@ -399,6 +407,8 @@ export function codePlaces(
       (s) => s.start <= start && end <= s.end && !['name', 'number', 'punct'].includes(s.kind),
     );
     if (text) {
+      // `\\«n»`: the backslash would undo the first escape of the new value.
+      if (afterBackslash(src, start)) return null;
       if (text.kind !== 'regex' && text.kind !== 'raw') return text.kind as CodePlace;
       return PLAIN.test(src.slice(start, end)) ? 'plain' : null;
     }
@@ -425,6 +435,11 @@ export function codePlaces(
     }
     return 'name';
   });
+}
+
+/** Whether the character at `i` is escaped by a backslash before it. */
+export function afterBackslash(text: string, i: number): boolean {
+  return (/\\*$/.exec(text.slice(0, i))?.[0].length ?? 0) % 2 === 1;
 }
 
 /** Text that means the same in every kind of string and in a regular expression. */

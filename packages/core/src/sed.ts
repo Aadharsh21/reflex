@@ -1,3 +1,5 @@
+import { afterBackslash, type CodePlace } from './inline-code.ts';
+
 /**
  * Reads a `sed` script far enough to know whether it runs a program (GNU sed's `e` command and
  * the `e` flag of `s`) or writes a file (`w`, `W`). A value typed into `s#old#<value>#` can hold
@@ -8,15 +10,25 @@ export interface SedReading {
   writes: boolean;
 }
 
+interface Span {
+  start: number;
+  end: number;
+  place: CodePlace;
+}
+
 /** What the script does, or null when it is not one this reader knows. */
-export function readSed(script: string): SedReading | null {
+export function readSed(script: string, spans: Span[] = []): SedReading | null {
   const out: SedReading = { runs: false, writes: false };
   let i = 0;
+  const mark = (start: number, place: CodePlace) => spans.push({ start, end: i, place });
   /** Past the next unescaped `delimiter`, or false at the end of the script. */
-  const past = (delimiter: string): boolean => {
+  const past = (delimiter: string, kind?: 'sedPattern' | 'sedReplacement'): boolean => {
+    const start = i;
     for (; i < script.length; i++) {
       if (script[i] === '\\') i++;
       else if (script[i] === delimiter) {
+        // Letters and digits mean something else after a backslash.
+        if (kind && !/[\w\s\\]/.test(delimiter)) mark(start, `${kind}:${delimiter}`);
         i++;
         return true;
       }
@@ -29,13 +41,23 @@ export function readSed(script: string): SedReading | null {
     i += m.length;
     return m;
   };
+  /** The rest of the line. */
+  const line = () => {
+    const start = i;
+    match(/.*/y);
+    mark(start, 'line');
+  };
   /** One address, when there is one. False for a pattern that never ends. */
   const address = (): boolean => {
-    if (match(/\d+(?:~\d+)?|\$|[+~]\d+/y)) return true;
+    const start = i;
+    if (match(/\d+(?:~\d+)?|\$|[+~]\d+/y)) {
+      if (/^\d+$/.test(script.slice(start, i))) mark(start, 'number');
+      return true;
+    }
     if (script[i] !== '/' && script[i] !== '\\') return true;
     if (script[i] === '\\') i++;
     const delimiter = script[i++];
-    if (!delimiter || !past(delimiter)) return false;
+    if (!delimiter || !past(delimiter, 'sedPattern')) return false;
     match(/[IM]*/y);
     return true;
   };
@@ -49,23 +71,28 @@ export function readSed(script: string): SedReading | null {
     if (command === '{') continue;
     if (command === 's' || command === 'y') {
       const delimiter = script[i++];
-      if (!delimiter || !past(delimiter) || !past(delimiter)) return null;
+      const text = command === 's';
+      if (!delimiter || !past(delimiter, text ? 'sedPattern' : undefined)) return null;
+      if (!past(delimiter, text ? 'sedReplacement' : undefined)) return null;
       const flags = command === 's' ? match(/[gpiIMme\d]*/y) : '';
       if (flags.includes('e')) out.runs = true;
       if (command === 's' && script[i] === 'w') {
         out.writes = true;
-        match(/.*/y);
+        i++;
+        line();
       }
     } else if (command === 'e') {
       out.runs = true;
       match(/.*/y);
     } else if (command === 'w' || command === 'W') {
       out.writes = true;
-      match(/.*/y);
+      line();
     } else if (/[aic]/.test(command)) {
       // Text to the end of the line; a backslash there carries it to the next one.
+      const start = i;
       match(/(?:\\[\s\S]|[^\\\n])*/y);
-    } else if (/[rR#]/.test(command)) match(/.*/y);
+      mark(start, 'sedText');
+    } else if (/[rR#]/.test(command)) line();
     else if (/[btT:]/.test(command)) match(/[^;\n}]*/y);
     else if (/[qQlL]/.test(command)) match(/\s*\d*/y);
     else if (!/[dDgGhHnNpPxzF=]/.test(command)) return null;
@@ -76,34 +103,93 @@ export function readSed(script: string): SedReading | null {
   return out;
 }
 
-/** The scripts in what follows `sed` (`-e` ones joined as sed does), or null for a script file. */
-export function sedScript(args: string[]): string | null {
-  const given: string[] = [];
-  const operands: string[] = [];
+/** The place of each `[start, end)` range of the script; null where a value would not be safe. */
+export function sedPlaces(
+  script: string,
+  ranges: { start: number; end: number }[],
+): (CodePlace | null)[] {
+  const spans: Span[] = [];
+  if (!readSed(script, spans)) return ranges.map(() => null);
+  return ranges.map(({ start, end }): CodePlace | null => {
+    if (afterBackslash(script, start)) return null;
+    const value = script.slice(start, end);
+    const at = spans.find((s) => s.start <= start && end <= s.end);
+    if (!at) return null;
+    if (at.place === 'number') return at.start === start && at.end === end ? 'number' : null;
+    // A pattern the value itself holds (`v[0-9]*`) cannot also be kept as text.
+    if (at.place.startsWith('sedPattern:') && /[[*]/.test(value.replace(/\\./g, ''))) return null;
+    // Written with its escapes already (`1\.4\.0`): they stay as they are.
+    if (at.place.startsWith('sedReplacement:') && value.includes('\\'))
+      return `sedPattern:${at.place.slice(-1)}`;
+    return at.place;
+  });
+}
+
+/** One `sed` script argument: its position, and where in the word the script starts. */
+export interface SedWord {
+  index: number;
+  from: number;
+}
+
+/** The script arguments in what follows `sed`, or null when the script is in a file. */
+export function sedWords(args: string[]): SedWord[] | null {
+  const given: SedWord[] = [];
+  const operands: SedWord[] = [];
+  const add = (index: number, from: number) => {
+    if (index < args.length) given.push({ index, from });
+  };
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (a === '--') {
-      operands.push(...args.slice(i + 1));
+      if (i + 1 < args.length) operands.push({ index: i + 1, from: 0 });
       break;
     }
     const long = /^--([\w-]+)(?:=([\s\S]*))?$/.exec(a);
     if (long) {
       if ('file'.startsWith(long[1]!)) return null;
-      if ('expression'.startsWith(long[1]!)) given.push(long[2] ?? args[++i] ?? '');
+      if ('expression'.startsWith(long[1]!)) {
+        if (long[2] !== undefined) add(i, a.indexOf('=') + 1);
+        else add(++i, 0);
+      } else if (long[1] === 'line-length' && long[2] === undefined) i++;
       continue;
     }
     if (a === '-' || !a.startsWith('-')) {
-      operands.push(a);
+      operands.push({ index: i, from: 0 });
       continue;
     }
     for (let k = 1; k < a.length; k++) {
       if (a[k] === 'f') return null;
-      if (a[k] === 'e') given.push(a.slice(k + 1) || (args[++i] ?? ''));
+      if (a[k] === 'e') {
+        if (k + 1 < a.length) add(i, k + 1);
+        else add(++i, 0);
+      }
       if (a[k] === 'l' && k === a.length - 1) i++;
       if (/[eil]/.test(a[k]!)) break;
     }
     // macOS: the word after `-i` is a suffix (`-i ''`, `-i .bak`).
     if (/^-[nErsuz]*i$/.test(a) && /^(?:\.[\w~-]+)?$/.test(args[i + 1] ?? 'x')) i++;
   }
-  return given.length ? given.join('\n') : (operands[0] ?? '');
+  return given.length ? given : operands.slice(0, 1);
+}
+
+/** The whole script in what follows `sed` (`-e` ones joined as sed does), or null for a file. */
+export function sedScript(args: string[]): string | null {
+  return (
+    sedWords(args)
+      ?.map((w) => args[w.index]!.slice(w.from))
+      .join('\n') ?? null
+  );
+}
+
+/** The positions of the words in what follows `awk` that are, or may be, its program. */
+export function awkWords(args: string[]): number[] {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    if (a === '--') return i + 1 < args.length ? [i + 1] : [];
+    if (/^-[Fvi]$/.test(a)) i++;
+    else if (!/^-./.test(a)) return [i];
+    // An option this reader does not know: any later word may be the program.
+    else if (!/^-[Fv]./.test(a)) return args.flatMap((_, k) => (k >= i ? [k] : []));
+  }
+  return [];
 }

@@ -1,3 +1,4 @@
+import type { JournalLine } from '@reflex/core/journal';
 import { describe, expect, it } from 'vitest';
 import { findRepeats } from '../src/cluster.ts';
 import { isFollowUp, overlap, sameWithNewValue, segment } from '../src/segment.ts';
@@ -253,5 +254,104 @@ describe('segmentation', () => {
     expect(isFollowUp('', 'x', 3)).toBe(true);
     expect(isFollowUp('staging', 'deploy', 0)).toBe(true);
     expect(isFollowUp('staging', 'deploy', 4)).toBe(false);
+  });
+});
+
+describe('the folder Claude left its shell in (live run of 2026-12-31)', () => {
+  /** Commands with the folder the shell was in after each one, as the hook reports it. */
+  function commands(steps: [string, string][], tool = 'Bash', root = ROOT): unknown[] {
+    const line = (event: JournalLine['event'], cwd: string, data: object, i: number) =>
+      ({ v: 1, ts: i, event, session: 's', cwd, data }) as JournalLine;
+    const lines = [
+      line('user-prompt-submit', root, { prompt: 'do it' }, 0),
+      ...steps.map(([command, cwd], i) =>
+        line('post-tool-use', cwd, { tool, input: { command }, response: { stdout: '' } }, i + 1),
+      ),
+    ];
+    return segment(lines, { root })[0]!.actions.map((a) => a.args.command);
+  }
+  const SUB = `${ROOT}/src/locales`;
+  const after = (command: string, tool?: string) =>
+    commands(
+      [
+        ['cd src/locales', SUB],
+        [command, SUB],
+      ],
+      tool,
+    )[1];
+
+  it('starts the next command in that folder', () => {
+    expect(
+      commands([
+        ['cd src/locales && ls', SUB],
+        ['node -e "x" && grep -n promo *.json', SUB],
+        [`cd ${ROOT} && git add -A`, ROOT],
+        ['git status', ROOT],
+      ]),
+    ).toEqual([
+      'cd src/locales && ls',
+      'cd src/locales && node -e "x" && grep -n promo *.json',
+      'git add -A',
+      'git status',
+    ]);
+  });
+
+  it.each([
+    ['cd ../.. && ls', 'ls'],
+    ['cd .. && ls', 'cd src && ls'],
+    ['cd de; ls', 'cd src/locales/de; ls'],
+    ['cd "../my docs" && ls', "cd 'src/my docs' && ls"],
+    ['cd . && ls', 'cd src/locales && ls'],
+    [`cd ${ROOT}/lib && ls`, 'cd lib && ls'],
+    ['cd "$DIR" && ls', 'cd src/locales && cd "$DIR" && ls'],
+    ['a & b', 'cd src/locales; a & b'],
+    ['# note\nls', 'cd src/locales && # note\nls'],
+  ])('joins "%s"', (command, expected) => {
+    expect(after(command)).toBe(expected);
+  });
+
+  it('uses ; in PowerShell, which may have no &&', () => {
+    expect(after('Get-ChildItem', 'PowerShell')).toBe('cd src/locales; Get-ChildItem');
+    expect(after('Set-Location ..; ls', 'PowerShell')).toBe('Set-Location src; ls');
+  });
+
+  it('reads Windows folders', () => {
+    const root = 'C:\\Users\\dev\\repo';
+    expect(
+      commands(
+        [
+          ['cd src/locales', 'c:\\Users\\dev\\repo\\src\\locales'],
+          ['ls', 'c:\\Users\\dev\\repo\\src\\locales'],
+          ['cd /c/Users/dev/repo && ls', root],
+        ],
+        'Bash',
+        root,
+      ),
+    ).toEqual(['cd src/locales', 'cd src/locales && ls', 'ls']);
+  });
+
+  it('names a folder outside the repo, so the sandbox can refuse it', () => {
+    expect(
+      commands([
+        ['cd /srv/other', '/srv/other'],
+        ['touch x', '/srv/other'],
+      ])[1],
+    ).toBe('cd /srv/other && touch x');
+  });
+
+  it('carries the folder into the next request', () => {
+    const b = new SessionBuilder().start().prompt('look at the locales').bash('cd src/locales');
+    b.stop().prompt('add a key to every language file').bash('touch new.json').stop();
+    for (const l of b.lines.slice(2)) l.cwd = SUB;
+    const eps = segment(b.lines, { root: ROOT });
+    expect(eps[1]!.actions[0]!.args.command).toBe('cd src/locales && touch new.json');
+  });
+
+  it('searches from that folder', () => {
+    const b = new SessionBuilder().start().prompt('find it').bash('cd src/locales');
+    b.glob('*.json', []).grep('promo', '').stop();
+    for (const l of b.lines.slice(2)) l.cwd = SUB;
+    const [, glob, grep] = segment(b.lines, { root: ROOT })[0]!.actions;
+    expect([glob!.args.path, grep!.args.path]).toEqual(['src/locales', 'src/locales']);
   });
 });

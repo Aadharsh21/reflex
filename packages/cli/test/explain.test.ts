@@ -51,7 +51,18 @@ describe('why a task was not saved', () => {
       ),
     );
     expect(e.step).toBe('Command failed: cat a');
-    expect(e.fix).toContain('Commit your work');
+    expect(e.fix).toContain('was not committed');
+  });
+
+  it('names a folder outside the repo as the cause', () => {
+    const e = explainVerdict(
+      verdict(
+        1,
+        'the recorded steps do not replay from the start commit: "cd /srv/x && touch a" names /srv/x, outside the sandbox; it was not run.',
+      ),
+    );
+    expect(e.why).toContain('outside this repo');
+    expect(e.step).toBe('cd /srv/x && touch a (names /srv/x)');
   });
 
   it('names a command it could not read, and prefers a real difference over it', () => {

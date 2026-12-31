@@ -491,9 +491,12 @@ function coerce(p, v) {
 function fits(p, v, example) {
   if (p.type === "number") return NUMBER.test(v);
   if (p.type === "enum") return (p.values ?? []).includes(v.toLowerCase());
-  if (typeof example === "string" && shapeOf(example) !== "word")
-    return shapeOf(v) === shapeOf(example);
+  if (typeof example === "string" && shapeOf(example) !== "word") return sameShape(v, example);
   return true;
+}
+function sameShape(v, example) {
+  const folder = (s) => !/[^/\\]\.[^/\\]*$/.test(s);
+  return shapeOf(v) === shapeOf(example) && !(folder(example) && !folder(v));
 }
 function tokensWithQuotes(text) {
   const quoted = [];
@@ -668,7 +671,9 @@ function extractParams(text, card) {
     const example = card.examples.map((e) => e.params[p.name]).find((v) => v !== void 0);
     const shape = typeof example === "string" ? shapeOf(example) : p.type === "number" ? "number" : "word";
     if (shape !== "word") {
-      const hits = tokens.filter((t, i) => !used.has(i) && !wording.has(t) && shapeOf(t) === shape);
+      const hits = tokens.filter(
+        (t, i) => !used.has(i) && !wording.has(t) && (typeof example === "string" ? sameShape(t, example) : shapeOf(t) === shape)
+      );
       if (new Set(hits).size === 1) {
         out.params[p.name] = coerce(p, hits[0]);
         out.sources[p.name] = "shape";
@@ -1308,7 +1313,7 @@ function readTranscriptUsage(file) {
 }
 
 // src/env.ts
-var VERSION2 = true ? "1.2.2" : "1.0.0-dev";
+var VERSION2 = true ? "1.2.3" : "1.0.0-dev";
 function distFile(name) {
   const sibling = fileURLToPath2(new URL(`./${name}`, import.meta.url));
   if (existsSync4(sibling)) return sibling;
@@ -2850,12 +2855,20 @@ function explainVerdict(v) {
   const first = all.find((m) => !unchecked(m.text)) ?? all[0] ?? { run: 1, text: v.summary };
   const where = v.episodes > 1 ? `run ${first.run}, ` : "";
   const start = /^the recorded steps do not replay from the start commit: (.*)$/s.exec(first.text);
-  if (start)
+  if (start) {
+    const outside = /^"(.*)" names (.*), outside the sandbox; it was not run\.$/s.exec(start[1]);
+    if (outside)
+      return {
+        why: "Claude used a folder outside this repo, so Reflex could not check the script.",
+        step: `${where}${firstLine(outside[1])} (names ${outside[2]})`,
+        fix: "Ask Claude for the task again and tell it to use only files in this repo. Then type `rfx save`."
+      };
     return {
       why: "Reflex could not repeat the recorded steps, so it could not check the script.",
       step: `${where}${firstLine(start[1])}`,
-      fix: "Reflex starts from the last commit before the task, so files you had not committed yet are missing. Commit your work, ask Claude for the task again, then type `rfx save`."
+      fix: "Reflex repeats the steps on the last commit before the task. If a step needs a file that was not committed then, commit it first. Ask Claude for the task again, then type `rfx save`."
     };
+  }
   const opaque = /^the run cannot be reproduced in the sandbox: `(.*)` was replayed/s.exec(
     first.text
   );
@@ -4553,6 +4566,10 @@ var PRECONDITION = [
   ],
   [/no space left on device|ENOSPC|disk quota/i, "Free some disk space, then resume."],
   [/needs confirmation|confirmationrequired/i, "Confirm the external step (`--yes`), then resume."],
+  [
+    /Cannot use ".*" (?:as a|in) .*the program/,
+    "The script writes this value into a small program, where only a plain name or number fits. Use another value, or ask Claude for this one without `rfx`."
+  ],
   [/budget/i, "Raise REFLEX_HOLE_BUDGET_USD if this run really needs more AI calls."]
 ];
 var DRIFT = [

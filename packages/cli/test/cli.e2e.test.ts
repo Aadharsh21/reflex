@@ -382,7 +382,7 @@ describe('rfx save', () => {
     expect(r.code, r.out + r.err).toBe(1);
     expect(r.out).toContain('Not saved: Reflex could not repeat the recorded steps');
     expect(r.out).toMatch(/Blocked by: .*mv draft\.txt final\.txt/);
-    expect(r.out).toContain('Try: Reflex starts from the last commit before the task');
+    expect(r.out).toContain('Try: Reflex repeats the steps on the last commit before the task');
     expect(r.out).toContain('Details: ');
   });
 });
@@ -1853,4 +1853,95 @@ it('reports a program that crashes, even when a later command in the step works'
   writeFileSync(join(repo.dir, 'locales/en.json'), 'not json');
   const ran = rfx([prompt('cart.total')]);
   expect(ran.code, ran.out).not.toBe(0);
+});
+
+it('saves a run where a step relies on the folder an earlier step went to (live run of 2026-12-31)', () => {
+  const folder = join(repo.dir, 'src', 'locales');
+  const langs = ['en', 'de', 'es', 'fr'];
+  const cart = (l: string) => JSON.parse(readFileSync(join(folder, `${l}.json`), 'utf8')).cart;
+  mkdirSync(folder, { recursive: true });
+  for (const l of langs)
+    writeFileSync(
+      join(folder, `${l}.json`),
+      `${JSON.stringify({ nav: { home: 'Home' }, cart: { empty: 'Empty' } }, null, 2)}\n`,
+    );
+  git(repo.dir, 'add', '-A');
+  git(repo.dir, 'commit', '-qm', 'start');
+  const ask = (key: string, text: string) =>
+    `Add a translation key cart.${key} with the text "${text}" to every language file. Use the English text in all of them.`;
+  const program = `node -e '
+const fs=require("fs");
+for(const f of ["en","de","es","fr"]){
+  const p=f+".json";const j=JSON.parse(fs.readFileSync(p,"utf8"));
+  j.cart.promo="Add promo code";
+  fs.writeFileSync(p,JSON.stringify(j,null,2)+"\\n");
+}'`;
+  const send = (event: string, cwd: string, payload: Record<string, unknown>) =>
+    spawnSync(process.execPath, [HOOK, event], {
+      input: JSON.stringify({ session_id: 'sess-folder', cwd, ...payload }),
+      env: env(),
+    });
+  // The hook's cwd is the shell's folder after the command.
+  let at = repo.dir;
+  const bash = (command: string, then: string) => {
+    const r = execBashSync(command, at);
+    at = then;
+    send(r.exitCode === 0 ? 'post-tool-use' : 'post-tool-use-failure', at, {
+      tool_name: 'Bash',
+      tool_input: { command },
+      ...(r.exitCode === 0
+        ? { tool_response: { stdout: r.stdout, stderr: r.stderr } }
+        : { error: `Exit code ${r.exitCode}\n${r.stderr}` }),
+    });
+    return r.exitCode;
+  };
+  send('user-prompt-submit', repo.dir, { prompt: ask('promo', 'Add promo code') });
+  expect(bash('cd src/locales && head -c 600 en.json && echo ---- && ls', folder)).toBe(0);
+  expect(bash(`cd src/locales && ${program} && tail -8 fr.json`, folder)).not.toBe(0);
+  expect(bash(`${program} && grep -n promo *.json`, folder)).toBe(0);
+  send('stop', folder, { last_assistant_message: 'Added cart.promo to all four files.' });
+  git(repo.dir, 'commit', '-qam', 'add cart.promo');
+
+  const saved = rfx(['save', '--no-llm']);
+  expect(saved.code, saved.out + saved.err).toBe(0);
+  const ran = rfx([ask('shipping', 'Free shipping')]);
+  expect(ran.code, ran.out + ran.err).toBe(0);
+  for (const l of langs)
+    expect(cart(l)).toEqual({
+      empty: 'Empty',
+      promo: 'Add promo code',
+      shipping: 'Free shipping',
+    });
+});
+
+it('writes a value into a small program as text, never as code', () => {
+  const file = join(repo.dir, 'en.json');
+  writeFileSync(file, '{ "cart": {} }\n');
+  git(repo.dir, 'add', '-A');
+  git(repo.dir, 'commit', '-qm', 'start');
+  const ask = (key: string, text: string) =>
+    `add the translation key ${key} with the text "${text}" to the main file`;
+  const program = (key: string, text: string) =>
+    `node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync("en.json","utf8"));j.${key}="${text}";fs.writeFileSync("en.json",JSON.stringify(j))'`;
+  shellRun(ask('cart.promo', 'Promo'), [program('cart.promo', 'Promo')]);
+  git(repo.dir, 'commit', '-qam', 'one');
+  const saved = rfx(['save', '--no-llm']);
+  expect(saved.code, saved.out + saved.err).toBe(0);
+  const [{ name }] = JSON.parse(rfx(['--json', 'list']).out) as [{ name: string }];
+  const run = (key: string) => rfx(['run', name, '--key', key, '--text', 'x']);
+  const cart = () => JSON.parse(readFileSync(file, 'utf8')).cart;
+
+  // A key that is not a name in JavaScript is still a key.
+  const hyphen = run('cart.free-shipping');
+  expect(hyphen.code, hyphen.out + hyphen.err).toBe(0);
+  expect(cart()).toEqual({ promo: 'Promo', 'free-shipping': 'x' });
+  // Code in a key does not run: 1.2.2 reported success for the first one.
+  for (const key of [
+    'cart.x=1;process.exit(0);j.y',
+    'cart.x=1;fs.writeFileSync(`made.txt`,`x`);j.y',
+  ]) {
+    expect(run(key).code, key).not.toBe(0);
+    expect(existsSync(join(repo.dir, 'made.txt'))).toBe(false);
+    expect(cart()).toEqual({ promo: 'Promo', 'free-shipping': 'x' });
+  }
 });

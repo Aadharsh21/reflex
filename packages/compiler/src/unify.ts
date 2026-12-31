@@ -675,6 +675,11 @@ export type ClusterResult =
        * not reproduce every run. The caller verifies them in order and keeps the first that does.
        */
       alternatives?: ClusterCandidate[];
+      /**
+       * Differences between the runs that nothing explains and that could not go into the script
+       * either (all of a `sed` command): the script holds what the newest run had there.
+       */
+      unplaced?: number;
     }
   | Refusal;
 
@@ -711,7 +716,9 @@ export function compileCluster(
 ): ClusterResult {
   const aligned = compileAligned(recorded, opts);
   const holes = (r: ClusterResult) =>
-    r.ok ? r.plan.bindings.filter((b) => b.kind === 'judgment').length : Number.POSITIVE_INFINITY;
+    r.ok
+      ? r.plan.bindings.filter((b) => b.kind === 'judgment').length + (r.unplaced ?? 0)
+      : Number.POSITIVE_INFINITY;
   if (holes(aligned) === 0) return aligned;
   // Runs that took the same steps can still anchor their edits differently (`"retries": 3` in
   // one run, `"timeoutMs"` in the other), which alignment reads as fresh writing. Build from
@@ -973,6 +980,10 @@ function compileAligned(recorded: Episode[], opts: ClusterCompileOptions): Clust
     };
   }
 
+  const unplaced = ctx.bindings.filter(
+    (b) => b.kind === 'judgment' && !plan.bindings.some((x) => x.id === b.id),
+  ).length;
+
   const out: ClusterEpisode[] = eps.map((ep, i) => {
     const per: ScriptPlan = {
       ...plan,
@@ -1003,7 +1014,7 @@ function compileAligned(recorded: Episode[], opts: ClusterCompileOptions): Clust
     notes.push(
       `${branched} step(s) ran in only some runs; they run when ${plan.steps.filter((x) => x.when?.kind === 'output-includes').length ? 'an earlier output shows they are needed' : 'Claude judges they are needed'}`,
     );
-  return { ok: true, plan, source: synthesize(plan), episodes: out, excluded, notes };
+  return { ok: true, plan, source: synthesize(plan), episodes: out, excluded, notes, unplaced };
 }
 
 /**

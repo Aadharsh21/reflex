@@ -7,6 +7,7 @@ import {
   type Word,
 } from './bash.ts';
 import { inlineCode, readCode } from './inline-code.ts';
+import { readSed, sedScript } from './sed.ts';
 
 /**
  * Effect classes, from harmless to dangerous.
@@ -480,16 +481,12 @@ const cloudCli: Rule = (args) => {
 
 /** sed edits in place with `-i`, and its own `w` and `e` commands write files and run programs. */
 const sed: Rule = (args) => {
-  const scripts = args.filter((a) => !a.startsWith('-') || a.startsWith('-e'));
-  if (scripts.some((a) => /s([/|#,@:!]).*?\1.*?\1[gpiIm0-9]*e[gpiIm0-9]*\s*$/.test(a)))
-    return ['unknown', 'the sed `e` flag runs a command'];
-  const writes = (a: string) =>
-    /^(?:[\d,$~+! ]|\/[^/]*\/)*[wW]\s+\S/.test(a) ||
-    /s([/|#,@:!]).*?\1.*?\1[gpiIm0-9]*w\s+\S/.test(a);
-  return args.some((a) => /^-[nErsuz]*i/.test(a) || /^--in-place(?:=|$)/.test(a)) ||
-    scripts.some(writes)
-    ? 'local-write'
-    : 'read';
+  const script = sedScript(args);
+  const reading = script === null ? null : readSed(script);
+  if (!reading) return ['unknown', 'a sed script Reflex cannot read'];
+  if (reading.runs) return ['unknown', 'the sed `e` command runs a program'];
+  const inPlace = args.some((a) => /^-[nErsuz]*i/.test(a) || /^--in-place(?:=|$)/.test(a));
+  return inPlace || reading.writes ? 'local-write' : 'read';
 };
 /** awk programs can write files (`print > "f"`) and run commands (`system()`, pipes). */
 const awk: Rule = (args) => {

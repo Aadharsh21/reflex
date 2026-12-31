@@ -130,3 +130,11 @@ describe('tweaks', () => {
     ).toHaveLength(5);
   });
 });
+
+it('does not repair a script for a value it refused to write into a program', () => {
+  for (const error of [
+    'Cannot use "a;b" as a name in the program',
+    'Cannot use "\'" in the text of the program',
+  ])
+    expect(classifyFailure(error).kind).toBe('precondition');
+});

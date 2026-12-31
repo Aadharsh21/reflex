@@ -3,12 +3,15 @@ import {
   EFFECT_ORDER,
   allCommands,
   argv,
+  awkWords,
   canonicalPowerShell,
   classifyPowerShell,
   classifyScript,
   classifyShell,
+  codePlaces,
   folderAliases,
   inlineCode,
+  isAbsoluteAny,
   jsonEntry,
   listEnds,
   parseBash,
@@ -16,6 +19,8 @@ import {
   quoteArg,
   quotePs,
   relativize,
+  sedPlaces,
+  sedWords,
   sha256,
   tryParseBash
 } from "./rfx-shared3.mjs";
@@ -1153,6 +1158,78 @@ function quotePsDouble(value) {
   if (/^[A-Za-z0-9_./\\:-]+$/.test(value)) return value;
   return `"${value.replace(/[`"$]/g, "`$&")}"`;
 }
+var AWK_TEXT = /^[\p{L}\p{N}_ .:,@#%=/+~!?^-]*$/u;
+function programWords(args) {
+  const out = /* @__PURE__ */ new Map();
+  const code = inlineCode(args);
+  if (code && code.index >= 0)
+    out.set(code.index, (text, ranges) => codePlaces(text, code.language, ranges));
+  args.forEach((a, i) => {
+    const name = /(?:^|[\\/])(g?sed|[gmn]?awk)(?:\.exe)?$/.exec(a)?.[1];
+    if (!name) return;
+    const rest = args.slice(i + 1);
+    if (name.endsWith("sed"))
+      for (const { index, from } of sedWords(rest) ?? [])
+        out.set(
+          i + 1 + index,
+          (text, ranges) => sedPlaces(
+            text.slice(from),
+            ranges.map((r) => ({ start: r.start - from, end: r.end - from }))
+          )
+        );
+    else
+      for (const at of awkWords(rest))
+        out.set(
+          i + 1 + at,
+          (text, ranges) => ranges.map((r) => AWK_TEXT.test(text.slice(r.start, r.end)) ? "awk" : null)
+        );
+  });
+  return out;
+}
+function programParts(text, bindings, places, quoted = false) {
+  const parts = substitute(text, bindings);
+  if (!parts.some((p) => "ref" in p)) return parts;
+  const at = [];
+  let code = "";
+  for (let i = 0; i < text.length; i++) {
+    at.push(code.length);
+    if (quoted && text[i] === "\\" && /["\\$`\n]/.test(text[i + 1] ?? "")) {
+      at.push(code.length);
+      if (text[++i] === "\n") continue;
+    }
+    code += text[i];
+  }
+  at.push(code.length);
+  const recorded = (p) => "ref" in p ? bindings.find((b) => b.id === p.ref).value : p.lit;
+  let pos = 0;
+  const ranges = parts.map((p) => {
+    const start = pos;
+    pos += recorded(p).length;
+    return { start: at[start], end: at[pos] };
+  });
+  const found = places(code, ranges);
+  const out = [];
+  parts.forEach((p, i) => {
+    const place = "ref" in p ? found[i] : null;
+    const last = out.at(-1);
+    if (!("ref" in p) || !place) {
+      if (last && "lit" in last) last.lit += recorded(p);
+      else out.push({ lit: recorded(p) });
+      return;
+    }
+    if (place === "member" && last && "lit" in last) {
+      last.lit = last.lit.slice(0, -1);
+      if (last.lit === "") out.pop();
+    }
+    out.push({ ref: p.ref, code: place });
+  });
+  return out;
+}
+function recordedText(p, bindings) {
+  if ("lit" in p) return p.lit;
+  const value = bindings.find((b) => b.id === p.ref)?.value ?? "";
+  return p.code === "member" ? `.${value}` : value;
+}
 function powerShellTemplate(command, bindings) {
   const list = parsePowerShell(command);
   if (!list) return scriptTemplate(command, bindings);
@@ -1162,11 +1239,19 @@ function powerShellTemplate(command, bindings) {
       ...c.redirects.flatMap((r) => r.target ? [r.target] : [])
     ])
   );
+  const programs = /* @__PURE__ */ new Map();
+  for (const c of list.items.flatMap((i) => i.commands))
+    for (const [i, places] of programWords(c.words.map((w) => w.value)))
+      programs.set(c.words[i], places);
+  const split = (w) => {
+    const places = programs.get(w);
+    return places ? programParts(w.value, bindings, places) : substitute(w.value, bindings);
+  };
   const out = [];
   let pos = 0;
   for (const w of words3.sort((x, y) => x.start - y.start)) {
     if (w.expands) continue;
-    const parts = substitute(w.value, bindings);
+    const parts = split(w);
     if (!parts.some((p) => "ref" in p)) continue;
     if (w.start > pos) out.push({ lit: command.slice(pos, w.start) });
     parts.forEach((p, k) => {
@@ -1178,33 +1263,30 @@ function powerShellTemplate(command, bindings) {
     pos = w.end;
   }
   if (pos < command.length) out.push({ lit: command.slice(pos) });
-  const filled = out.map((p) => "ref" in p ? quotePs(bindings.find((b) => b.id === p.ref)?.value ?? "") : p.lit).join("");
+  const filled = out.map((p) => "ref" in p ? quotePs(recordedText(p, bindings)) : p.lit).join("");
   if (canonicalPowerShell(filled) === canonicalPowerShell(command)) return out;
   const heads = new Set(list.items.flatMap((i) => i.commands.map((c) => c.words[0])));
   return singleQuoted(
     command,
     words3.filter((w) => !w.expands && !heads.has(w)),
-    bindings
+    bindings,
+    split
   );
 }
-function singleQuoted(command, words3, bindings) {
+function singleQuoted(command, words3, bindings, split) {
   const out = [];
   let pos = 0;
   for (const w of words3) {
-    const parts = substitute(w.value, bindings);
+    const parts = split(w);
     if (!parts.some((p) => "ref" in p)) continue;
     out.push({ lit: `${command.slice(pos, w.start)}'` });
     for (const p of parts)
-      out.push(
-        "ref" in p ? { ref: p.ref, raw: true, quote: "'" } : { lit: p.lit.replace(/'/g, "''") }
-      );
+      out.push("ref" in p ? { ...p, raw: true, quote: "'" } : { lit: p.lit.replace(/'/g, "''") });
     out.push({ lit: "'" });
     pos = w.end;
   }
   out.push({ lit: command.slice(pos) });
-  const filled = out.map(
-    (p) => "ref" in p ? (bindings.find((b) => b.id === p.ref)?.value ?? "").replace(/'/g, "''") : p.lit
-  ).join("");
+  const filled = out.map((p) => "ref" in p ? recordedText(p, bindings).replace(/'/g, "''") : p.lit).join("");
   return canonicalPowerShell(filled) === canonicalPowerShell(command) ? out : lit(command);
 }
 function scriptTemplate(command, bindings) {
@@ -1271,26 +1353,29 @@ function heredocTemplate(command, bindings) {
     bodies.push({ start, end: start + hit.index });
     op.lastIndex = start + hit.index;
   }
-  const programs = allCommands(tryParseBash(command) ?? { items: [] }).flatMap(
-    (c) => inlineCode(argv(c))?.code === null ? c.redirects.map((r) => r.heredoc?.body) : []
-  );
+  const programs = /* @__PURE__ */ new Map();
+  for (const c of allCommands(tryParseBash(command) ?? { items: [] })) {
+    const code = inlineCode(argv(c));
+    if (code?.code !== null) continue;
+    for (const r of c.redirects)
+      if (r.heredoc)
+        programs.set(r.heredoc.body, (text, ranges) => codePlaces(text, code.language, ranges));
+  }
   const out = [];
   let pos = 0;
   for (const b of bodies) {
-    const parts = substitute(
-      command.slice(b.start, b.end),
-      bindings.filter((x) => !x.value.includes("\n"))
-    );
+    const body = command.slice(b.start, b.end);
+    const single = bindings.filter((x) => !x.value.includes("\n"));
+    const places = programs.get(body);
+    const parts = places ? programParts(body, single, places) : substitute(body, single);
     if (!parts.some((p) => "ref" in p)) continue;
-    const code = programs.includes(command.slice(b.start, b.end)) || void 0;
     if (b.start > pos) out.push({ lit: command.slice(pos, b.start) });
-    for (const p of parts)
-      out.push("ref" in p ? { ref: p.ref, raw: true, ...code ? { code } : {} } : p);
+    for (const p of parts) out.push("ref" in p ? { ...p, raw: true } : p);
     pos = b.end;
   }
   if (out.length === 0) return lit(command);
   if (pos < command.length) out.push({ lit: command.slice(pos) });
-  const filled = out.map((p) => "ref" in p ? bindings.find((b) => b.id === p.ref)?.value ?? "" : p.lit).join("");
+  const filled = out.map((p) => recordedText(p, bindings)).join("");
   return filled === command ? out : lit(command);
 }
 var EDITORS = /^(?:node|python3?|perl|sed)$/;
@@ -1329,30 +1414,28 @@ function shellTemplate(command, bindings, shell = "bash") {
       (c) => c.type === "command" ? [...c.assignments, ...c.words, ...c.redirects.map((r) => r.target)] : []
     )
   );
-  const codes = new Set(
-    allCommands(list).flatMap((c) => {
-      const code = inlineCode(argv(c));
-      return code ? [c.words[code.index]] : [];
-    })
-  );
+  const programs = /* @__PURE__ */ new Map();
+  for (const c of allCommands(list))
+    for (const [i, places] of programWords(argv(c))) programs.set(c.words[i], places);
   for (const w of words3) {
     const filledIn = w.expands;
     if (filledIn && (w.substitutions.length > 0 || !/^"(?:[^"\\]|\\[\s\S])*"$/.test(w.text)))
       continue;
     const start = command.indexOf(w.text, pos);
     if (start === -1) continue;
-    const parts = substitute(filledIn ? w.text.slice(1, -1) : w.value, bindings);
+    const text = filledIn ? w.text.slice(1, -1) : w.value;
+    const places = programs.get(w);
+    const parts = places ? programParts(text, bindings, places, filledIn) : substitute(text, bindings);
     if (!parts.some((p) => "ref" in p)) continue;
     if (start > pos) out.push({ lit: command.slice(pos, start) });
-    const code = codes.has(w) || void 0;
     for (const p of parts)
       out.push(
-        "ref" in p ? { ...p, ...code ? { code } : {} } : { lit: filledIn ? `"${p.lit}"` : quoteArg(p.lit) === p.lit ? p.lit : quoteArg(p.lit) }
+        "ref" in p ? p : { lit: filledIn ? `"${p.lit}"` : quoteArg(p.lit) === p.lit ? p.lit : quoteArg(p.lit) }
       );
     pos = start + w.text.length;
   }
   if (pos < command.length) out.push({ lit: command.slice(pos) });
-  const filled = out.map((p) => "ref" in p ? quoteArg(bindings.find((b) => b.id === p.ref)?.value ?? "") : p.lit).join("");
+  const filled = out.map((p) => "ref" in p ? quoteArg(recordedText(p, bindings)) : p.lit).join("");
   try {
     parseBash(filled);
   } catch {
@@ -1492,6 +1575,9 @@ ${example}`,
     }
   });
 }
+
+// ../compiler/src/normalize.ts
+import { posix } from "node:path";
 
 // ../compiler/src/attribution.ts
 var LINE = [
@@ -1647,11 +1733,11 @@ function edited(original, input) {
   );
 }
 function rootRelativeOutput(r, root) {
-  const posix = root.replace(/\\/g, "/").replace(/\/+$/, "");
-  if (posix === "" || posix === "/") return r;
-  let out = r.output.split(`${posix}/`).join("");
+  const posix2 = root.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (posix2 === "" || posix2 === "/") return r;
+  let out = r.output.split(`${posix2}/`).join("");
   const win = root.replace(/\//g, "\\").replace(/\\+$/, "");
-  if (win !== posix) out = out.split(`${win}\\`).join("");
+  if (win !== posix2) out = out.split(`${win}\\`).join("");
   return { ...r, output: out };
 }
 function folderPath(p) {
@@ -1689,6 +1775,31 @@ function stripCdToRoot(command, roots) {
     }
     out = out.slice(m[0].length);
   }
+}
+function startFolder(cwd, root) {
+  const roots = new Set(folderAliases(root).map(folderKey));
+  if (cwd === "" || root === "" || folderAliases(cwd).some((f) => roots.has(folderKey(f))))
+    return null;
+  return insideOf(cwd, roots) ?? folderPath(cwd);
+}
+function folderWord(folder, powershell) {
+  if (/^[\w./:@+-]+$/.test(folder) && !folder.startsWith("-")) return folder;
+  return `'${folder.replace(/'/g, powershell ? "''" : "'\\''")}'`;
+}
+function startingIn(folder, command, powershell) {
+  const m = CD_PREFIX.exec(command);
+  const target2 = (m?.[1] ?? "").replace(/^["']|["']$/g, "");
+  if (/^(?:[A-Za-z]:[\\/]|[\\/~])/.test(target2)) return command;
+  if (m && /^[\w./\\ @+][\w./\\ @+-]*$/.test(target2)) {
+    const joined = posix.join(folder, folderPath(target2)).replace(/\/$/, "");
+    const rest = command.slice(m[0].length);
+    if (joined === ".") return rest;
+    if (!joined.startsWith(".."))
+      return command.replace(m[1], () => folderWord(joined, powershell));
+  }
+  const background = !powershell && tryParseBash(command)?.items.some((i) => i.op === "&");
+  const then = powershell || background ? ";" : " &&";
+  return `cd ${folderWord(folder, powershell)}${then} ${command}`;
 }
 function withoutRootCd(ep) {
   let changed = false;
@@ -1734,7 +1845,7 @@ function replayable(recorded) {
   });
   return changed ? { ...ep, actions } : ep;
 }
-function normalizeToolCall(line, root, seq) {
+function normalizeToolCall(line, root, seq, startedIn = "") {
   if (line.event !== "post-tool-use" && line.event !== "post-tool-use-failure") return null;
   const d = line.data;
   const tool = str(d.tool) ?? "unknown";
@@ -1760,10 +1871,15 @@ function normalizeToolCall(line, root, seq) {
   let effect = "unknown";
   let args = {};
   const result = { ...base.result };
+  const folder = startFolder(startedIn, root);
   switch (tool) {
     case "Bash":
     case "PowerShell": {
-      const command = stripCdToRoot(textOf(input.command), [root]);
+      const recorded = textOf(input.command);
+      const command = stripCdToRoot(
+        folder === null ? recorded : startingIn(folder, recorded, tool === "PowerShell"),
+        [root]
+      );
       const shell = tool === "PowerShell" ? classifyPowerShell(command) : classifyShell(command);
       kind = "shell";
       effect = shell.effect;
@@ -1827,6 +1943,8 @@ function normalizeToolCall(line, root, seq) {
       effect = "read";
       args = { ...input };
       if (typeof input.path === "string") args.path = rel(input.path);
+      if (folder !== null && (typeof input.path !== "string" || !isAbsoluteAny(input.path)))
+        args.path = posix.join(folder, typeof args.path === "string" ? args.path : ".");
       break;
     }
     case "WebFetch":
@@ -1960,6 +2078,7 @@ function segment(lines, opts) {
   let head = null;
   const drafts = [];
   let cur = null;
+  let folder = "";
   const open = (prompt, ts) => {
     const d = {
       prompts: prompt === null ? [] : [prompt],
@@ -1973,6 +2092,8 @@ function segment(lines, opts) {
     return d;
   };
   for (const line of sorted) {
+    const startedIn = folder;
+    folder = line.cwd;
     switch (line.event) {
       case "session-start":
         if (typeof line.data.gitHead === "string") head = line.data.gitHead;
@@ -1994,7 +2115,7 @@ function segment(lines, opts) {
       case "post-tool-use":
       case "post-tool-use-failure":
         cur ??= open(null, line.ts);
-        cur.lines.push(line);
+        cur.lines.push({ line, startedIn });
         cur.endedAt = line.ts;
         break;
       case "stop":
@@ -2010,7 +2131,7 @@ function segment(lines, opts) {
     }
   }
   return drafts.filter((d) => d.prompts.length > 0 || d.lines.length > 0).map((d, index) => {
-    const raw = d.lines.map((l, i) => normalizeToolCall(l, opts.root, i)).filter((a) => a !== null);
+    const raw = d.lines.map((l, i) => normalizeToolCall(l.line, opts.root, i, l.startedIn)).filter((a) => a !== null);
     const actions = prune(raw, { prompts: d.prompts, finalMessage: d.finalMessage });
     const ep = {
       id: `${session}#${index}`,
@@ -2358,15 +2479,136 @@ function jsString(t, ctx, json = false) {
   return `\`${t.map((p) => "lit" in p ? escapeTemplate(p.lit) : `\${${expr(p.ref, ctx)}}`).join("")}\``;
 }
 function shTemplate(t, ctx, tag = "sh") {
+  const value = (p) => p.code ? inCode(p.ref, p.code, ctx) : expr(p.ref, ctx);
   if (t.some((p) => "raw" in p && p.raw))
     return `${tag}.raw(\`${t.map(
-      (p) => "lit" in p ? escapeTemplate(p.lit) : "quote" in p && p.quote === "'" ? `\${String(${expr(p.ref, ctx)}).replace(/['\\u2018-\\u201b]/g, '$&$&')}` : `\${${"code" in p && p.code ? inCode(p.ref, ctx) : `String(${expr(p.ref, ctx)})`}}`
+      (p) => "lit" in p ? escapeTemplate(p.lit) : p.quote === "'" ? `\${String(${value(p)}).replace(/['\\u2018-\\u201b]/g, '$&$&')}` : `\${${p.code ? value(p) : `String(${value(p)})`}}`
     ).join("")}\`)`;
-  return `${tag}\`${t.map((p) => "lit" in p ? escapeTemplate(p.lit) : `\${${p.code ? inCode(p.ref, ctx) : expr(p.ref, ctx)}}`).join("")}\``;
+  return `${tag}\`${t.map((p) => "lit" in p ? escapeTemplate(p.lit) : `\${${value(p)}}`).join("")}\``;
 }
-function inCode(ref, ctx) {
-  ctx.helpers.add("inCode");
-  return `inCode(${expr(ref, ctx)})`;
+var IN_CODE = {
+  string: {
+    name: "inCode",
+    doc: "A value as it is written inside a string of a small program.",
+    body: [
+      String.raw`return String(value).replace(/[\\'"]/g, '\\$&').replace(/\n/g, '\\n').replace(/\r/g, '\\r');`
+    ]
+  },
+  template: {
+    name: "inTemplate",
+    doc: "A value as it is written between backquotes in JavaScript.",
+    body: [String.raw`return String(value).replace(/[\\${"`"}$]/g, '\\$&');`]
+  },
+  format: {
+    name: "inFormat",
+    doc: "A value as it is written inside a Python f-string.",
+    body: [
+      String.raw`return String(value).replace(/[\\'"]/g, '\\$&').replace(/[{}]/g, '$&$&').replace(/\n/g, '\\n').replace(/\r/g, '\\r');`
+    ]
+  },
+  comment: {
+    name: "inComment",
+    doc: "A value as it is written in a comment, which it cannot end.",
+    body: [String.raw`return String(value).replace(/[\r\n\u2028\u2029]|\*\//g, ' ');`]
+  },
+  member: {
+    name: "asMember",
+    doc: 'A dotted key as code: `.cart.promo`, or `["free-shipping"]` for what is not a name.',
+    body: [
+      "const keys = String(value).split('.');",
+      "if (keys.includes('')) throw new Error(`Cannot use ${JSON.stringify(value)} as a key in the program`);",
+      String.raw`return keys.map((k) => (/^[A-Za-z_$][\w$]*$/.test(k) ? ${"`.${k}`"} : ${"`[${JSON.stringify(k)}]`"})).join('');`
+    ]
+  },
+  key: {
+    name: "asKey",
+    doc: "A key of an object as code, in quotes when it is not a name.",
+    body: [
+      String.raw`return /^[A-Za-z_$][\w$]*$/.test(String(value)) ? String(value) : JSON.stringify(String(value));`
+    ]
+  },
+  name: {
+    name: "asName",
+    doc: "A name in a small program. Anything else would be code, so it stops the run.",
+    body: [
+      String.raw`if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(String(value)))`,
+      "  throw new Error(`Cannot use ${JSON.stringify(value)} as a name in the program`);",
+      "return String(value);"
+    ]
+  },
+  part: {
+    name: "inName",
+    doc: "A piece of a name in a small program. Anything else would be code, so it stops the run.",
+    body: [
+      String.raw`if (!/^[\w$]+$/.test(String(value)))`,
+      "  throw new Error(`Cannot use ${JSON.stringify(value)} in a name in the program`);",
+      "return String(value);"
+    ]
+  },
+  number: {
+    name: "asNumber",
+    doc: "A number in a small program. Anything else would be code, so it stops the run.",
+    body: [
+      String.raw`if (!/^\d+(?:\.\d+)?$/.test(String(value)))`,
+      "  throw new Error(`Cannot use ${JSON.stringify(value)} as a number in the program`);",
+      "return String(value);"
+    ]
+  },
+  plain: {
+    name: "asPlain",
+    doc: "Text without signs that mean something in a pattern or a raw string.",
+    body: [
+      String.raw`if (!/^[\p{L}\p{N}_ :,@#%=<>&;~!-]*$/u.test(String(value)))`,
+      "  throw new Error(`Cannot use ${JSON.stringify(value)} in the text of the program`);",
+      "return String(value);"
+    ]
+  },
+  line: {
+    name: "inLine",
+    doc: "Text that ends with its line, such as a file name in a sed script.",
+    body: [
+      String.raw`if (/[\r\n]/.test(String(value)))`,
+      "  throw new Error(`Cannot use ${JSON.stringify(value)} in the text of the program`);",
+      "return String(value);"
+    ]
+  },
+  awk: {
+    name: "inAwk",
+    doc: "Text in an awk program, without signs that could end it there.",
+    body: [
+      String.raw`if (!/^[\p{L}\p{N}_ .:,@#%=/+~!?^-]*$/u.test(String(value)))`,
+      "  throw new Error(`Cannot use ${JSON.stringify(value)} in the text of the program`);",
+      "return String(value);"
+    ]
+  },
+  sedPattern: {
+    name: "inPattern",
+    doc: "A value in a sed pattern that ends with `end`, which it cannot end.",
+    end: true,
+    body: [
+      String.raw`return String(value).replace(/\\[^\n]|[\s\S]/g, (c) =>`,
+      String.raw`  c === '\n' ? '\\n' : c === end || /^[\\[*]$/.test(c) ? ${"`\\\\${c}`"} : c,`,
+      ");"
+    ]
+  },
+  sedReplacement: {
+    name: "inReplacement",
+    doc: "A value in the new text of a sed command that ends with `end`, which it cannot end.",
+    end: true,
+    body: [
+      String.raw`return String(value).replace(/[\s\S]/g, (c) => (c === end || /[\\&\n]/.test(c) ? ${"`\\\\${c}`"} : c));`
+    ]
+  },
+  sedText: {
+    name: "inSedText",
+    doc: "A value in lines that a sed script adds.",
+    body: [String.raw`return String(value).replace(/[\\\n]/g, '\\$&');`]
+  }
+};
+function inCode(ref, place, ctx) {
+  const [kind, end] = place.split(/:(.+)/);
+  ctx.helpers.add(kind);
+  return `${IN_CODE[kind].name}(${expr(ref, ctx)}${end ? `, ${quote(end)}` : ""})`;
 }
 function extraction(how, source, what, ctx) {
   ctx.helpers.add("pick");
@@ -2676,13 +2918,14 @@ function synthesize(plan) {
       ].join("\n")
     );
   }
-  if (ctx.helpers.has("inCode")) {
+  for (const [place, { name, doc, body: body2, end }] of Object.entries(IN_CODE)) {
+    if (!ctx.helpers.has(place)) continue;
     helpers.push(
       [
         "",
-        "/** A value as it is written inside a string of a small program. */",
-        "function inCode(value: unknown): string {",
-        `  return String(value).replace(/[\\\\'"]/g, '\\\\$&').replace(/\\n/g, '\\\\n');`,
+        `/** ${doc} */`,
+        `function ${name}(value: unknown${end ? ", end: string" : ""}): string {`,
+        ...body2.map((l) => `  ${l}`),
         "}"
       ].join("\n")
     );
@@ -3797,7 +4040,7 @@ function commonName(eps, ctx) {
 var keysOf = (ep) => usefulActions(ep).map((a) => actionSkeleton(a).join(" | "));
 function compileCluster(recorded, opts = {}) {
   const aligned = compileAligned(recorded, opts);
-  const holes = (r) => r.ok ? r.plan.bindings.filter((b) => b.kind === "judgment").length : Number.POSITIVE_INFINITY;
+  const holes = (r) => r.ok ? r.plan.bindings.filter((b) => b.kind === "judgment").length + (r.unplaced ?? 0) : Number.POSITIVE_INFINITY;
   if (holes(aligned) === 0) return aligned;
   const sorted = recorded.map(replayable).sort((a, b) => b.startedAt - a.startedAt);
   const asked = new Set(sorted.map((e) => e.prompts.join("\n").trim()));
@@ -3999,6 +4242,9 @@ function compileAligned(recorded, opts) {
       step: `the ${plan.bindings.find((b) => b.kind === "judgment").judgment.purpose}`
     };
   }
+  const unplaced = ctx.bindings.filter(
+    (b) => b.kind === "judgment" && !plan.bindings.some((x) => x.id === b.id)
+  ).length;
   const out = eps.map((ep, i) => {
     const per = {
       ...plan,
@@ -4027,7 +4273,7 @@ function compileAligned(recorded, opts) {
     notes.push(
       `${branched} step(s) ran in only some runs; they run when ${plan.steps.filter((x) => x.when?.kind === "output-includes").length ? "an earlier output shows they are needed" : "Claude judges they are needed"}`
     );
-  return { ok: true, plan, source: synthesize(plan), episodes: out, excluded, notes };
+  return { ok: true, plan, source: synthesize(plan), episodes: out, excluded, notes, unplaced };
 }
 function promptValueFor(value, from, to) {
   const x = words2(from.trim());
@@ -4212,6 +4458,7 @@ export {
   words2 as words,
   sameRequest,
   findRepeats,
+  IN_CODE,
   synthesize,
   episodeCassette,
   recordedParams,

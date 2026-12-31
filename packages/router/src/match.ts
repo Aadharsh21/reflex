@@ -34,6 +34,8 @@ export interface Candidate {
 export type RouteDecision =
   | { kind: 'run'; card: ScriptCard; fit: number; exact: boolean; rest: string }
   | { kind: 'ask'; candidates: Candidate[] }
+  /** The right words, but the script has no parameter for these values of the request. */
+  | { kind: 'fixed'; card: ScriptCard; values: string[] }
   | { kind: 'none' };
 
 /** Raw tokens of a prompt, punctuation at the ends stripped, for exact-name and value checks. */
@@ -52,18 +54,25 @@ function valueStrings(params: Record<string, unknown>): string[] {
     .filter((v) => v.length > 0);
 }
 
+/** `"Say \"hi\""` is one text; `"C:\dir\"` ends at its last quote. */
+export const QUOTED =
+  /"((?:[^"\\]|\\[^"]|\\"(?=[^"]*"))+)"(?=[\s.,;:!?)]|$)|"([^"]+)"|'([^']{2,})'|`([^`]+)`/g;
+
 const VALUE_TOKEN =
   /^(v?\d+(\.\d+)+([-+][\w.]+)?|-?\d+(\.\d+)?(px|ms|s|kb|mb)?|https?:\/\/\S+|(\.{0,2}\/|~\/)?[\w.-]+([/\\][\w.@-]+)+\/?)$/i;
-/** File names (`sales.csv`) and code identifiers (`getUser`, `UserCard`, `user_id`) are values too. */
+/**
+ * File names (`sales.csv`), dotted keys (`cart.shipping`) and code identifiers (`getUser`,
+ * `UserCard`, `user_id`) are values too.
+ */
 const NAME_TOKEN =
-  /^(?:[\w-]+\.(?:[a-z]{1,4}\d?|gz|json|yaml|toml|lock)|[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*|[a-z][a-z0-9]*_[a-z0-9_]+)$/;
+  /^(?:[\w-]+\.(?:[a-z]{1,4}\d?|gz|json|yaml|toml|lock)|[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)+|[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*|[a-z][a-z0-9]*_[a-z0-9_]+)$/;
 
 /**
  * Words a prompt uses to say what to do, without the values it passes: quoted text, versions,
  * numbers, paths and URLs are parameters, not intent.
  */
 export function intentOf(text: string): string[] {
-  const unquoted = text.replace(/"[^"]*"|'[^']{2,}'|`[^`]*`/g, ' ');
+  const unquoted = text.replace(QUOTED, ' ').replace(/""/g, ' ');
   return contentWords(
     rawTokens(unquoted)
       .filter((t) => !VALUE_TOKEN.test(t) && !NAME_TOKEN.test(t) && !t.startsWith('-'))
@@ -326,6 +335,39 @@ export class Router {
 }
 
 /**
+ * Values in a request that the script would ignore: named in it, passed to no parameter, and in
+ * no recorded prompt. A script saved from "add the key cart.promo" whose key is fixed must not
+ * answer "add the key cart.shipping" by adding cart.promo again.
+ */
+export function unusedValues(
+  text: string,
+  card: ScriptCard,
+  params: Record<string, unknown>,
+): string[] {
+  const quoted: string[] = [];
+  const rest = text.replace(QUOTED, (_, e, a, b, c) => {
+    quoted.push(e !== undefined ? e.replace(/\\"/g, '"') : (a ?? b ?? c));
+    return ' ';
+  });
+  const named = rawTokens(rest).filter(
+    (t) => VALUE_TOKEN.test(t) || NAME_TOKEN.test(t) || /^\.[a-z][\w-]*(?:\.[\w-]+)*$/i.test(t),
+  );
+  const known = [
+    ...valueStrings(params),
+    ...card.examples.map((e) => e.prompt.toLowerCase()),
+    ...card.params.flatMap((p) => p.values ?? []),
+  ];
+  return [...new Set([...named, ...quoted])].filter((v) => {
+    const low = v.toLowerCase();
+    // `v1.2.0` and `1.2.0`, `800px` and `800` are one value.
+    const bare = low.replace(/^v(?=\d)|(?<=\d)(?:px|ms|s|kb|mb)$/g, '');
+    return !known.some(
+      (k) => k.includes(low) || k.includes(bare) || (k.length > 2 && low.includes(k)),
+    );
+  });
+}
+
+/**
  * Route and extract together. A non-exact match that leaves a required parameter unfilled is
  * downgraded to a question: every recorded prompt for that script named a value, so a prompt
  * without one is weaker evidence than its words alone suggest ("release notes guidelines").
@@ -333,12 +375,21 @@ export class Router {
 export function decide(
   router: Router,
   text: string,
-  extract: (text: string, card: ScriptCard) => { missing: string[] },
+  extract: (
+    text: string,
+    card: ScriptCard,
+  ) => { missing: string[]; params: Record<string, unknown> },
   t: MatchThresholds = DEFAULT_MATCH,
 ): RouteDecision {
   const d = router.route(text, t);
-  if (d.kind !== 'run' || d.exact || (d.fit >= SURE && d.card.scope !== 'builtin')) return d;
-  if (extract(d.rest, d.card).missing.length === 0) return d;
+  if (d.kind !== 'run' || d.exact) return d;
+  const found = extract(d.rest, d.card);
+  if (d.card.scope !== 'builtin' && found.missing.length === 0 && d.card.examples.length > 0) {
+    const values = unusedValues(d.rest, d.card, found.params);
+    if (values.length > 0) return { kind: 'fixed', card: d.card, values };
+  }
+  if (d.fit >= SURE && d.card.scope !== 'builtin') return d;
+  if (found.missing.length === 0) return d;
   return {
     kind: 'ask',
     candidates: router

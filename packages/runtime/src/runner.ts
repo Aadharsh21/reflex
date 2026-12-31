@@ -13,6 +13,7 @@ import {
 } from '@reflex/core/effects';
 import { compileGlob } from '@reflex/core/glob';
 import { newId } from '@reflex/core/hash';
+import { addJsonEntry } from '@reflex/core/json-entry';
 import { pathArgs } from '@reflex/core/path-args';
 import { folderAliases } from '@reflex/core/paths';
 import {
@@ -659,6 +660,16 @@ export async function runScript(def: DefinedReflex, opts: RunOptions): Promise<R
         () => writeFile(abs(p), next),
         undefined,
       );
+    },
+    addJsonEntry: async (p, key, value) => {
+      const current = await readFile(abs(p), 'utf8');
+      let next: string;
+      try {
+        next = addJsonEntry(current, String(key), String(value));
+      } catch (err) {
+        throw new Error(`Could not add "${key}" to ${p}: ${(err as Error).message}`);
+      }
+      return fsOp(writeEffect(p), `add "${key}" to ${p}`, () => writeFile(abs(p), next), undefined);
     },
     remove: (p) =>
       fsOp(

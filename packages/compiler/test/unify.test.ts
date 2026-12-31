@@ -2,6 +2,7 @@ import { canonicalCommand, quoteArg } from '@reflex/core/bash';
 import type { Episode } from '@reflex/core/ir';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
+import { buildPlan, stopOnFailure } from '../src/generalize.ts';
 import type { Template } from '../src/plan.ts';
 import { segment } from '../src/segment.ts';
 import { synthesize } from '../src/synth.ts';
@@ -63,6 +64,39 @@ describe('chores with values inside other text', () => {
     expect(compiled([add('s1', 'cancel-all'), add('s2', 'save-all')]).source).not.toContain(
       'inCode',
     );
+  });
+
+  it('reads a nested JSON value with code that parses', () => {
+    const file = JSON.stringify({ nav: { 'sign-in': ['Ajustes-1'], settings: 'Ajustes-2' } });
+    const b = new SessionBuilder('nested');
+    b.prompt('add orders after the settings');
+    b.read('es.json', file);
+    b.edit('es.json', '"Ajustes-2"', '"Ajustes-2", "orders": "x"');
+    b.edit('es.json', '"Ajustes-1"', '"Ajustes-1", "y"');
+    b.stop('Done.');
+    const plan = buildPlan(segment(b.lines, { root: ROOT })[0]!);
+    if (!plan.ok) throw new Error(plan.reason);
+    const source = synthesize(plan.plan);
+    expect(source).toContain('?.nav?.settings,');
+    expect(source).toContain("?.nav?.['sign-in']?.[0],");
+  });
+
+  it('stops a step when its program fails, and only then', () => {
+    for (const [from, to] of [
+      ["node -e 'a;b'; git diff", "node -e 'a;b' || exit 1; git diff"],
+      ['cd src && sed -i s/a/b/ x\ncat x', 'cd src && sed -i s/a/b/ x || exit 1\ncat x'],
+      ['for f in *; do node -e 1 "$f"; done', 'for f in *; do node -e 1 "$f" || exit 1; done'],
+    ])
+      expect(stopOnFailure(from!)).toBe(to);
+    for (const same of [
+      'node -e 1 && git diff',
+      '[ -f x ] && sed -i s/a/b/ x; ls',
+      'sed -i s/a/b/ x || true; ls',
+      'rm x; ls',
+      'node -e 1 & ls',
+      "python3 - <<'EOF'\n1\nEOF\nls",
+    ])
+      expect(stopOnFailure(same)).toBe(same);
   });
 
   it('puts a value at the start of a PowerShell string', () => {

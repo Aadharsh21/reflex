@@ -133,6 +133,97 @@ describe('parameter extraction (F6.5)', () => {
     expect(extractParams(ask, card).params).toEqual({ key: 'share', text: 'Share' });
   });
 
+  const localeKey = (params: string[]): ScriptCard => ({
+    ...byName.get('tag-release')!,
+    name: 'add-locale-key',
+    aliases: [],
+    description: 'Adds one translation key with the same English text to every locale JSON file.',
+    params: params.map((name) => ({ name, type: 'string' as const, required: true })),
+    examples: [
+      {
+        prompt:
+          'Add a translation key cart.promo with the text "Add promo code" to every language file',
+        params: Object.fromEntries(
+          Object.entries({ key: 'cart.promo', value: 'Add promo code' }).filter(([k]) =>
+            params.includes(k),
+          ),
+        ),
+      },
+    ],
+  });
+  const askFor = (key: string, text: string) =>
+    `add a translation key ${key} with the text "${text}" to every language file`;
+
+  it('takes a dotted key of any length for a value, not for a word of the task', () => {
+    const r = new Router([localeKey(['key', 'value'])]);
+    for (const key of ['cart.gift', 'cart.shipping', 'checkout.delivery.title']) {
+      const d = decide(r, askFor(key, 'Free shipping'), extractParams);
+      expect(d.kind, key).toBe('run');
+      expect(
+        extractParams(askFor(key, 'Free shipping'), localeKey(['key', 'value'])).params,
+      ).toEqual({ key, value: 'Free shipping' });
+    }
+  });
+
+  it('does not run a script that would ignore a value of the request', () => {
+    const r = new Router([localeKey(['value'])]);
+    expect(decide(r, askFor('cart.shipping', 'Free shipping'), extractParams)).toMatchObject({
+      kind: 'fixed',
+      values: ['cart.shipping'],
+    });
+    // The recorded key is what the script does.
+    expect(decide(r, askFor('cart.promo', 'Free shipping'), extractParams).kind).toBe('run');
+  });
+
+  it('does not take fixed wording of the recorded prompts for a value', () => {
+    // Live eval recording `add-env-var`: README.md went into the parameter for .env.example.
+    const ask = (key: string, value: string, file = '.env.example') =>
+      `add the environment variable ${key} with default ${value} to ${file} and to the configuration table in README.md`;
+    const example = (key: string, value: string) => ({
+      prompt: ask(key, value),
+      params: { variable: key, default: value, value: 'env.example' },
+    });
+    const string = { type: 'string', required: true } as const;
+    const script: ScriptCard = {
+      ...localeKey([]),
+      name: 'add-environment-variable',
+      description: 'add the environment variable <variable> with default <default>',
+      params: [
+        { name: 'variable', ...string },
+        { name: 'default', ...string },
+        { name: 'value', type: 'string', required: false, default: 'env.example' },
+      ],
+      examples: [example('REDIS_URL', 'redis://localhost:6379'), example('LOG_LEVEL', 'info')],
+    };
+    expect(extractParams(ask('CACHE_TTL', '300'), script).params).toEqual({
+      variable: 'CACHE_TTL',
+      default: '300',
+      value: 'env.example',
+    });
+    const r = new Router([script]);
+    expect(decide(r, ask('CACHE_TTL', '300'), extractParams).kind).toBe('run');
+    expect(decide(r, ask('CACHE_TTL', '300', '.env.local'), extractParams)).toMatchObject({
+      kind: 'fixed',
+      values: ['.env.local'],
+    });
+  });
+
+  it('reads escaped quotes as part of the text', () => {
+    const card = localeKey(['key', 'value']);
+    expect(extractParams(askFor('cart.note', 'Say \\"hi\\" now'), card).params).toEqual({
+      key: 'cart.note',
+      value: 'Say "hi" now',
+    });
+    expect(extractParams('--key a.b --value "Don\'t \\"wait\\""', card).params).toEqual({
+      key: 'a.b',
+      value: 'Don\'t "wait"',
+    });
+    expect(extractParams('--value "C:\\new\\" --key a.b', card).params).toEqual({
+      key: 'a.b',
+      value: 'C:\\new\\',
+    });
+  });
+
   it('reports a required value it cannot find instead of guessing', () => {
     expect(extractParams('tag it and push', tag)).toMatchObject({ missing: ['tag'] });
     expect(extractParams('tag v1.0.0 or v2.0.0', tag).missing).toEqual(['tag']);

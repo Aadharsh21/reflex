@@ -230,10 +230,11 @@ function rawTokens(text) {
 function valueStrings(params) {
   return Object.values(params).flatMap((v) => Array.isArray(v) ? v : [v]).filter((v) => typeof v === "string" || typeof v === "number").map((v) => String(v).toLowerCase()).filter((v) => v.length > 0);
 }
+var QUOTED = /"((?:[^"\\]|\\[^"]|\\"(?=[^"]*"))+)"(?=[\s.,;:!?)]|$)|"([^"]+)"|'([^']{2,})'|`([^`]+)`/g;
 var VALUE_TOKEN = /^(v?\d+(\.\d+)+([-+][\w.]+)?|-?\d+(\.\d+)?(px|ms|s|kb|mb)?|https?:\/\/\S+|(\.{0,2}\/|~\/)?[\w.-]+([/\\][\w.@-]+)+\/?)$/i;
-var NAME_TOKEN = /^(?:[\w-]+\.(?:[a-z]{1,4}\d?|gz|json|yaml|toml|lock)|[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*|[a-z][a-z0-9]*_[a-z0-9_]+)$/;
+var NAME_TOKEN = /^(?:[\w-]+\.(?:[a-z]{1,4}\d?|gz|json|yaml|toml|lock)|[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)+|[a-z]+[A-Z][A-Za-z0-9]*|[A-Z][a-z0-9]+[A-Z][A-Za-z0-9]*|[a-z][a-z0-9]*_[a-z0-9_]+)$/;
 function intentOf(text) {
-  const unquoted = text.replace(/"[^"]*"|'[^']{2,}'|`[^`]*`/g, " ");
+  const unquoted = text.replace(QUOTED, " ").replace(/""/g, " ");
   return contentWords(
     rawTokens(unquoted).filter((t) => !VALUE_TOKEN.test(t) && !NAME_TOKEN.test(t) && !t.startsWith("-")).join(" ")
   );
@@ -429,10 +430,38 @@ var Router = class {
     return candidates.length ? { kind: "ask", candidates } : { kind: "none" };
   }
 };
+function unusedValues(text, card, params) {
+  const quoted = [];
+  const rest = text.replace(QUOTED, (_, e, a, b, c2) => {
+    quoted.push(e !== void 0 ? e.replace(/\\"/g, '"') : a ?? b ?? c2);
+    return " ";
+  });
+  const named = rawTokens(rest).filter(
+    (t) => VALUE_TOKEN.test(t) || NAME_TOKEN.test(t) || /^\.[a-z][\w-]*(?:\.[\w-]+)*$/i.test(t)
+  );
+  const known = [
+    ...valueStrings(params),
+    ...card.examples.map((e) => e.prompt.toLowerCase()),
+    ...card.params.flatMap((p) => p.values ?? [])
+  ];
+  return [.../* @__PURE__ */ new Set([...named, ...quoted])].filter((v) => {
+    const low = v.toLowerCase();
+    const bare = low.replace(/^v(?=\d)|(?<=\d)(?:px|ms|s|kb|mb)$/g, "");
+    return !known.some(
+      (k) => k.includes(low) || k.includes(bare) || k.length > 2 && low.includes(k)
+    );
+  });
+}
 function decide(router, text, extract, t = DEFAULT_MATCH) {
   const d = router.route(text, t);
-  if (d.kind !== "run" || d.exact || d.fit >= SURE && d.card.scope !== "builtin") return d;
-  if (extract(d.rest, d.card).missing.length === 0) return d;
+  if (d.kind !== "run" || d.exact) return d;
+  const found = extract(d.rest, d.card);
+  if (d.card.scope !== "builtin" && found.missing.length === 0 && d.card.examples.length > 0) {
+    const values = unusedValues(d.rest, d.card, found.params);
+    if (values.length > 0) return { kind: "fixed", card: d.card, values };
+  }
+  if (d.fit >= SURE && d.card.scope !== "builtin") return d;
+  if (found.missing.length === 0) return d;
   return {
     kind: "ask",
     candidates: router.rank(text).filter((c2) => c2.fit >= t.candidate).slice(0, 3)
@@ -443,7 +472,7 @@ var SURE = 0.8;
 // ../router/src/params.ts
 var VERSION = /^v?\d+(\.\d+){1,3}([-+][\w.]+)?$/i;
 var NUMBER = /^-?\d+(\.\d+)?(px|ms|s|kb|mb|gb|%)?$/i;
-var PATH = /^(\.{0,2}\/|~\/|[a-z]:\\)?[\w.-]+([/\\][\w.@-]+)+\/?$|^[\w-]+\.[a-z0-9]{1,5}$/i;
+var PATH = /^(\.{0,2}\/|~\/|[a-z]:\\)?[\w.-]+([/\\][\w.@-]+)+\/?$|^[\w-]+\.[a-z0-9]{1,5}$|^[a-z_][\w-]*(\.[a-z_][\w-]*)+$/i;
 var URL_RE = /^https?:\/\/\S+$/i;
 function shapeOf(v) {
   if (URL_RE.test(v)) return "url";
@@ -468,8 +497,8 @@ function fits(p, v, example) {
 }
 function tokensWithQuotes(text) {
   const quoted = [];
-  const masked = text.replace(/"([^"]+)"|'([^']{2,})'|`([^`]+)`/g, (_, a, b, c2) => {
-    quoted.push(a ?? b ?? c2);
+  const masked = text.replace(QUOTED, (_, e, a, b, c2) => {
+    quoted.push(e !== void 0 ? e.replace(/\\"/g, '"') : a ?? b ?? c2);
     return ` \0${quoted.length - 1} `;
   });
   const tokens = rawTokens(masked).map(
@@ -630,12 +659,16 @@ function extractParams(text, card) {
     if (card.params.every((p) => p.name in out.params)) break;
     fromTemplate(tokens, used, ex, card, out);
   }
+  const recorded = new Set(card.examples.flatMap((e) => Object.values(e.params).map(String)));
+  const wording = new Set(
+    card.examples.flatMap((e) => tokensWithQuotes(e.prompt).tokens).filter((t) => !recorded.has(t))
+  );
   for (const p of card.params) {
     if (p.name in out.params) continue;
     const example = card.examples.map((e) => e.params[p.name]).find((v) => v !== void 0);
     const shape = typeof example === "string" ? shapeOf(example) : p.type === "number" ? "number" : "word";
     if (shape !== "word") {
-      const hits = tokens.filter((t, i) => !used.has(i) && shapeOf(t) === shape);
+      const hits = tokens.filter((t, i) => !used.has(i) && !wording.has(t) && shapeOf(t) === shape);
       if (new Set(hits).size === 1) {
         out.params[p.name] = coerce(p, hits[0]);
         out.sources[p.name] = "shape";
@@ -1275,7 +1308,7 @@ function readTranscriptUsage(file) {
 }
 
 // src/env.ts
-var VERSION2 = true ? "1.2.1" : "1.0.0-dev";
+var VERSION2 = true ? "1.2.2" : "1.0.0-dev";
 function distFile(name) {
   const sibling = fileURLToPath2(new URL(`./${name}`, import.meta.url));
   if (existsSync4(sibling)) return sibling;
@@ -4327,6 +4360,14 @@ async function resolvePrompt(ctx, text, opts = {}) {
     return say(
       `No script matches "${query}". \`rfx list\` shows your scripts. (Claude was not asked; send it without \`rfx\` to ask Claude.)`
     );
+  if (d.kind === "fixed") {
+    const named = d.values.map((v) => `"${v}"`).join(" and ");
+    return say(
+      `${d.card.name} fits, but it has no parameter for ${named}: it would do what was recorded instead, so it was not run.
+Send the task without \`rfx\` to have Claude do it. After two runs with different values, Reflex can offer a script that takes both.
+To run it as recorded: ${usage(d.card, {})}`
+    );
+  }
   if (d.kind === "ask") {
     const [first, second] = d.candidates;
     if (first && !isQuestion(query) && first.fit >= SUGGEST_FIT && (!second || first.fit - second.fit >= SUGGEST_LEAD)) {

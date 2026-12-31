@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { allCommands, argv, parseBash, quoteArg, tryParseBash } from '@reflex/core/bash';
+import { allCommands, argv, listEnds, parseBash, quoteArg, tryParseBash } from '@reflex/core/bash';
 import { EFFECT_ORDER, type EffectClass } from '@reflex/core/effects';
 import { inlineCode } from '@reflex/core/inline-code';
 import type { Action, EditHunk, Episode } from '@reflex/core/ir';
@@ -300,6 +300,15 @@ function searchesFor(a: Action, value: string): boolean {
   return pattern !== value && inputsOf(a).some((t) => t.includes(pattern));
 }
 
+/** The key and text an edit added to a JSON file (`addJsonEntry` makes the same change). */
+export interface JsonEntry {
+  key: string;
+  value: string;
+}
+
+const entryOf = (a: Action): JsonEntry | undefined =>
+  a.kind === 'edit' ? (a.args.entry as JsonEntry | undefined) : undefined;
+
 /** Where each action's text inputs live, for scanning. */
 function inputsOf(a: Action): string[] {
   switch (a.kind) {
@@ -307,11 +316,14 @@ function inputsOf(a: Action): string[] {
       return [String(a.args.command ?? '')];
     case 'write':
       return [String(a.args.path ?? ''), textOf(a.args.content)];
-    case 'edit':
+    case 'edit': {
+      const entry = entryOf(a);
+      if (entry) return [String(a.args.path ?? ''), entry.key, entry.value];
       return [
         String(a.args.path ?? ''),
         ...((a.args.hunks as EditHunk[] | undefined) ?? []).flatMap((h) => [h.old, h.new]),
       ];
+    }
     default:
       return [];
   }
@@ -572,6 +584,19 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
     };
 
   const prompts = ep.prompts.join('\n');
+  // A key typed in the request goes with a text for it. A text Claude wrote itself (a translation)
+  // would be stored under every later key, so such a run is not a script.
+  const own = recorded.find((a) => {
+    const entry = entryOf(a);
+    return entry !== undefined && !prompts.includes(entry.value);
+  });
+  if (own && opts.literal !== true)
+    return {
+      ok: false,
+      reason: `Claude wrote the text it put in ${String(own.args.path)} itself, so a script could not write it for another key.`,
+      cause: 'judgment',
+      step: describeStep(own),
+    };
   const preset = opts.bindings !== undefined;
   const bindings: Binding[] = (opts.bindings ?? []).map((b) => ({ ...b }));
   const used = new Set<string>(bindings.map((b) => b.name));
@@ -940,13 +965,15 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
       const description = typeof a.args.description === 'string' ? a.args.description : undefined;
       const words = (a.args.commands as { argv: string[] }[] | undefined)?.[0]?.argv ?? [];
       const shell = a.args.shell === 'powershell' ? 'powershell' : 'bash';
+      const source =
+        shell === 'bash' && a.effect === 'local-write' ? stopOnFailure(command) : command;
       const step: StepPlan = {
         kind: 'sh',
         seq: a.seq,
         name: uniqueName(description ?? `run ${words.slice(0, 2).join(' ')}`.trim()),
         command,
         shell,
-        template: literal ? lit(command) : shellTemplate(command, bindings, shell),
+        template: literal ? lit(source) : shellTemplate(source, bindings, shell),
         external: a.effect === 'external' || a.effect === 'unknown',
       };
       if (description && description !== step.name) step.comment = description;
@@ -992,6 +1019,22 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
     }
     if (a.kind === 'edit') {
       const path = String(a.args.path ?? '');
+      // Checked against the recorded file when it was read in, so the reference replay may use it.
+      const entry = entryOf(a);
+      if (entry) {
+        steps.push({
+          kind: 'edit',
+          seq: a.seq,
+          name: uniqueName(`edit ${path}`),
+          path: literal ? lit(path) : substitute(path, bindings),
+          hunks: [],
+          entry: {
+            key: literal ? lit(entry.key) : substitute(entry.key, bindings),
+            value: literal ? lit(entry.value) : substitute(entry.value, bindings),
+          },
+        });
+        continue;
+      }
       const hunks = ((a.args.hunks as EditHunk[] | undefined) ?? []).map((h) => {
         let newT = literal ? lit(h.new) : substitute(h.new, bindings);
         if (
@@ -1040,6 +1083,10 @@ export function buildPlan(ep: Episode, opts: PlanOptions = {}): PlanResult {
     }
     if (s.kind === 'edit') {
       visit(s.path);
+      if (s.entry) {
+        visit(s.entry.key);
+        visit(s.entry.value);
+      }
       for (const h of s.hunks) {
         visit(h.old);
         visit(h.new);
@@ -1315,6 +1362,37 @@ function heredocTemplate(command: string, bindings: Binding[]): Template {
     .map((p) => ('ref' in p ? (bindings.find((b) => b.id === p.ref)?.value ?? '') : p.lit))
     .join('');
   return filled === command ? out : lit(command);
+}
+
+/** Programs whose failure means the step did not do its work. */
+const EDITORS = /^(?:node|python3?|perl|sed)$/;
+
+/**
+ * `node -e '...'; git diff --stat` reports how `git diff` went: a program that crashed looks like
+ * a success. The program then stops the step: `node -e '...' || exit 1; git diff --stat`.
+ */
+export function stopOnFailure(command: string): string {
+  if (/<</.test(command)) return command;
+  const list = tryParseBash(command);
+  const ends = list && listEnds(command);
+  if (!list || !ends || list.items.some((i) => i.op === '&')) return command;
+  const program = (i: number): string => {
+    const c = list.items[i]!.pipeline.commands.at(-1)!;
+    if (c.type !== 'command') return '';
+    const args = argv(c);
+    return (args[0] === 'do' || args[0] === 'then' ? args[1] : args[0]) ?? '';
+  };
+  let out = '';
+  let pos = 0;
+  list.items.forEach((item, i) => {
+    if (item.op !== ';' || item.pipeline.negated || !EDITORS.test(program(i))) return;
+    // `[ -f x ] && sed ...` may skip the program on purpose; `cd src && sed ...` does not.
+    for (let k = i - 1; k >= 0 && list.items[k]!.op !== ';'; k--)
+      if (list.items[k]!.op !== '&&' || !(program(k) === 'cd' || EDITORS.test(program(k)))) return;
+    out += `${command.slice(pos, ends[i])} || exit 1`;
+    pos = ends[i]!;
+  });
+  return out + command.slice(pos);
 }
 
 /** Shell source for a recorded command with binding references spliced into its words. */

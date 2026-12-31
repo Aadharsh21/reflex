@@ -210,7 +210,7 @@ describe('stripCdToRoot', () => {
           repo,
           0,
         )!.args.command;
-      expect(line(`cd "${sub}" && sed -i s/a/b/ x.js`)).toBe(`cd "${sub}" && sed -i s/a/b/ x.js`);
+      expect(line(`cd "${sub}" && sed -i s/a/b/ x.js`)).toBe('cd "src" && sed -i s/a/b/ x.js');
       expect(line(`cd "${repo}" && ls`)).toBe('ls');
       // A relative folder is never the repo root, wherever this process runs.
       expect(stripCdToRoot('cd packages && ls', [join(process.cwd(), 'packages')])).toBe(
@@ -220,6 +220,17 @@ describe('stripCdToRoot', () => {
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
+  });
+  it('spells a cd into a subfolder from the repo (live runs of 2026-12-31)', () => {
+    const cd = (c: string) => stripCdToRoot(c, [root]);
+    expect(cd('cd /c/Users/dev/repo/src/locales && head en.json')).toBe(
+      'cd src/locales && head en.json',
+    );
+    expect(cd('cd "C:\\Users\\dev\\repo\\My docs" && ls')).toBe('cd "My docs" && ls');
+    expect(cd('Set-Location c:\\users\\dev\\repo\\Src; ls')).toBe('Set-Location Src; ls');
+    // A sibling whose name starts the same, and a path that leaves the repo again.
+    for (const c of ['cd /c/Users/dev/repo-old/src && ls', 'cd /c/Users/dev/repo/../x && ls'])
+      expect(cd(c)).toBe(c);
   });
   it('keeps a cd anywhere else', () => {
     expect(stripCdToRoot('cd src && ls', [root])).toBe('cd src && ls');

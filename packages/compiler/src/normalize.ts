@@ -3,9 +3,11 @@ import { classifyShell } from '@reflex/core/effects';
 import { sha256 } from '@reflex/core/hash';
 import type { Action, ActionKind, EditHunk, Episode, ResultSummary } from '@reflex/core/ir';
 import { isTruncated, type JournalLine, textOf } from '@reflex/core/journal';
+import { jsonEntry } from '@reflex/core/json-entry';
 import { folderAliases, relativize } from '@reflex/core/paths';
 import { classifyPowerShell } from '@reflex/core/powershell';
 import { withoutAttribution } from './attribution.ts';
+import { type JsonEntry, typedIn } from './generalize.ts';
 
 /**
  * Turns captured tool calls into IR actions: repo-relative POSIX paths, parsed shell commands
@@ -115,6 +117,18 @@ function hunks(input: Record<string, unknown>): EditHunk[] {
   ];
 }
 
+/** The file after a recorded edit, with \n line endings (Edit matches text across them). */
+function edited(original: string, input: Record<string, unknown>): string {
+  const lf = (s: string) => s.replace(/\r\n/g, '\n');
+  return hunks(input).reduce(
+    (text, h) =>
+      h.replaceAll
+        ? text.split(lf(h.old)).join(lf(h.new))
+        : text.replace(lf(h.old), () => lf(h.new)),
+    lf(original),
+  );
+}
+
 /** Strip the repo root from paths in output text so they match repo-relative arguments. */
 function rootRelativeOutput(r: ResultSummary, root: string): ResultSummary {
   const posix = root.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -125,8 +139,8 @@ function rootRelativeOutput(r: ResultSummary, root: string): ResultSummary {
   return { ...r, output: out };
 }
 
-/** One spelling of a folder: forward slashes, Git Bash `/c/` as `c:/`, Windows drives lowercased. */
-function folderKey(p: string): string {
+/** A folder with forward slashes, no slash at the end, and Git Bash `/c/` as `c:/`. */
+function folderPath(p: string): string {
   let f = p
     .trim()
     .replace(/^["']|["']$/g, '')
@@ -134,7 +148,24 @@ function folderKey(p: string): string {
     .replace(/\/+$/, '');
   const gitBash = /^\/([A-Za-z])(\/.*)?$/.exec(f);
   if (gitBash) f = `${gitBash[1]}:${gitBash[2] ?? ''}`;
+  return f;
+}
+
+/** One spelling of a folder, to compare it: Windows drives are lowercased. */
+function folderKey(p: string): string {
+  const f = folderPath(p);
   return /^[A-Za-z]:/.test(f) ? f.toLowerCase() : f;
+}
+
+/** The path of a folder from the one of `roots` (folder keys) that holds it, or null. */
+function insideOf(target: string, roots: Set<string>): string | null {
+  for (const alias of folderAliases(target)) {
+    const path = folderPath(alias);
+    if (path.split('/').includes('..')) continue;
+    for (const root of roots)
+      if (folderKey(alias).startsWith(`${root}/`)) return path.slice(root.length + 1);
+  }
+  return null;
 }
 
 const CD_PREFIX =
@@ -143,7 +174,8 @@ const CD_PREFIX =
 /**
  * Claude often starts a command with `cd "<the repo>" &&`. That step changes nothing (commands
  * already run there), and it carries a machine-specific path that makes two runs of the same
- * task look different. Returns the command without it, or the command unchanged.
+ * task look different. Returns the command without it, or the command unchanged. A `cd` to a
+ * folder inside the repo stays, spelled from the repo: `cd /c/work/repo/src &&` is `cd src &&`.
  */
 export function stripCdToRoot(command: string, roots: string[]): string {
   const keys = new Set(roots.filter(Boolean).flatMap(folderAliases).map(folderKey));
@@ -156,7 +188,10 @@ export function stripCdToRoot(command: string, roots: string[]): string {
     // folder, not to this process's, so it is never resolved here.
     const absolute = /^(?:[A-Za-z]:[\\/]|[\\/])/.test(target);
     if (!absolute && !/^\.[\\/]?$/.test(target)) return out;
-    if (absolute && !folderAliases(target).some((t) => keys.has(folderKey(t)))) return out;
+    if (absolute && !folderAliases(target).some((t) => keys.has(folderKey(t)))) {
+      const inside = insideOf(target, keys);
+      return inside === null ? out : out.replace(m[1]!, () => m[1]!.replace(target, () => inside));
+    }
     out = out.slice(m[0].length);
   }
 }
@@ -174,10 +209,14 @@ export function withoutRootCd(ep: Episode): Episode {
     if (command === a.args.command) return a;
     changed = true;
     const commands = Array.isArray(a.args.commands)
-      ? (a.args.commands as { argv?: unknown }[]).filter(
-          (c, i) =>
-            !(i === 0 && Array.isArray(c.argv) && /^(?:cd|pushd)$/i.test(String(c.argv[0]))),
-        )
+      ? CD_PREFIX.test(command)
+        ? (a.args.shell === 'powershell' ? classifyPowerShell : classifyShell)(
+            command,
+          ).commands.map((c) => ({ argv: c.argv, effect: c.effect }))
+        : (a.args.commands as { argv?: unknown }[]).filter(
+            (c, i) =>
+              !(i === 0 && Array.isArray(c.argv) && /^(?:cd|pushd)$/i.test(String(c.argv[0]))),
+          )
       : a.args.commands;
     return { ...a, args: { ...a.args, command, commands } };
   });
@@ -192,6 +231,13 @@ export function replayable(recorded: Episode): Episode {
   const ep = withoutRootCd(recorded);
   let changed = false;
   const actions = ep.actions.map((a) => {
+    // An entry counts only when the user typed its key; otherwise the edit is text like any other.
+    const entry = a.args.entry as JsonEntry | undefined;
+    if (entry && !typedIn(ep.prompts, entry.key)) {
+      changed = true;
+      const { entry: _entry, ...args } = a.args;
+      return { ...a, args };
+    }
     if (a.kind !== 'shell' || typeof a.args.command !== 'string') return a;
     const command = withoutAttribution(a.args.command);
     if (command === a.args.command) return a;
@@ -283,7 +329,11 @@ export function normalizeToolCall(line: JournalLine, root: string, seq: number):
       args = { path, hunks: hunks(input) };
       const original = obj(d.response).originalFile;
       if (isTruncated(original)) args.baseHash = original.sha256;
-      else if (typeof original === 'string') args.baseHash = sha256(original);
+      else if (typeof original === 'string') {
+        args.baseHash = sha256(original);
+        const entry = /\.json$/i.test(path) ? jsonEntry(original, edited(original, input)) : null;
+        if (entry) args.entry = entry;
+      }
       result.changedFiles = [path];
       break;
     }

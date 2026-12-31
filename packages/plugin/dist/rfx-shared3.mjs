@@ -62,6 +62,8 @@ var ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*(?:\[[^\]]*\])?\+?=/;
 var META = /* @__PURE__ */ new Set([";", "&", "|", "<", ">", "(", ")", " ", "	", "\n"]);
 var Parser = class _Parser {
   pos = 0;
+  /** Where each item of the outermost list ends, before its operator. */
+  ends = [];
   pending = [];
   src;
   constructor(src) {
@@ -121,6 +123,7 @@ var Parser = class _Parser {
         continue;
       }
       const pipeline = this.parsePipeline();
+      if (close === null) this.ends.push(this.src.slice(0, this.pos).trimEnd().length);
       this.skipBlank(false);
       let op = null;
       if (this.startsWith("&&")) {
@@ -386,6 +389,15 @@ function parseBash(src) {
   const list = p.parseList(null);
   if (p.pos < src.length) throw new BashParseError("unexpected character", p.pos);
   return list;
+}
+function listEnds(src) {
+  const p = new Parser(src);
+  try {
+    p.parseList(null);
+  } catch {
+    return null;
+  }
+  return p.pos < src.length ? null : p.ends;
 }
 function tryParseBash(src) {
   try {
@@ -1591,6 +1603,131 @@ function newId(prefix = "") {
   return `${prefix}${t}${r}`;
 }
 
+// ../core/src/json-entry.ts
+var isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+function pathOf(root, key) {
+  const parts = key.split(".");
+  if (parts.length === 1 || parts.some((p) => p === "")) return [key];
+  if (isObject(root[parts[0]])) return parts;
+  const keys = Object.keys(root);
+  const flat = keys.length > 0 && !Object.values(root).some(isObject);
+  return flat || keys.some((k) => k.includes(".")) ? [key] : parts;
+}
+function locate(text, path) {
+  let i = 0;
+  const blank = () => {
+    while (/\s/.test(text[i] ?? "")) i++;
+  };
+  const string = () => {
+    const start = i++;
+    while (text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+    i++;
+    return JSON.parse(text.slice(start, i));
+  };
+  const value = (rest) => {
+    blank();
+    let found = null;
+    if (text[i] === '"') string();
+    else if (text[i] === "{") {
+      const span = { open: ++i, close: 0, end: null, first: null };
+      for (blank(); text[i] !== "}"; blank()) {
+        span.first ??= i;
+        const key = string();
+        blank();
+        i++;
+        const inner = value(rest && rest.length > 0 && rest[0] === key ? rest.slice(1) : null);
+        if (inner) found = inner;
+        span.end = i;
+        blank();
+        if (text[i] === ",") i++;
+      }
+      span.close = i++;
+      if (rest?.length === 0) found = span;
+    } else if (text[i] === "[") {
+      i++;
+      for (blank(); text[i] !== "]"; blank()) {
+        value(null);
+        blank();
+        if (text[i] === ",") i++;
+      }
+      i++;
+    } else while (i < text.length && !/[\s,\]}]/.test(text[i])) i++;
+    return found;
+  };
+  return value(path);
+}
+function addJsonEntry(text, key, value) {
+  const body = text.replace(/^\uFEFF/, "");
+  const bom = text.slice(0, text.length - body.length);
+  const root = JSON.parse(body);
+  if (!isObject(root)) throw new Error("it does not hold an object");
+  const path = pathOf(root, key);
+  let at = root;
+  let depth = 0;
+  while (depth < path.length - 1 && Object.hasOwn(at, path[depth])) {
+    const next = at[path[depth]];
+    if (!isObject(next))
+      throw new Error(`"${path.slice(0, depth + 1).join(".")}" is not a section`);
+    at = next;
+    depth++;
+  }
+  if (Object.hasOwn(at, path[depth])) throw new Error(`"${key}" is already there`);
+  const span = locate(body, path.slice(0, depth));
+  const eol = body.includes("\r\n") ? "\r\n" : "\n";
+  const unit = /\n([ \t]+)"/.exec(body)?.[1] ?? "  ";
+  const lead = (pos) => /(?:^|\n)([ \t]*)$/.exec(body.slice(0, pos))?.[1];
+  const memberIndent = span.first === null ? void 0 : lead(span.first);
+  const missing = path.slice(depth);
+  if (span.first !== null && memberIndent === void 0) {
+    const gap = /:\s/.test(body.slice(span.first, span.end)) ? " " : "";
+    const entry2 = missing.reduceRight(
+      (inner, k) => `{${JSON.stringify(k)}:${gap}${inner}}`,
+      JSON.stringify(value)
+    );
+    return `${bom}${body.slice(0, span.end)},${gap}${entry2.slice(1, -1)}${body.slice(span.end)}`;
+  }
+  const own = /(?:^|\n)([ \t]*)[^\n]*$/.exec(body.slice(0, span.open))?.[1] ?? "";
+  const indent = memberIndent ?? own + unit;
+  const lines = missing.map(
+    (k, n) => `${indent}${unit.repeat(n)}${JSON.stringify(k)}: ${n === missing.length - 1 ? JSON.stringify(value) : "{"}`
+  );
+  for (let n = missing.length - 2; n >= 0; n--) lines.push(`${indent}${unit.repeat(n)}}`);
+  const entry = lines.join(eol);
+  if (span.end !== null)
+    return `${bom}${body.slice(0, span.end)},${eol}${entry}${body.slice(span.end)}`;
+  return `${bom}${body.slice(0, span.open)}${eol}${entry}${eol}${own}${body.slice(span.close)}`;
+}
+function addedText(before, after, path = []) {
+  const extra = Object.keys(after).filter((k) => !Object.hasOwn(before, k));
+  if (Object.keys(before).some((k) => !Object.hasOwn(after, k)) || extra.length > 1) return null;
+  const changed = Object.keys(before).filter(
+    (k) => JSON.stringify(before[k]) !== JSON.stringify(after[k])
+  );
+  if (extra.length + changed.length !== 1) return null;
+  const key = extra[0] ?? changed[0];
+  const next = after[key];
+  const here = [...path, key];
+  if (extra.length && typeof next === "string") return [here, next];
+  if (!isObject(next)) return null;
+  const old = extra.length ? {} : before[key];
+  return isObject(old) ? addedText(old, next, here) : null;
+}
+function jsonEntry(before, after) {
+  try {
+    const lf = (s) => s.replace(/\r\n/g, "\n");
+    const from = JSON.parse(before);
+    const to = JSON.parse(after);
+    if (!isObject(from) || !isObject(to)) return null;
+    const added = addedText(from, to);
+    if (!added) return null;
+    const key = added[0].join(".");
+    const value = added[1];
+    return addJsonEntry(lf(before), key, value) === lf(after) ? { key, value } : null;
+  } catch {
+    return null;
+  }
+}
+
 // ../core/src/powershell.ts
 var COMPLEX = /[{}()]|@['"({]|\$\(|^\[|\s\[[A-Za-z]/;
 var HERE = /@(['"])\r?\n[\s\S]*?\r?\n\1@/g;
@@ -1926,6 +2063,7 @@ export {
   findRepoRoot,
   folderAliases,
   parseBash,
+  listEnds,
   tryParseBash,
   allCommands,
   argv,
@@ -1943,6 +2081,8 @@ export {
   sha256,
   shortHash,
   newId,
+  addJsonEntry,
+  jsonEntry,
   parsePowerShell,
   quotePs,
   canonicalPowerShell,

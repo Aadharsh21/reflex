@@ -1,5 +1,6 @@
 import { createRequire as __reflexCreateRequire } from 'node:module'; const require = __reflexCreateRequire(import.meta.url);
 import {
+  addJsonEntry,
   allCommands,
   argv,
   canonicalCommand,
@@ -1035,6 +1036,16 @@ async function runScript(def, opts) {
         () => writeFile(abs(p), next),
         void 0
       );
+    },
+    addJsonEntry: async (p, key, value2) => {
+      const current = await readFile(abs(p), "utf8");
+      let next;
+      try {
+        next = addJsonEntry(current, String(key), String(value2));
+      } catch (err) {
+        throw new Error(`Could not add "${key}" to ${p}: ${err.message}`);
+      }
+      return fsOp(writeEffect(p), `add "${key}" to ${p}`, () => writeFile(abs(p), next), void 0);
     },
     remove: (p) => fsOp(
       writeEffect(p),

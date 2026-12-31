@@ -177,6 +177,8 @@ export interface EditStep {
   name: string;
   path: Template;
   hunks: { old: Template; new: Template; replaceAll: boolean }[];
+  /** The edit adds one text to a JSON file under a key the user typed; `hunks` is then empty. */
+  entry?: { key: Template; value: Template };
 }
 
 /** A step that ran in only some recorded runs runs only when this holds (branch inference). */

@@ -70,12 +70,20 @@ export function explainVerdict(v: Verdict): Explanation {
   const where = v.episodes > 1 ? `run ${first.run}, ` : '';
 
   const start = /^the recorded steps do not replay from the start commit: (.*)$/s.exec(first.text);
-  if (start)
+  if (start) {
+    const outside = /^"(.*)" names (.*), outside the sandbox; it was not run\.$/s.exec(start[1]!);
+    if (outside)
+      return {
+        why: 'Claude used a folder outside this repo, so Reflex could not check the script.',
+        step: `${where}${firstLine(outside[1]!)} (names ${outside[2]})`,
+        fix: 'Ask Claude for the task again and tell it to use only files in this repo. Then type `rfx save`.',
+      };
     return {
       why: 'Reflex could not repeat the recorded steps, so it could not check the script.',
       step: `${where}${firstLine(start[1]!)}`,
-      fix: 'Reflex starts from the last commit before the task, so files you had not committed yet are missing. Commit your work, ask Claude for the task again, then type `rfx save`.',
+      fix: 'Reflex repeats the steps on the last commit before the task. If a step needs a file that was not committed then, commit it first. Ask Claude for the task again, then type `rfx save`.',
     };
+  }
   const opaque = /^the run cannot be reproduced in the sandbox: `(.*)` was replayed/s.exec(
     first.text,
   );

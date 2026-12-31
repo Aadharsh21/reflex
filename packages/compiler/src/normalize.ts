@@ -1,10 +1,12 @@
+import { posix } from 'node:path';
+import { tryParseBash } from '@reflex/core/bash';
 import type { EffectClass } from '@reflex/core/effects';
 import { classifyShell } from '@reflex/core/effects';
 import { sha256 } from '@reflex/core/hash';
 import type { Action, ActionKind, EditHunk, Episode, ResultSummary } from '@reflex/core/ir';
 import { isTruncated, type JournalLine, textOf } from '@reflex/core/journal';
 import { jsonEntry } from '@reflex/core/json-entry';
-import { folderAliases, relativize } from '@reflex/core/paths';
+import { folderAliases, isAbsoluteAny, relativize } from '@reflex/core/paths';
 import { classifyPowerShell } from '@reflex/core/powershell';
 import { withoutAttribution } from './attribution.ts';
 import { type JsonEntry, typedIn } from './generalize.ts';
@@ -197,6 +199,45 @@ export function stripCdToRoot(command: string, roots: string[]): string {
 }
 
 /**
+ * The folder a command ran in, from the repo: null for the repo itself (or when unknown), the
+ * full path when it is outside.
+ */
+function startFolder(cwd: string, root: string): string | null {
+  const roots = new Set(folderAliases(root).map(folderKey));
+  if (cwd === '' || root === '' || folderAliases(cwd).some((f) => roots.has(folderKey(f))))
+    return null;
+  return insideOf(cwd, roots) ?? folderPath(cwd);
+}
+
+/** A folder as one word of a command. */
+function folderWord(folder: string, powershell: boolean): string {
+  if (/^[\w./:@+-]+$/.test(folder) && !folder.startsWith('-')) return folder;
+  return `'${folder.replace(/'/g, powershell ? "''" : "'\\''")}'`;
+}
+
+/**
+ * Claude's shell stays in the folder of the last `cd`, but each step of a script starts at the
+ * repo. A command recorded in a subfolder gets that `cd` in front. A `cd` of its own is joined
+ * with it: `cd ../lib && ls`, run in `src/app`, is `cd src/lib && ls`.
+ */
+function startingIn(folder: string, command: string, powershell: boolean): string {
+  const m = CD_PREFIX.exec(command);
+  const target = (m?.[1] ?? '').replace(/^["']|["']$/g, '');
+  if (/^(?:[A-Za-z]:[\\/]|[\\/~])/.test(target)) return command;
+  if (m && /^[\w./\\ @+][\w./\\ @+-]*$/.test(target)) {
+    const joined = posix.join(folder, folderPath(target)).replace(/\/$/, '');
+    const rest = command.slice(m[0].length);
+    if (joined === '.') return rest;
+    if (!joined.startsWith('..'))
+      return command.replace(m[1]!, () => folderWord(joined, powershell));
+  }
+  // `cd src && a & b` would start only `a` in src.
+  const background = !powershell && tryParseBash(command)?.items.some((i) => i.op === '&');
+  const then = powershell || background ? ';' : ' &&';
+  return `cd ${folderWord(folder, powershell)}${then} ${command}`;
+}
+
+/**
  * The episode with `cd <repo> &&` prefixes removed from its shell commands. Ingest already does
  * this; episodes stored by older versions still carry them, and replaying one in the verifier
  * would run the command in the real repo instead of the sandbox.
@@ -258,7 +299,12 @@ export function replayable(recorded: Episode): Episode {
 }
 
 /** Normalize one tool-call journal line. Returns null for lines that are not tool calls. */
-export function normalizeToolCall(line: JournalLine, root: string, seq: number): Action | null {
+export function normalizeToolCall(
+  line: JournalLine,
+  root: string,
+  seq: number,
+  startedIn = '',
+): Action | null {
   if (line.event !== 'post-tool-use' && line.event !== 'post-tool-use-failure') return null;
   const d = line.data;
   const tool = str(d.tool) ?? 'unknown';
@@ -287,12 +333,18 @@ export function normalizeToolCall(line: JournalLine, root: string, seq: number):
   let args: Record<string, unknown> = {};
   const result = { ...base.result };
 
+  const folder = startFolder(startedIn, root);
+
   switch (tool) {
     case 'Bash':
     case 'PowerShell': {
-      // Only the repo root: the hook's cwd is the shell's folder after the command ran, so after
-      // `cd src && ...` it is src, and that cd must stay.
-      const command = stripCdToRoot(textOf(input.command), [root]);
+      // The hook's cwd is the shell's folder after the command ran, so after `cd src && ...` it
+      // is src, and that cd must stay. Where this command started is `startedIn`.
+      const recorded = textOf(input.command);
+      const command = stripCdToRoot(
+        folder === null ? recorded : startingIn(folder, recorded, tool === 'PowerShell'),
+        [root],
+      );
       const shell = tool === 'PowerShell' ? classifyPowerShell(command) : classifyShell(command);
       kind = 'shell';
       effect = shell.effect;
@@ -356,6 +408,9 @@ export function normalizeToolCall(line: JournalLine, root: string, seq: number):
       effect = 'read';
       args = { ...input };
       if (typeof input.path === 'string') args.path = rel(input.path);
+      // Without a path, or with a relative one, these look from the shell's folder too.
+      if (folder !== null && (typeof input.path !== 'string' || !isAbsoluteAny(input.path)))
+        args.path = posix.join(folder, typeof args.path === 'string' ? args.path : '.');
       break;
     }
     case 'WebFetch':

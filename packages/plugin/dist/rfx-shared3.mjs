@@ -2059,6 +2059,7 @@ function powerShellUsesNetwork(command) {
 
 export {
   toPosix,
+  isAbsoluteAny,
   relativize,
   findRepoRoot,
   folderAliases,

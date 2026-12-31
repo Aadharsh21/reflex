@@ -9,6 +9,7 @@ import {
   classifyShell,
   folderAliases,
   inlineCode,
+  isAbsoluteAny,
   jsonEntry,
   listEnds,
   parseBash,
@@ -1493,6 +1494,9 @@ ${example}`,
   });
 }
 
+// ../compiler/src/normalize.ts
+import { posix } from "node:path";
+
 // ../compiler/src/attribution.ts
 var LINE = [
   "Co-Authored-By:[^<>\\n\"'`\\\\]*<noreply@anthropic\\.com>",
@@ -1647,11 +1651,11 @@ function edited(original, input) {
   );
 }
 function rootRelativeOutput(r, root) {
-  const posix = root.replace(/\\/g, "/").replace(/\/+$/, "");
-  if (posix === "" || posix === "/") return r;
-  let out = r.output.split(`${posix}/`).join("");
+  const posix2 = root.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (posix2 === "" || posix2 === "/") return r;
+  let out = r.output.split(`${posix2}/`).join("");
   const win = root.replace(/\//g, "\\").replace(/\\+$/, "");
-  if (win !== posix) out = out.split(`${win}\\`).join("");
+  if (win !== posix2) out = out.split(`${win}\\`).join("");
   return { ...r, output: out };
 }
 function folderPath(p) {
@@ -1689,6 +1693,31 @@ function stripCdToRoot(command, roots) {
     }
     out = out.slice(m[0].length);
   }
+}
+function startFolder(cwd, root) {
+  const roots = new Set(folderAliases(root).map(folderKey));
+  if (cwd === "" || root === "" || folderAliases(cwd).some((f) => roots.has(folderKey(f))))
+    return null;
+  return insideOf(cwd, roots) ?? folderPath(cwd);
+}
+function folderWord(folder, powershell) {
+  if (/^[\w./:@+-]+$/.test(folder) && !folder.startsWith("-")) return folder;
+  return `'${folder.replace(/'/g, powershell ? "''" : "'\\''")}'`;
+}
+function startingIn(folder, command, powershell) {
+  const m = CD_PREFIX.exec(command);
+  const target2 = (m?.[1] ?? "").replace(/^["']|["']$/g, "");
+  if (/^(?:[A-Za-z]:[\\/]|[\\/~])/.test(target2)) return command;
+  if (m && /^[\w./\\ @+][\w./\\ @+-]*$/.test(target2)) {
+    const joined = posix.join(folder, folderPath(target2)).replace(/\/$/, "");
+    const rest = command.slice(m[0].length);
+    if (joined === ".") return rest;
+    if (!joined.startsWith(".."))
+      return command.replace(m[1], () => folderWord(joined, powershell));
+  }
+  const background = !powershell && tryParseBash(command)?.items.some((i) => i.op === "&");
+  const then = powershell || background ? ";" : " &&";
+  return `cd ${folderWord(folder, powershell)}${then} ${command}`;
 }
 function withoutRootCd(ep) {
   let changed = false;
@@ -1734,7 +1763,7 @@ function replayable(recorded) {
   });
   return changed ? { ...ep, actions } : ep;
 }
-function normalizeToolCall(line, root, seq) {
+function normalizeToolCall(line, root, seq, startedIn = "") {
   if (line.event !== "post-tool-use" && line.event !== "post-tool-use-failure") return null;
   const d = line.data;
   const tool = str(d.tool) ?? "unknown";
@@ -1760,10 +1789,15 @@ function normalizeToolCall(line, root, seq) {
   let effect = "unknown";
   let args = {};
   const result = { ...base.result };
+  const folder = startFolder(startedIn, root);
   switch (tool) {
     case "Bash":
     case "PowerShell": {
-      const command = stripCdToRoot(textOf(input.command), [root]);
+      const recorded = textOf(input.command);
+      const command = stripCdToRoot(
+        folder === null ? recorded : startingIn(folder, recorded, tool === "PowerShell"),
+        [root]
+      );
       const shell = tool === "PowerShell" ? classifyPowerShell(command) : classifyShell(command);
       kind = "shell";
       effect = shell.effect;
@@ -1827,6 +1861,8 @@ function normalizeToolCall(line, root, seq) {
       effect = "read";
       args = { ...input };
       if (typeof input.path === "string") args.path = rel(input.path);
+      if (folder !== null && (typeof input.path !== "string" || !isAbsoluteAny(input.path)))
+        args.path = posix.join(folder, typeof args.path === "string" ? args.path : ".");
       break;
     }
     case "WebFetch":
@@ -1960,6 +1996,7 @@ function segment(lines, opts) {
   let head = null;
   const drafts = [];
   let cur = null;
+  let folder = "";
   const open = (prompt, ts) => {
     const d = {
       prompts: prompt === null ? [] : [prompt],
@@ -1973,6 +2010,8 @@ function segment(lines, opts) {
     return d;
   };
   for (const line of sorted) {
+    const startedIn = folder;
+    folder = line.cwd;
     switch (line.event) {
       case "session-start":
         if (typeof line.data.gitHead === "string") head = line.data.gitHead;
@@ -1994,7 +2033,7 @@ function segment(lines, opts) {
       case "post-tool-use":
       case "post-tool-use-failure":
         cur ??= open(null, line.ts);
-        cur.lines.push(line);
+        cur.lines.push({ line, startedIn });
         cur.endedAt = line.ts;
         break;
       case "stop":
@@ -2010,7 +2049,7 @@ function segment(lines, opts) {
     }
   }
   return drafts.filter((d) => d.prompts.length > 0 || d.lines.length > 0).map((d, index) => {
-    const raw = d.lines.map((l, i) => normalizeToolCall(l, opts.root, i)).filter((a) => a !== null);
+    const raw = d.lines.map((l, i) => normalizeToolCall(l.line, opts.root, i, l.startedIn)).filter((a) => a !== null);
     const actions = prune(raw, { prompts: d.prompts, finalMessage: d.finalMessage });
     const ep = {
       id: `${session}#${index}`,

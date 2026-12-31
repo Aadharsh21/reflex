@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.3 (2026-12-31)
+
+- Tasks where Claude changes folder in one step and relies on it in a later one can be saved. Before, Reflex ran the later step in the main folder and refused to save.
+- When a recorded step cannot be repeated, the advice no longer says that files were not committed when they were. A step that used a folder outside the repo is named as the cause.
+
 ## 1.2.2 (2026-12-31)
 
 - When Claude adds a key to JSON files with the Edit tool, the script takes the key and the text from your request. Before, it could add the recorded key a second time and report success.

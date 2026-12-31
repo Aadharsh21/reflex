@@ -130,7 +130,7 @@ export function isFollowUp(prompt: string, first: string, actionsSoFar: number):
 interface Draft {
   prompts: string[];
   head: string | null;
-  lines: JournalLine[];
+  lines: { line: JournalLine; startedIn: string }[];
   startedAt: number;
   endedAt: number;
   finalMessage?: string;
@@ -165,6 +165,9 @@ export function segment(lines: JournalLine[], opts: SegmentOptions): Episode[] {
   let head: string | null = null;
   const drafts: Draft[] = [];
   let cur: Draft | null = null;
+  // Claude's shell keeps its folder between commands, also into the next request. A line has the
+  // folder after its command, so a command started in the folder of the line before it.
+  let folder = '';
 
   const open = (prompt: string | null, ts: number): Draft => {
     const d: Draft = {
@@ -180,6 +183,8 @@ export function segment(lines: JournalLine[], opts: SegmentOptions): Episode[] {
   };
 
   for (const line of sorted) {
+    const startedIn = folder;
+    folder = line.cwd;
     switch (line.event) {
       case 'session-start':
         if (typeof line.data.gitHead === 'string') head = line.data.gitHead;
@@ -202,7 +207,7 @@ export function segment(lines: JournalLine[], opts: SegmentOptions): Episode[] {
       case 'post-tool-use':
       case 'post-tool-use-failure':
         cur ??= open(null, line.ts);
-        cur.lines.push(line);
+        cur.lines.push({ line, startedIn });
         cur.endedAt = line.ts;
         break;
       case 'stop':
@@ -222,7 +227,7 @@ export function segment(lines: JournalLine[], opts: SegmentOptions): Episode[] {
     .filter((d) => d.prompts.length > 0 || d.lines.length > 0)
     .map((d, index) => {
       const raw = d.lines
-        .map((l, i) => normalizeToolCall(l, opts.root, i))
+        .map((l, i) => normalizeToolCall(l.line, opts.root, i, l.startedIn))
         .filter((a): a is Action => a !== null);
       const actions = prune(raw, { prompts: d.prompts, finalMessage: d.finalMessage });
       const ep: Episode = {

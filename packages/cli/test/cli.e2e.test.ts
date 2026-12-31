@@ -1738,3 +1738,119 @@ export default defineReflex({ name: 'check', description: 'my own checks', run: 
     }
   });
 });
+
+describe('a translation key added with the Edit tool (live runs of 2026-12-31)', () => {
+  const LANGS = {
+    en: ['Home', 'Settings', 'Your cart is empty', 'Check out'],
+    es: ['Inicio', 'Ajustes', 'Tu carrito está vacío', 'Pagar'],
+    fr: ['Accueil', 'Paramètres', 'Votre panier est vide', 'Payer'],
+  };
+  type Lang = keyof typeof LANGS;
+  const file = (l: string) => join(repo.dir, 'src', 'locales', `${l}.json`);
+  const texts = (l: string) => JSON.parse(readFileSync(file(l), 'utf8'));
+  const ask = (key: string, text: string) =>
+    `add a translation key ${key} with the text "${text}" to every language file`;
+
+  function start() {
+    mkdirSync(join(repo.dir, 'src', 'locales'), { recursive: true });
+    for (const [l, [home, settings, empty, checkout]] of Object.entries(LANGS))
+      writeFileSync(
+        file(l),
+        `${JSON.stringify({ nav: { home, settings }, cart: { empty, checkout } }, null, 2)}\n`,
+      );
+    git(repo.dir, 'add', '-A');
+    git(repo.dir, 'commit', '-qm', 'start');
+  }
+
+  /** What Claude did: one Edit per file, after the last entry of the section. */
+  function addByHand(key: string, text: string, order: Lang[], translate = (t: string) => t) {
+    const session = `sess-edit-${tagRuns++}`;
+    const send = (event: string, payload: Record<string, unknown>) =>
+      spawnSync(process.execPath, [HOOK, event], {
+        input: JSON.stringify({ session_id: session, cwd: repo.dir, ...payload }),
+        env: env(),
+      });
+    const [section, leaf] = key.split('.') as ['nav' | 'cart', string];
+    send('user-prompt-submit', { prompt: ask(key, text) });
+    if (section === 'nav')
+      send('post-tool-use', {
+        tool_name: 'Bash',
+        tool_input: { command: `cd "${join(repo.dir, 'src', 'locales')}" && head -c 40 en.json` },
+        tool_response: { stdout: readFileSync(file('en'), 'utf8').slice(0, 40) },
+      });
+    for (const l of order) {
+      const originalFile = readFileSync(file(l), 'utf8');
+      const [last, lastText] = Object.entries(JSON.parse(originalFile)[section]).at(-1)!;
+      const old_string = `    "${last}": "${lastText}"`;
+      const new_string = `${old_string},\n    "${leaf}": ${JSON.stringify(l === 'en' ? text : translate(text))}`;
+      writeFileSync(file(l), originalFile.replace(old_string, new_string));
+      send('post-tool-use', {
+        tool_name: 'Edit',
+        tool_input: { file_path: file(l), old_string, new_string },
+        tool_response: { filePath: file(l), originalFile },
+      });
+    }
+    send('stop', { last_assistant_message: 'Done.' });
+    git(repo.dir, 'commit', '-qam', `add ${key}`);
+  }
+
+  it('saves one run with the key and the text as parameters', () => {
+    start();
+    addByHand('cart.promo', 'Add promo code', ['en', 'es', 'fr']);
+    const saved = rfx(['save', '--no-llm']);
+    expect(saved.code, saved.out + saved.err).toBe(0);
+    // Another section, a key longer than a file extension, and quotes in the text.
+    const text = 'Say \\"hi\\", don\'t wait';
+    const ran = rfx([ask('nav.shipping', text)]);
+    expect(ran.code, ran.out + ran.err).toBe(0);
+    for (const l of Object.keys(LANGS)) {
+      expect(texts(l).nav.shipping).toBe('Say "hi", don\'t wait');
+      expect(texts(l).cart.promo).toBe('Add promo code');
+      expect(readFileSync(file(l), 'utf8').match(/"promo"/g)).toHaveLength(1);
+    }
+    // The same request again changes nothing and says why.
+    const before = readFileSync(file('en'), 'utf8');
+    const again = rfx([ask('nav.shipping', text)]);
+    expect(again.code).not.toBe(0);
+    expect(again.out + again.err).toContain('already there');
+    expect(readFileSync(file('en'), 'utf8')).toBe(before);
+  });
+
+  it('saves two runs that edited other sections, in another order', () => {
+    start();
+    addByHand('cart.promo', 'Add promo code', ['en', 'es', 'fr']);
+    addByHand('nav.orders', 'Your orders', ['en', 'fr', 'es']);
+    const [{ id }] = JSON.parse(rfx(['--json', 'suggest']).out) as [{ id: string }];
+    const accepted = rfx(['accept', id, '--no-llm']);
+    expect(accepted.code, accepted.out + accepted.err).toBe(0);
+    expect(accepted.out).toMatch(/verified 2\/2 episodes/);
+    const ran = rfx([ask('cart.shipping', 'Free shipping')]);
+    expect(ran.code, ran.out + ran.err).toBe(0);
+    for (const l of Object.keys(LANGS)) expect(texts(l).cart.shipping).toBe('Free shipping');
+  });
+
+  it('does not save texts Claude translated itself', () => {
+    start();
+    addByHand('cart.promo', 'Add promo code', ['en', 'es', 'fr'], (t) => `${t} (translated)`);
+    const saved = rfx(['save', '--no-llm']);
+    expect(saved.code).not.toBe(0);
+    expect(saved.out + saved.err).toContain('Claude wrote the text it put in src/locales/es.json');
+  });
+});
+
+it('reports a program that crashes, even when a later command in the step works', () => {
+  mkdirSync(join(repo.dir, 'locales'));
+  writeFileSync(join(repo.dir, 'locales/en.json'), '{}\n');
+  git(repo.dir, 'add', '-A');
+  git(repo.dir, 'commit', '-qm', 'start');
+  const prompt = (key: string) => `set the translation key ${key} with a small program`;
+  shellRun(prompt('cart.promo'), [
+    `node -e "const fs=require('fs');const p='locales/en.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j['cart.promo']=1;fs.writeFileSync(p,JSON.stringify(j))"; git diff --stat`,
+  ]);
+  git(repo.dir, 'commit', '-qam', 'one');
+  const saved = rfx(['save', '--no-llm']);
+  expect(saved.code, saved.out + saved.err).toBe(0);
+  writeFileSync(join(repo.dir, 'locales/en.json'), 'not json');
+  const ran = rfx([prompt('cart.total')]);
+  expect(ran.code, ran.out).not.toBe(0);
+});

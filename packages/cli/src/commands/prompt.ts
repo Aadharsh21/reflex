@@ -428,6 +428,12 @@ export async function resolvePrompt(
     return say(
       `No script matches "${query}". \`rfx list\` shows your scripts. (Claude was not asked; send it without \`rfx\` to ask Claude.)`,
     );
+  if (d.kind === 'fixed') {
+    const named = d.values.map((v) => `"${v}"`).join(' and ');
+    return say(
+      `${d.card.name} fits, but it has no parameter for ${named}: it would do what was recorded instead, so it was not run.\nSend the task without \`rfx\` to have Claude do it. After two runs with different values, Reflex can offer a script that takes both.\nTo run it as recorded: ${usage(d.card, {})}`,
+    );
+  }
   if (d.kind === 'ask') {
     const [first, second] = d.candidates;
     if (

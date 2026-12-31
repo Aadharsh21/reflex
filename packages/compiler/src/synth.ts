@@ -40,6 +40,8 @@ function stepName(name: string, ctx: Ctx): string {
     .join('')}\``;
 }
 
+const IDENTIFIER = /^[A-Za-z_$][\w$]*$/;
+
 function regexLiteral(source: string): string {
   return `/${source.replace(/(^|[^\\])\//g, '$1\\/')}/m`;
 }
@@ -47,7 +49,7 @@ function regexLiteral(source: string): string {
 interface Ctx {
   byId: Map<string, Binding>;
   sourceVar: Map<number, string>;
-  helpers: Set<'pick' | 'bump' | 'next' | 'lines' | 'sortLines' | 'inCode'>;
+  helpers: Set<'pick' | 'bump' | 'next' | 'lines' | 'sortLines' | 'inCode' | 'inJson'>;
   uses: Set<string>;
 }
 
@@ -89,8 +91,30 @@ function expr(id: string, ctx: Ctx): string {
   }
 }
 
+/** Whether a value comes from what the user typed. */
+function typed(id: string, ctx: Ctx): boolean {
+  const b = ctx.byId.get(id);
+  return b?.kind === 'param' || (!!b?.derived && 'of' in b.derived && typed(b.derived.of, ctx));
+}
+
 /** A JS string expression for a template. */
-function jsString(t: Template, ctx: Ctx): string {
+function jsString(t: Template, ctx: Ctx, json = false): string {
+  // Between quotes in a JSON file, a value's own quotes are escaped.
+  if (json && t.some((p) => 'ref' in p)) {
+    let before = '';
+    return `\`${t
+      .map((p) => {
+        if ('lit' in p) {
+          before += p.lit;
+          return escapeTemplate(p.lit);
+        }
+        const quoted = (before.replace(/\\./g, '').match(/"/g) ?? []).length % 2 === 1;
+        if (!quoted || !typed(p.ref, ctx)) return `\${${expr(p.ref, ctx)}}`;
+        ctx.helpers.add('inJson');
+        return `\${inJson(${expr(p.ref, ctx)})}`;
+      })
+      .join('')}\``;
+  }
   if (t.length === 0) return "''";
   if (t.length === 1 && 'ref' in t[0]!) return expr(t[0].ref, ctx);
   if (t.every((p) => 'lit' in p) && !t.some((p) => 'lit' in p && p.lit.includes('\n'))) {
@@ -131,14 +155,10 @@ function extraction(how: Extraction, source: string, what: string, ctx: Ctx): st
     case 'json': {
       const path = how.path
         .map((k) =>
-          typeof k === 'number'
-            ? `[${k}]`
-            : /^[A-Za-z_$][\w$]*$/.test(k)
-              ? `.${k}`
-              : `[${quote(k)}]`,
+          typeof k === 'number' ? `?.[${k}]` : IDENTIFIER.test(k) ? `?.${k}` : `?.[${quote(k)}]`,
         )
-        .join('?.');
-      return `pick(JSON.parse(${source})?${path.startsWith('[') ? '.' : ''}${path}, ${quote(what)})`;
+        .join('');
+      return `pick(JSON.parse(${source})${path}, ${quote(what)})`;
     }
     case 'next':
       ctx.helpers.add('next');
@@ -430,9 +450,19 @@ export function synthesize(plan: ScriptPlan): string {
       case 'edit': {
         ctx.uses.add('fs');
         ctx.uses.add('step');
+        if (s.entry) {
+          body.push(`    await step(${stepName(s.name, ctx)}, () =>`);
+          body.push(
+            `      fs.addJsonEntry(${[s.path, s.entry.key, s.entry.value].map((t) => jsString(t, ctx)).join(', ')}),`,
+          );
+          body.push('    );');
+          break;
+        }
+        const json = s.path.some((p) => 'lit' in p && /\.json$/i.test(p.lit));
+        const text = (t: Template) => jsString(t, ctx, json);
         const hunks = s.hunks.map(
           (h) =>
-            `{ old: ${jsString(h.old, ctx)}, new: ${jsString(h.new, ctx)}${h.replaceAll ? ', replaceAll: true' : ''} }`,
+            `{ old: ${text(h.old)}, new: ${text(h.new)}${h.replaceAll ? ', replaceAll: true' : ''} }`,
         );
         body.push(`    await step(${stepName(s.name, ctx)}, () =>`);
         body.push(`      fs.edit(${jsString(s.path, ctx)}, ${hunks.join(', ')}),`);
@@ -486,6 +516,17 @@ export function synthesize(plan: ScriptPlan): string {
         '/** A value as it is written inside a string of a small program. */',
         'function inCode(value: unknown): string {',
         "  return String(value).replace(/[\\\\'\"]/g, '\\\\$&').replace(/\\n/g, '\\\\n');",
+        '}',
+      ].join('\n'),
+    );
+  }
+  if (ctx.helpers.has('inJson')) {
+    helpers.push(
+      [
+        '',
+        '/** A value as it is written between quotes in a JSON file. */',
+        'function inJson(value: unknown): string {',
+        '  return JSON.stringify(String(value)).slice(1, -1);',
         '}',
       ].join('\n'),
     );

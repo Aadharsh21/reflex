@@ -83,6 +83,8 @@ const META = new Set([';', '&', '|', '<', '>', '(', ')', ' ', '\t', '\n']);
 
 class Parser {
   pos = 0;
+  /** Where each item of the outermost list ends, before its operator. */
+  readonly ends: number[] = [];
   private pending: Redirect[] = [];
 
   private readonly src: string;
@@ -149,6 +151,7 @@ class Parser {
         continue;
       }
       const pipeline = this.parsePipeline();
+      if (close === null) this.ends.push(this.src.slice(0, this.pos).trimEnd().length);
       this.skipBlank(false);
       let op: ListItem['op'] = null;
       if (this.startsWith('&&')) {
@@ -430,6 +433,17 @@ export function parseBash(src: string): CommandList {
   const list = p.parseList(null);
   if (p.pos < src.length) throw new BashParseError('unexpected character', p.pos);
   return list;
+}
+
+/** Where each item of `parseBash(src).items` ends in `src`, or null when it cannot be parsed. */
+export function listEnds(src: string): number[] | null {
+  const p = new Parser(src);
+  try {
+    p.parseList(null);
+  } catch {
+    return null;
+  }
+  return p.pos < src.length ? null : p.ends;
 }
 
 /** Parse, returning null instead of throwing. */

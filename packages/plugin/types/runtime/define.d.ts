@@ -78,6 +78,11 @@ export interface ReflexFs {
     prepend(path: string, content: string): Promise<void>;
     /** Apply exact-text replacements; throws `EditMismatchError` if a target is missing. */
     edit(path: string, ...edits: EditSpec[]): Promise<void>;
+    /**
+     * Add one text to a JSON file under a dotted key (`cart.promo`), keeping the rest of the file as
+     * written. Throws if the key is already there. (Since 1.2.2.)
+     */
+    addJsonEntry(path: string, key: string, value: string): Promise<void>;
     remove(path: string): Promise<void>;
     mkdir(path: string): Promise<void>;
     /** Size, modification time and kind, or `null` if nothing is there. (Since 1.1.0.) */

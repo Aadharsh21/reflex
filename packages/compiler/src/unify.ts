@@ -7,6 +7,7 @@ import {
   applyExtraction,
   buildPlan,
   bumpVersion,
+  type JsonEntry,
   learnExtractions,
   ownWords,
   pathPart,
@@ -529,6 +530,12 @@ function slots(a: Action): { path: string; texts: string[] } {
         texts: [String(a.args.path ?? ''), textOf(a.args.content)],
       };
     case 'edit': {
+      const entry = a.args.entry as JsonEntry | undefined;
+      if (entry)
+        return {
+          path: String(a.args.path ?? ''),
+          texts: [String(a.args.path ?? ''), entry.key, entry.value],
+        };
       const hunks = (a.args.hunks as EditHunk[] | undefined) ?? [];
       return {
         path: String(a.args.path ?? ''),

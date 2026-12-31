@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.2 (2026-12-31)
+
+- When Claude adds a key to JSON files with the Edit tool, the script takes the key and the text from your request. Before, it could add the recorded key a second time and report success.
+- Reflex does not run a script that has no parameter for a value in your request. It names the value instead.
+- Fixed: `rfx accept` stopped with a syntax error when a value came from a nested part of a JSON file.
+- A step stops when its `node`, `python`, `perl` or `sed` command fails. Before, a later command in the same step could hide it.
+- Tasks where Claude first went to a folder by its full path (`cd /c/work/repo/src && ...`) can be saved.
+- Dotted names such as `cart.shipping` are read as values, so they no longer lead to "Not sure which script you mean".
+- Quotes inside a quoted value (`"Say \"hi\""`) are kept.
+
 ## 1.2.1 (2026-12-30)
 
 - Tasks that edit files with a small program (`node -e`, `python3 -c`, or either with a heredoc) can be saved, such as adding a translation key to every language file. The program must only work on local files; anything else still asks first.

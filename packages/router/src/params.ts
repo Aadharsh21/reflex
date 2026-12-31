@@ -1,6 +1,6 @@
 import { STOP_WORDS } from '@reflex/core/words';
 import type { ParamCard, ScriptCard } from './card.ts';
-import { rawTokens } from './match.ts';
+import { QUOTED, rawTokens } from './match.ts';
 
 /**
  * Deterministic parameter extraction from a prompt, in order of trust:
@@ -21,7 +21,8 @@ export interface Extraction {
 
 const VERSION = /^v?\d+(\.\d+){1,3}([-+][\w.]+)?$/i;
 const NUMBER = /^-?\d+(\.\d+)?(px|ms|s|kb|mb|gb|%)?$/i;
-const PATH = /^(\.{0,2}\/|~\/|[a-z]:\\)?[\w.-]+([/\\][\w.@-]+)+\/?$|^[\w-]+\.[a-z0-9]{1,5}$/i;
+const PATH =
+  /^(\.{0,2}\/|~\/|[a-z]:\\)?[\w.-]+([/\\][\w.@-]+)+\/?$|^[\w-]+\.[a-z0-9]{1,5}$|^[a-z_][\w-]*(\.[a-z_][\w-]*)+$/i;
 const URL_RE = /^https?:\/\/\S+$/i;
 
 type Shape = 'version' | 'number' | 'path' | 'url' | 'word';
@@ -54,8 +55,8 @@ function fits(p: ParamCard, v: string, example?: unknown): boolean {
 /** Quoted spans ("Release notes for June") count as one token. */
 function tokensWithQuotes(text: string): { tokens: string[]; quoted: string[] } {
   const quoted: string[] = [];
-  const masked = text.replace(/"([^"]+)"|'([^']{2,})'|`([^`]+)`/g, (_, a, b, c) => {
-    quoted.push(a ?? b ?? c);
+  const masked = text.replace(QUOTED, (_, e, a, b, c) => {
+    quoted.push(e !== undefined ? e.replace(/\\"/g, '"') : (a ?? b ?? c));
     return ` \u0000${quoted.length - 1} `;
   });
   const tokens = rawTokens(masked).map((t) =>
@@ -255,14 +256,19 @@ export function extractParams(text: string, card: ScriptCard): Extraction {
     fromTemplate(tokens, used, ex, card, out);
   }
 
-  // 5. shapes and quotes for what is still missing
+  // 5. shapes and quotes for what is still missing. A word of the recorded prompts that was no
+  // value there ("... to .env.example and to the table in README.md") is not one here either.
+  const recorded = new Set(card.examples.flatMap((e) => Object.values(e.params).map(String)));
+  const wording = new Set(
+    card.examples.flatMap((e) => tokensWithQuotes(e.prompt).tokens).filter((t) => !recorded.has(t)),
+  );
   for (const p of card.params) {
     if (p.name in out.params) continue;
     const example = card.examples.map((e) => e.params[p.name]).find((v) => v !== undefined);
     const shape =
       typeof example === 'string' ? shapeOf(example) : p.type === 'number' ? 'number' : 'word';
     if (shape !== 'word') {
-      const hits = tokens.filter((t, i) => !used.has(i) && shapeOf(t) === shape);
+      const hits = tokens.filter((t, i) => !used.has(i) && !wording.has(t) && shapeOf(t) === shape);
       if (new Set(hits).size === 1) {
         out.params[p.name] = coerce(p, hits[0]!);
         out.sources[p.name] = 'shape';

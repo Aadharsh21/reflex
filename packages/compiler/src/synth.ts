@@ -143,7 +143,10 @@ function shTemplate(t: Template, ctx: Ctx, tag = 'sh'): string {
   return `${tag}\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${${value(p)}}`)).join('')}\``;
 }
 
-type PlaceKind = CodePlace extends infer P ? (P extends `${infer K}:${string}` ? K : P) : never;
+type PlaceKind = Exclude<
+  CodePlace extends infer P ? (P extends `${infer K}:${string}` ? K : P) : never,
+  'json'
+>;
 
 /**
  * How a value is written into the code of a small program (`node -e`, `sed`), for each
@@ -258,7 +261,7 @@ export const IN_CODE: Record<
     doc: 'A value in a sed pattern that ends with `end`, which it cannot end.',
     end: true,
     body: [
-      String.raw`return String(value).replace(/\\[^\n]|[\s\S]/g, (c) =>`,
+      String.raw`return String(value).replace(/\\[.*[\]^$/]|[\s\S]/g, (c) =>`,
       String.raw`  c === '\n' ? '\\n' : c === end || /^[\\[*]$/.test(c) ? ${'`\\\\${c}`'} : c,`,
       ');',
     ],
@@ -279,9 +282,13 @@ export const IN_CODE: Record<
 };
 
 function inCode(ref: string, place: CodePlace, ctx: Ctx): string {
-  const [kind, end] = place.split(/:(.+)/) as [PlaceKind, string?];
+  const [kind, end] = place.replace(/^json:/, '').split(/:(.+)/) as [PlaceKind, string?];
   ctx.helpers.add(kind);
-  return `${IN_CODE[kind].name}(${expr(ref, ctx)}${end ? `, ${quote(end)}` : ''})`;
+  // A value from a file or an output has its JSON escapes already.
+  const json = place.startsWith('json:') && typed(ref, ctx);
+  if (json) ctx.helpers.add('inJson');
+  const value = json ? `inJson(${expr(ref, ctx)})` : expr(ref, ctx);
+  return `${IN_CODE[kind].name}(${value}${end ? `, ${quote(end)}` : ''})`;
 }
 
 function extraction(how: Extraction, source: string, what: string, ctx: Ctx): string {

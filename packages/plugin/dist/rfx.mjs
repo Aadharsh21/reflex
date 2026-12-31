@@ -1313,7 +1313,7 @@ function readTranscriptUsage(file) {
 }
 
 // src/env.ts
-var VERSION2 = true ? "1.2.3" : "1.0.0-dev";
+var VERSION2 = true ? "1.2.4" : "1.0.0-dev";
 function distFile(name) {
   const sibling = fileURLToPath2(new URL(`./${name}`, import.meta.url));
   if (existsSync4(sibling)) return sibling;

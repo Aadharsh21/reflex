@@ -1202,8 +1202,9 @@ const AWK_TEXT = /^[\p{L}\p{N}_ .:,@#%=/+~!?^-]*$/u;
 /**
  * The arguments of a command that are programs themselves (`node -e`, `python3 -c`, `sed`,
  * `awk`), also behind `xargs` or `find -exec`, each with what tells the places of values in it.
+ * `command` is the whole command, which may name the files elsewhere (`for f in *.json`).
  */
-function programWords(args: string[]): Map<number, Places> {
+function programWords(args: string[], command: string): Map<number, Places> {
   const out = new Map<number, Places>();
   const code = inlineCode(args);
   if (code && code.index >= 0)
@@ -1213,13 +1214,18 @@ function programWords(args: string[]): Map<number, Places> {
     if (!name) return;
     const rest = args.slice(i + 1);
     if (name.endsWith('sed'))
-      for (const { index, from } of sedWords(rest) ?? [])
+      for (const { index, from } of sedWords(rest) ?? []) {
+        const json =
+          /\.json\b/.test(command) &&
+          !rest.slice(index + 1).some((w) => /\.(?!json$)[a-z]\w*$/i.test(w));
         out.set(i + 1 + index, (text, ranges) =>
           sedPlaces(
             text.slice(from),
             ranges.map((r) => ({ start: r.start - from, end: r.end - from })),
+            json,
           ),
         );
+      }
     else
       for (const at of awkWords(rest))
         out.set(i + 1 + at, (text, ranges) =>
@@ -1296,7 +1302,10 @@ function powerShellTemplate(command: string, bindings: Binding[]): Template {
   );
   const programs = new Map<PsWord, Places>();
   for (const c of list.items.flatMap((i) => i.commands))
-    for (const [i, places] of programWords(c.words.map((w) => w.value)))
+    for (const [i, places] of programWords(
+      c.words.map((w) => w.value),
+      command,
+    ))
       programs.set(c.words[i]!, places);
   const split = (w: PsWord): Template => {
     const places = programs.get(w);
@@ -1518,7 +1527,7 @@ export function shellTemplate(
   );
   const programs = new Map<unknown, Places>();
   for (const c of allCommands(list))
-    for (const [i, places] of programWords(argv(c))) programs.set(c.words[i], places);
+    for (const [i, places] of programWords(argv(c), command)) programs.set(c.words[i], places);
   for (const w of words) {
     // `"locales/$l.json ..."`: the shell fills in `$l`, so the text around a value keeps its
     // double quotes and the value goes between them.

@@ -67,6 +67,19 @@ describe('where a value stands in a sed script', () => {
     ['VAL', null],
     ['sxVALxbx', null],
   ])('%s', (script, expected) => expect(place(script)).toBe(expected));
+  it.each([
+    ['s/"a": "b"/"a": "VAL"/', 'json:sedReplacement:/'],
+    ['s/"VAL": "b"/x/', 'json:sedPattern:/'],
+    ['1a\\  "VAL": "x",', 'json:sedText'],
+    ['s/{}/{\\n  "a": "x",\\n  "VAL": 1}/', 'json:sedReplacement:/'],
+    ['s/\\("a": "\\)[^"]*/\\1VAL/', 'json:sedReplacement:/'],
+    ['s/("a": *")[^"]*(")/\\1VAL\\2/', 'json:sedReplacement:/'],
+    ['s/("a": )("[^"]*")/\\1VAL/', 'sedReplacement:/'],
+    ['s/"a": 1/"a": VAL/', 'sedReplacement:/'],
+  ])('in a JSON file: %s', (script, expected) => {
+    const start = script.indexOf('VAL');
+    expect(sedPlaces(script, [{ start, end: start + 3 }], true)[0]).toBe(expected);
+  });
   it('takes a whole line number only', () => {
     expect(place('12d', '12')).toBe('number');
     expect(place('12d', '1')).toBe(null);

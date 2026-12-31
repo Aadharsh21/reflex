@@ -24,6 +24,7 @@ While testing this, the `sed` rule turned out to miss GNU sed's `e` command (`1e
 - PowerShell commands with `node -e` go through the same functions. Before, their values were not escaped for the program.
 - `sed` scripts are read in full (`core/src/sed.ts`). One that runs a program, comes from a file or cannot be read is `unknown`, so it asks first.
 - The same reading says where a value stands in a `sed` script: in a pattern, in new text, in added lines, in a file name or as a line number. It is escaped for that place, with the sign that ends it. After a backslash, in `y` and in labels it stays as recorded.
+- When a `sed` command changes JSON files, a value the user typed that stands between double quotes is escaped for JSON first, then for `sed` (added in 1.2.4). `\1` counts as the text its group matches, so `s/("title": ")[^"]*/\1New/` is seen as quoted.
 - `awk` programs are not read in detail. A value there may only have letters, digits and signs that cannot end a text or write a file; anything else stops the run.
 - When a difference between runs has no safe place, the runs are also tried one by one, as they already were when Claude had to judge a value.
 - A folder parameter (`src/locales`) no longer takes a dotted key (`cart.shipping`) from the request.
@@ -34,3 +35,4 @@ While testing this, the `sed` rule turned out to miss GNU sed's `e` command (`1e
 - A key in a section that no file has yet still fails when the recorded program did not make sections.
 - `perl -e`, `ruby -e`, `sh -c` and the like are not covered. They ask before every run, as before. In a `jq` filter a value can change what the filter gives, but `jq` cannot write files or run programs.
 - A value in a `sed` pattern keeps `.`, `^` and `$` as they are, so `cart.promo` also matches `cart-promo`, as in the recorded command.
+- Quotes are only counted inside the `sed` command. When it replaces a mark that stands between quotes in the file itself (`s/PLACEHOLDER/New/`), a text with double quotes still breaks the JSON file.

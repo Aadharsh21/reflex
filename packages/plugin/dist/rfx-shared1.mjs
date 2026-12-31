@@ -1159,7 +1159,7 @@ function quotePsDouble(value) {
   return `"${value.replace(/[`"$]/g, "`$&")}"`;
 }
 var AWK_TEXT = /^[\p{L}\p{N}_ .:,@#%=/+~!?^-]*$/u;
-function programWords(args) {
+function programWords(args, command) {
   const out = /* @__PURE__ */ new Map();
   const code = inlineCode(args);
   if (code && code.index >= 0)
@@ -1169,14 +1169,17 @@ function programWords(args) {
     if (!name) return;
     const rest = args.slice(i + 1);
     if (name.endsWith("sed"))
-      for (const { index, from } of sedWords(rest) ?? [])
+      for (const { index, from } of sedWords(rest) ?? []) {
+        const json = /\.json\b/.test(command) && !rest.slice(index + 1).some((w) => /\.(?!json$)[a-z]\w*$/i.test(w));
         out.set(
           i + 1 + index,
           (text, ranges) => sedPlaces(
             text.slice(from),
-            ranges.map((r) => ({ start: r.start - from, end: r.end - from }))
+            ranges.map((r) => ({ start: r.start - from, end: r.end - from })),
+            json
           )
         );
+      }
     else
       for (const at of awkWords(rest))
         out.set(
@@ -1241,7 +1244,10 @@ function powerShellTemplate(command, bindings) {
   );
   const programs = /* @__PURE__ */ new Map();
   for (const c of list.items.flatMap((i) => i.commands))
-    for (const [i, places] of programWords(c.words.map((w) => w.value)))
+    for (const [i, places] of programWords(
+      c.words.map((w) => w.value),
+      command
+    ))
       programs.set(c.words[i], places);
   const split = (w) => {
     const places = programs.get(w);
@@ -1416,7 +1422,7 @@ function shellTemplate(command, bindings, shell = "bash") {
   );
   const programs = /* @__PURE__ */ new Map();
   for (const c of allCommands(list))
-    for (const [i, places] of programWords(argv(c))) programs.set(c.words[i], places);
+    for (const [i, places] of programWords(argv(c), command)) programs.set(c.words[i], places);
   for (const w of words3) {
     const filledIn = w.expands;
     if (filledIn && (w.substitutions.length > 0 || !/^"(?:[^"\\]|\\[\s\S])*"$/.test(w.text)))
@@ -2586,7 +2592,7 @@ var IN_CODE = {
     doc: "A value in a sed pattern that ends with `end`, which it cannot end.",
     end: true,
     body: [
-      String.raw`return String(value).replace(/\\[^\n]|[\s\S]/g, (c) =>`,
+      String.raw`return String(value).replace(/\\[.*[\]^$/]|[\s\S]/g, (c) =>`,
       String.raw`  c === '\n' ? '\\n' : c === end || /^[\\[*]$/.test(c) ? ${"`\\\\${c}`"} : c,`,
       ");"
     ]
@@ -2606,9 +2612,12 @@ var IN_CODE = {
   }
 };
 function inCode(ref, place, ctx) {
-  const [kind, end] = place.split(/:(.+)/);
+  const [kind, end] = place.replace(/^json:/, "").split(/:(.+)/);
   ctx.helpers.add(kind);
-  return `${IN_CODE[kind].name}(${expr(ref, ctx)}${end ? `, ${quote(end)}` : ""})`;
+  const json = place.startsWith("json:") && typed(ref, ctx);
+  if (json) ctx.helpers.add("inJson");
+  const value = json ? `inJson(${expr(ref, ctx)})` : expr(ref, ctx);
+  return `${IN_CODE[kind].name}(${value}${end ? `, ${quote(end)}` : ""})`;
 }
 function extraction(how, source, what, ctx) {
   ctx.helpers.add("pick");

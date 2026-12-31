@@ -1,8 +1,10 @@
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: this file writes TypeScript source that contains template literals
+
 import { classifyShell } from '@reflex/core/effects';
+import type { CodePlace } from '@reflex/core/inline-code';
 import { classifyPowerShell } from '@reflex/core/powershell';
 import { PATH_PARTS, substitute } from './generalize.ts';
-import type { Binding, Extraction, ScriptPlan, StepPlan, Template } from './plan.ts';
+import type { Binding, Extraction, Part, ScriptPlan, StepPlan, Template } from './plan.ts';
 
 /**
  * Deterministic code generation: a ScriptPlan becomes one readable TypeScript file against the
@@ -49,7 +51,7 @@ function regexLiteral(source: string): string {
 interface Ctx {
   byId: Map<string, Binding>;
   sourceVar: Map<number, string>;
-  helpers: Set<'pick' | 'bump' | 'next' | 'lines' | 'sortLines' | 'inCode' | 'inJson'>;
+  helpers: Set<'pick' | 'bump' | 'next' | 'lines' | 'sortLines' | 'inJson' | CodePlace>;
   uses: Set<string>;
 }
 
@@ -125,24 +127,108 @@ function jsString(t: Template, ctx: Ctx, json = false): string {
 
 /** An `sh` or `ps` tagged template: literal parts are shell source, references are quoted. */
 function shTemplate(t: Template, ctx: Ctx, tag = 'sh'): string {
+  const value = (p: Exclude<Part, { lit: string }>) =>
+    p.code ? inCode(p.ref, p.code, ctx) : expr(p.ref, ctx);
   // Values in a quoted heredoc body go in as plain text: the whole command is built here.
   if (t.some((p) => 'raw' in p && p.raw))
     return `${tag}.raw(\`${t
       .map((p) =>
         'lit' in p
           ? escapeTemplate(p.lit)
-          : 'quote' in p && p.quote === "'"
-            ? `\${String(${expr(p.ref, ctx)}).replace(/['\\u2018-\\u201b]/g, '$&$&')}`
-            : `\${${'code' in p && p.code ? inCode(p.ref, ctx) : `String(${expr(p.ref, ctx)})`}}`,
+          : p.quote === "'"
+            ? `\${String(${value(p)}).replace(/['\\u2018-\\u201b]/g, '$&$&')}`
+            : `\${${p.code ? value(p) : `String(${value(p)})`}}`,
       )
       .join('')}\`)`;
-  return `${tag}\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${${p.code ? inCode(p.ref, ctx) : expr(p.ref, ctx)}}`)).join('')}\``;
+  return `${tag}\`${t.map((p) => ('lit' in p ? escapeTemplate(p.lit) : `\${${value(p)}}`)).join('')}\``;
 }
 
-/** A value inside code: `Don't` must not end the string it is written in. */
-function inCode(ref: string, ctx: Ctx): string {
-  ctx.helpers.add('inCode');
-  return `inCode(${expr(ref, ctx)})`;
+/**
+ * How a value is written into the code of a small program (`node -e`, `python3 -c`), for each
+ * place it can stand in, so that it cannot end the text around it or become code.
+ */
+export const IN_CODE: Record<CodePlace, { name: string; doc: string; body: string[] }> = {
+  string: {
+    name: 'inCode',
+    doc: 'A value as it is written inside a string of a small program.',
+    body: [
+      String.raw`return String(value).replace(/[\\'"]/g, '\\$&').replace(/\n/g, '\\n').replace(/\r/g, '\\r');`,
+    ],
+  },
+  template: {
+    name: 'inTemplate',
+    doc: 'A value as it is written between backquotes in JavaScript.',
+    body: [String.raw`return String(value).replace(/[\\${'`'}$]/g, '\\$&');`],
+  },
+  format: {
+    name: 'inFormat',
+    doc: 'A value as it is written inside a Python f-string.',
+    body: [
+      String.raw`return String(value).replace(/[\\'"]/g, '\\$&').replace(/[{}]/g, '$&$&').replace(/\n/g, '\\n').replace(/\r/g, '\\r');`,
+    ],
+  },
+  comment: {
+    name: 'inComment',
+    doc: 'A value as it is written in a comment, which it cannot end.',
+    body: [String.raw`return String(value).replace(/[\r\n\u2028\u2029]|\*\//g, ' ');`],
+  },
+  member: {
+    name: 'asMember',
+    doc: 'A dotted key as code: `.cart.promo`, or `["free-shipping"]` for what is not a name.',
+    body: [
+      "const keys = String(value).split('.');",
+      "if (keys.includes('')) throw new Error(`Cannot use ${JSON.stringify(value)} as a key in the program`);",
+      String.raw`return keys.map((k) => (/^[A-Za-z_$][\w$]*$/.test(k) ? ${'`.${k}`'} : ${'`[${JSON.stringify(k)}]`'})).join('');`,
+    ],
+  },
+  key: {
+    name: 'asKey',
+    doc: 'A key of an object as code, in quotes when it is not a name.',
+    body: [
+      String.raw`return /^[A-Za-z_$][\w$]*$/.test(String(value)) ? String(value) : JSON.stringify(String(value));`,
+    ],
+  },
+  name: {
+    name: 'asName',
+    doc: 'A name in a small program. Anything else would be code, so it stops the run.',
+    body: [
+      String.raw`if (!/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(String(value)))`,
+      '  throw new Error(`Cannot use ${JSON.stringify(value)} as a name in the program`);',
+      'return String(value);',
+    ],
+  },
+  part: {
+    name: 'inName',
+    doc: 'A piece of a name in a small program. Anything else would be code, so it stops the run.',
+    body: [
+      String.raw`if (!/^[\w$]+$/.test(String(value)))`,
+      '  throw new Error(`Cannot use ${JSON.stringify(value)} in a name in the program`);',
+      'return String(value);',
+    ],
+  },
+  number: {
+    name: 'asNumber',
+    doc: 'A number in a small program. Anything else would be code, so it stops the run.',
+    body: [
+      String.raw`if (!/^\d+(?:\.\d+)?$/.test(String(value)))`,
+      '  throw new Error(`Cannot use ${JSON.stringify(value)} as a number in the program`);',
+      'return String(value);',
+    ],
+  },
+  plain: {
+    name: 'asPlain',
+    doc: 'Text without signs that mean something in a pattern or a raw string.',
+    body: [
+      String.raw`if (!/^[\p{L}\p{N}_ :,@#%=<>&;~!-]*$/u.test(String(value)))`,
+      '  throw new Error(`Cannot use ${JSON.stringify(value)} in the text of the program`);',
+      'return String(value);',
+    ],
+  },
+};
+
+function inCode(ref: string, place: CodePlace, ctx: Ctx): string {
+  ctx.helpers.add(place);
+  return `${IN_CODE[place].name}(${expr(ref, ctx)})`;
 }
 
 function extraction(how: Extraction, source: string, what: string, ctx: Ctx): string {
@@ -509,13 +595,14 @@ export function synthesize(plan: ScriptPlan): string {
       ].join('\n'),
     );
   }
-  if (ctx.helpers.has('inCode')) {
+  for (const [place, { name, doc, body }] of Object.entries(IN_CODE)) {
+    if (!ctx.helpers.has(place as CodePlace)) continue;
     helpers.push(
       [
         '',
-        '/** A value as it is written inside a string of a small program. */',
-        'function inCode(value: unknown): string {',
-        "  return String(value).replace(/[\\\\'\"]/g, '\\\\$&').replace(/\\n/g, '\\\\n');",
+        `/** ${doc} */`,
+        `function ${name}(value: unknown): string {`,
+        ...body.map((l) => `  ${l}`),
         '}',
       ].join('\n'),
     );

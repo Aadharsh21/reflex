@@ -491,9 +491,12 @@ function coerce(p, v) {
 function fits(p, v, example) {
   if (p.type === "number") return NUMBER.test(v);
   if (p.type === "enum") return (p.values ?? []).includes(v.toLowerCase());
-  if (typeof example === "string" && shapeOf(example) !== "word")
-    return shapeOf(v) === shapeOf(example);
+  if (typeof example === "string" && shapeOf(example) !== "word") return sameShape(v, example);
   return true;
+}
+function sameShape(v, example) {
+  const folder = (s) => !/[^/\\]\.[^/\\]*$/.test(s);
+  return shapeOf(v) === shapeOf(example) && !(folder(example) && !folder(v));
 }
 function tokensWithQuotes(text) {
   const quoted = [];
@@ -668,7 +671,9 @@ function extractParams(text, card) {
     const example = card.examples.map((e) => e.params[p.name]).find((v) => v !== void 0);
     const shape = typeof example === "string" ? shapeOf(example) : p.type === "number" ? "number" : "word";
     if (shape !== "word") {
-      const hits = tokens.filter((t, i) => !used.has(i) && !wording.has(t) && shapeOf(t) === shape);
+      const hits = tokens.filter(
+        (t, i) => !used.has(i) && !wording.has(t) && (typeof example === "string" ? sameShape(t, example) : shapeOf(t) === shape)
+      );
       if (new Set(hits).size === 1) {
         out.params[p.name] = coerce(p, hits[0]);
         out.sources[p.name] = "shape";
@@ -4561,6 +4566,10 @@ var PRECONDITION = [
   ],
   [/no space left on device|ENOSPC|disk quota/i, "Free some disk space, then resume."],
   [/needs confirmation|confirmationrequired/i, "Confirm the external step (`--yes`), then resume."],
+  [
+    /Cannot use ".*" (?:as a|in) .*the program/,
+    "The script writes this value into a small program, where only a plain name or number fits. Use another value, or ask Claude for this one without `rfx`."
+  ],
   [/budget/i, "Raise REFLEX_HOLE_BUDGET_USD if this run really needs more AI calls."]
 ];
 var DRIFT = [

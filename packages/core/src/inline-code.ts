@@ -79,10 +79,23 @@ function unescaped(s: string): string {
   );
 }
 
-/** Tokens of the code, or null when it holds something this reader does not take. */
-function tokenize(src: string, language: Language): Token[] | null {
+/** Where a piece of the code stands. `raw`: a string whose escapes this reader does not track. */
+interface Span {
+  kind: Token['kind'] | 'template' | 'format' | 'raw' | 'comment';
+  start: number;
+  end: number;
+  value: string;
+}
+
+/**
+ * Tokens of the code, or null when it holds something this reader does not take. With `spans`,
+ * also where each piece is; `base` is where `src` starts in the whole code.
+ */
+function tokenize(src: string, language: Language, spans?: Span[], base = 0): Token[] | null {
   const js = language === 'node';
   const out: Token[] = [];
+  const span = (kind: Span['kind'], start: number, end: number) =>
+    spans?.push({ kind, start: base + start, end: base + end, value: src.slice(start, end) });
   let i = 0;
   /** End of the `{...}` that opens just before `from`: the code between is read as usual. */
   const holeEnd = (text: string, from: number): number => {
@@ -99,8 +112,9 @@ function tokenize(src: string, language: Language): Token[] | null {
     return -1;
   };
   /** Text with code in it: a template literal (`${x}`) or an f-string (`{x}`). */
-  const interpolated = (body: string): boolean => {
+  const interpolated = (body: string, at: number, kind: Span['kind']): boolean => {
     let text = '';
+    let from = 0;
     const flush = () => {
       if (text) out.push({ kind: 'string', value: unescaped(text) });
       text = '';
@@ -115,14 +129,22 @@ function tokenize(src: string, language: Language): Token[] | null {
       } else if (js ? body.startsWith('${', k) : body[k] === '{') {
         const start = k + (js ? 2 : 1);
         const end = holeEnd(body, start);
-        const inner = end === -1 ? null : tokenize(body.slice(start, end), language);
+        // Strings inside an f-string cannot always hold a backslash.
+        const inside: Span[] | undefined = spans && [];
+        const inner =
+          end === -1 ? null : tokenize(body.slice(start, end), language, inside, base + at + start);
         if (!inner) return false;
+        for (const s of inside ?? [])
+          spans!.push(!js && s.kind === 'string' ? { ...s, kind: 'raw' } : s);
+        span(kind, at + from, at + k);
+        from = end + 1;
         flush();
         out.push({ kind: 'punct', value: '+' }, ...inner, { kind: 'punct', value: '+' });
         k = end;
       } else text += body[k];
     }
     flush();
+    span(kind, at + from, at + body.length);
     out.push({ kind: 'punct', value: ')' });
     return true;
   };
@@ -132,6 +154,7 @@ function tokenize(src: string, language: Language): Token[] | null {
       rest,
     );
     if (skip) {
+      if (/^[#/]/.test(skip[0])) span('comment', i, i + skip[0].length);
       i += skip[0].length;
       continue;
     }
@@ -146,9 +169,13 @@ function tokenize(src: string, language: Language): Token[] | null {
         }
         if (end >= src.length) return null;
         const body = src.slice(i + open.length, end);
+        const raw = /[rb]/i.test(prefix);
         if (/f/i.test(prefix)) {
-          if (!interpolated(body)) return null;
-        } else out.push({ kind: 'string', value: /r/i.test(prefix) ? body : unescaped(body) });
+          if (!interpolated(body, i + open.length, raw ? 'raw' : 'format')) return null;
+        } else {
+          out.push({ kind: 'string', value: /r/i.test(prefix) ? body : unescaped(body) });
+          span(raw ? 'raw' : 'string', i + open.length, end);
+        }
         i = end + q.length;
         continue;
       }
@@ -156,6 +183,7 @@ function tokenize(src: string, language: Language): Token[] | null {
       const m = /^(['"])((?:\\[\s\S]|(?!\1)[^\\\n])*)\1/.exec(rest);
       if (!m) return null;
       out.push({ kind: 'string', value: unescaped(m[2]!) });
+      span('string', i + 1, i + m[0].length - 1);
       i += m[0].length;
       continue;
     } else if (rest[0] === '`') {
@@ -168,7 +196,13 @@ function tokenize(src: string, language: Language): Token[] | null {
           end = close + 1;
         } else end++;
       }
-      if (end >= src.length || !interpolated(src.slice(i + 1, end))) return null;
+      // A tag (`String.raw`) reads the text before its escapes are undone.
+      const tagged = out.at(-1)?.kind === 'name' && !BEFORE_REGEX.has(out.at(-1)!.value);
+      if (
+        end >= src.length ||
+        !interpolated(src.slice(i + 1, end), i + 1, tagged ? 'raw' : 'template')
+      )
+        return null;
       i = end + 1;
       continue;
     } else if (rest[0] === '/') {
@@ -182,6 +216,7 @@ function tokenize(src: string, language: Language): Token[] | null {
         const m = /^\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/.exec(rest);
         if (!m) return null;
         out.push({ kind: 'regex', value: m[0] });
+        span('regex', i, i + m[0].length);
         i += m[0].length;
         continue;
       }
@@ -197,7 +232,9 @@ function tokenize(src: string, language: Language): Token[] | null {
       if (!p) return null;
       out.push({ kind: 'punct', value: p[0] });
     }
-    i += (name ?? num ?? [out.at(-1)!.value])[0]!.length;
+    const length = (name ?? num ?? [out.at(-1)!.value])[0]!.length;
+    span(out.at(-1)!.kind, i, i + length);
+    i += length;
   }
   return out;
 }
@@ -326,6 +363,72 @@ export function readCode(src: string, language: Language): CodeReading | null {
   if (!tokens) return null;
   return language === 'node' ? readNode(tokens) : readPython(tokens, src);
 }
+
+/**
+ * What a piece of code is, which decides how another value can take its place and stay a value:
+ * - `string`, `template`, `format` (an f-string): text between quotes, each with its own escapes;
+ * - `comment`;
+ * - `member`: `cart.promo` in `json.cart.promo`, dot included. Any text can be written there;
+ * - `key`: `promo` in `{ promo: 1 }`. Any text can be written there too;
+ * - `name`, `part`: a (dotted) name anywhere else, or a piece of one;
+ * - `number`;
+ * - `plain`: inside text whose escapes are not tracked, so only letters, digits and the like.
+ */
+export type CodePlace =
+  | 'string'
+  | 'template'
+  | 'format'
+  | 'comment'
+  | 'member'
+  | 'key'
+  | 'name'
+  | 'part'
+  | 'number'
+  | 'plain';
+
+/** The place of each `[start, end)` range of the code; null where a value would not be safe. */
+export function codePlaces(
+  src: string,
+  language: Language,
+  ranges: { start: number; end: number }[],
+): (CodePlace | null)[] {
+  const spans: Span[] = [];
+  if (!tokenize(src, language, spans)) return ranges.map(() => null);
+  return ranges.map(({ start, end }) => {
+    const text = spans.find(
+      (s) => s.start <= start && end <= s.end && !['name', 'number', 'punct'].includes(s.kind),
+    );
+    if (text) {
+      if (text.kind !== 'regex' && text.kind !== 'raw') return text.kind as CodePlace;
+      return PLAIN.test(src.slice(start, end)) ? 'plain' : null;
+    }
+    const code = spans
+      .filter((s) => s.kind === 'name' || s.kind === 'number' || s.kind === 'punct')
+      .sort((a, b) => a.start - b.start);
+    const first = code.findIndex((s) => s.end > start);
+    const last = code.findLastIndex((s) => s.start < end);
+    if (first === -1 || last < first) return null;
+    const held = code.slice(first, last + 1);
+    const whole = held[0]!.start === start && held.at(-1)!.end === end;
+    if (held.length === 1 && held[0]!.kind === 'number') return whole ? 'number' : null;
+    if (!whole) return held.length === 1 && held[0]!.kind === 'name' ? 'part' : null;
+    if (
+      !held.every((s, k) => (k % 2 ? s.value === '.' : s.kind === 'name')) ||
+      held.length % 2 === 0
+    )
+      return null;
+    const before = code[first - 1];
+    if (language === 'node') {
+      if (before?.value === '.' && before.end === start) return 'member';
+      const field = before?.value === '{' || before?.value === ',';
+      if (held.length === 1 && field && code[last + 1]?.value === ':') return 'key';
+    }
+    return 'name';
+  });
+}
+
+/** Text that means the same in every kind of string and in a regular expression. */
+const PLAIN = /^[\p{L}\p{N}_ :,@#%=<>&;~!-]*$/u;
 
 export interface InlineCode {
   language: Language;

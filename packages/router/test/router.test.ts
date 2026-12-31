@@ -306,3 +306,21 @@ describe('script cards', () => {
     }
   });
 });
+
+it('does not take a dotted key for a folder', () => {
+  const folder = 'src/locales';
+  const card = {
+    name: 'add-key',
+    description: 'Add the key promo to the files in src/locales',
+    params: [{ name: 'cd', type: 'string', required: true }],
+    examples: [
+      { prompt: `add the key cart.promo to the files in ${folder}`, params: { cd: folder } },
+    ],
+  } as unknown as ScriptCard;
+  expect(extractParams('add the key cart.shipping to every file', card).missing).toEqual(['cd']);
+  expect(extractParams('add the key cart.shipping to the files in app/texts', card).params).toEqual(
+    {
+      cd: 'app/texts',
+    },
+  );
+});

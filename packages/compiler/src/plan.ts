@@ -1,4 +1,5 @@
 import type { EffectClass } from '@reflex/core/effects';
+import type { CodePlace } from '@reflex/core/inline-code';
 import type { Action } from '@reflex/core/ir';
 
 /** What kept a recorded task from becoming a script. */
@@ -41,9 +42,10 @@ export function describeStep(a: Action): string {
 /**
  * A template piece. `raw` refs go in as plain text (a quoted heredoc body); with `quote: "'"`
  * they sit inside a PowerShell single-quoted string and their quotes are doubled. `code` refs
- * sit in the code of `node -e` or `python3 -c`, where a quote in the value must not end a string.
+ * sit in the code of `node -e` or `python3 -c`; the place says how the value is written there, so
+ * that it stays a value.
  */
-export type Part = { lit: string } | { ref: string; raw?: true; quote?: "'"; code?: true };
+export type Part = { lit: string } | { ref: string; raw?: true; quote?: "'"; code?: CodePlace };
 export type Template = Part[];
 
 /** How a derived value is pulled out of an earlier step's output. */

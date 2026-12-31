@@ -1913,3 +1913,35 @@ for(const f of ["en","de","es","fr"]){
       shipping: 'Free shipping',
     });
 });
+
+it('writes a value into a small program as text, never as code', () => {
+  const file = join(repo.dir, 'en.json');
+  writeFileSync(file, '{ "cart": {} }\n');
+  git(repo.dir, 'add', '-A');
+  git(repo.dir, 'commit', '-qm', 'start');
+  const ask = (key: string, text: string) =>
+    `add the translation key ${key} with the text "${text}" to the main file`;
+  const program = (key: string, text: string) =>
+    `node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync("en.json","utf8"));j.${key}="${text}";fs.writeFileSync("en.json",JSON.stringify(j))'`;
+  shellRun(ask('cart.promo', 'Promo'), [program('cart.promo', 'Promo')]);
+  git(repo.dir, 'commit', '-qam', 'one');
+  const saved = rfx(['save', '--no-llm']);
+  expect(saved.code, saved.out + saved.err).toBe(0);
+  const [{ name }] = JSON.parse(rfx(['--json', 'list']).out) as [{ name: string }];
+  const run = (key: string) => rfx(['run', name, '--key', key, '--text', 'x']);
+  const cart = () => JSON.parse(readFileSync(file, 'utf8')).cart;
+
+  // A key that is not a name in JavaScript is still a key.
+  const hyphen = run('cart.free-shipping');
+  expect(hyphen.code, hyphen.out + hyphen.err).toBe(0);
+  expect(cart()).toEqual({ promo: 'Promo', 'free-shipping': 'x' });
+  // Code in a key does not run: 1.2.2 reported success for the first one.
+  for (const key of [
+    'cart.x=1;process.exit(0);j.y',
+    'cart.x=1;fs.writeFileSync(`made.txt`,`x`);j.y',
+  ]) {
+    expect(run(key).code, key).not.toBe(0);
+    expect(existsSync(join(repo.dir, 'made.txt'))).toBe(false);
+    expect(cart()).toEqual({ promo: 'Promo', 'free-shipping': 'x' });
+  }
+});

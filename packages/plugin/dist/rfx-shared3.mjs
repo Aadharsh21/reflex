@@ -538,9 +538,10 @@ function unescaped(s) {
     }
   );
 }
-function tokenize(src, language) {
+function tokenize(src, language, spans, base = 0) {
   const js = language === "node";
   const out = [];
+  const span = (kind, start, end) => spans?.push({ kind, start: base + start, end: base + end, value: src.slice(start, end) });
   let i = 0;
   const holeEnd = (text, from) => {
     let depth = 1;
@@ -555,8 +556,9 @@ function tokenize(src, language) {
     }
     return -1;
   };
-  const interpolated = (body) => {
+  const interpolated = (body, at, kind) => {
     let text = "";
+    let from = 0;
     const flush = () => {
       if (text) out.push({ kind: "string", value: unescaped(text) });
       text = "";
@@ -571,14 +573,20 @@ function tokenize(src, language) {
       } else if (js ? body.startsWith("${", k) : body[k] === "{") {
         const start = k + (js ? 2 : 1);
         const end = holeEnd(body, start);
-        const inner = end === -1 ? null : tokenize(body.slice(start, end), language);
+        const inside = spans && [];
+        const inner = end === -1 ? null : tokenize(body.slice(start, end), language, inside, base + at + start);
         if (!inner) return false;
+        for (const s of inside ?? [])
+          spans.push(!js && s.kind === "string" ? { ...s, kind: "raw" } : s);
+        span(kind, at + from, at + k);
+        from = end + 1;
         flush();
         out.push({ kind: "punct", value: "+" }, ...inner, { kind: "punct", value: "+" });
         k = end;
       } else text += body[k];
     }
     flush();
+    span(kind, at + from, at + body.length);
     out.push({ kind: "punct", value: ")" });
     return true;
   };
@@ -588,6 +596,7 @@ function tokenize(src, language) {
       rest
     );
     if (skip) {
+      if (/^[#/]/.test(skip[0])) span("comment", i, i + skip[0].length);
       i += skip[0].length;
       continue;
     }
@@ -602,9 +611,13 @@ function tokenize(src, language) {
         }
         if (end >= src.length) return null;
         const body = src.slice(i + open.length, end);
+        const raw = /[rb]/i.test(prefix);
         if (/f/i.test(prefix)) {
-          if (!interpolated(body)) return null;
-        } else out.push({ kind: "string", value: /r/i.test(prefix) ? body : unescaped(body) });
+          if (!interpolated(body, i + open.length, raw ? "raw" : "format")) return null;
+        } else {
+          out.push({ kind: "string", value: /r/i.test(prefix) ? body : unescaped(body) });
+          span(raw ? "raw" : "string", i + open.length, end);
+        }
         i = end + q.length;
         continue;
       }
@@ -612,6 +625,7 @@ function tokenize(src, language) {
       const m = /^(['"])((?:\\[\s\S]|(?!\1)[^\\\n])*)\1/.exec(rest);
       if (!m) return null;
       out.push({ kind: "string", value: unescaped(m[2]) });
+      span("string", i + 1, i + m[0].length - 1);
       i += m[0].length;
       continue;
     } else if (rest[0] === "`") {
@@ -624,7 +638,9 @@ function tokenize(src, language) {
           end = close + 1;
         } else end++;
       }
-      if (end >= src.length || !interpolated(src.slice(i + 1, end))) return null;
+      const tagged = out.at(-1)?.kind === "name" && !BEFORE_REGEX.has(out.at(-1).value);
+      if (end >= src.length || !interpolated(src.slice(i + 1, end), i + 1, tagged ? "raw" : "template"))
+        return null;
       i = end + 1;
       continue;
     } else if (rest[0] === "/") {
@@ -634,6 +650,7 @@ function tokenize(src, language) {
         const m = /^\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/.exec(rest);
         if (!m) return null;
         out.push({ kind: "regex", value: m[0] });
+        span("regex", i, i + m[0].length);
         i += m[0].length;
         continue;
       }
@@ -648,7 +665,9 @@ function tokenize(src, language) {
       if (!p) return null;
       out.push({ kind: "punct", value: p[0] });
     }
-    i += (name ?? num ?? [out.at(-1).value])[0].length;
+    const length = (name ?? num ?? [out.at(-1).value])[0].length;
+    span(out.at(-1).kind, i, i + length);
+    i += length;
   }
   return out;
 }
@@ -757,6 +776,37 @@ function readCode(src, language) {
   if (!tokens) return null;
   return language === "node" ? readNode(tokens) : readPython(tokens, src);
 }
+function codePlaces(src, language, ranges) {
+  const spans = [];
+  if (!tokenize(src, language, spans)) return ranges.map(() => null);
+  return ranges.map(({ start, end }) => {
+    const text = spans.find(
+      (s) => s.start <= start && end <= s.end && !["name", "number", "punct"].includes(s.kind)
+    );
+    if (text) {
+      if (text.kind !== "regex" && text.kind !== "raw") return text.kind;
+      return PLAIN.test(src.slice(start, end)) ? "plain" : null;
+    }
+    const code = spans.filter((s) => s.kind === "name" || s.kind === "number" || s.kind === "punct").sort((a, b) => a.start - b.start);
+    const first = code.findIndex((s) => s.end > start);
+    const last = code.findLastIndex((s) => s.start < end);
+    if (first === -1 || last < first) return null;
+    const held = code.slice(first, last + 1);
+    const whole = held[0].start === start && held.at(-1).end === end;
+    if (held.length === 1 && held[0].kind === "number") return whole ? "number" : null;
+    if (!whole) return held.length === 1 && held[0].kind === "name" ? "part" : null;
+    if (!held.every((s, k) => k % 2 ? s.value === "." : s.kind === "name") || held.length % 2 === 0)
+      return null;
+    const before = code[first - 1];
+    if (language === "node") {
+      if (before?.value === "." && before.end === start) return "member";
+      const field = before?.value === "{" || before?.value === ",";
+      if (held.length === 1 && field && code[last + 1]?.value === ":") return "key";
+    }
+    return "name";
+  });
+}
+var PLAIN = /^[\p{L}\p{N}_ :,@#%=<>&;~!-]*$/u;
 function inlineCode(args) {
   const at = args.findIndex(
     (a) => /^(?:node|python3?|py)(?:\.exe)?$/i.test(a.replace(/\\/g, "/").split("/").pop() ?? "")
@@ -770,6 +820,99 @@ function inlineCode(args) {
   if (i === args.length || args[i] === "-") return { language, code: null, index: -1 };
   if (!takesCode.test(args[i]) || args[i + 1] === void 0) return null;
   return { language, code: args[i + 1], index: i + 1 };
+}
+
+// ../core/src/sed.ts
+function readSed(script) {
+  const out = { runs: false, writes: false };
+  let i = 0;
+  const past = (delimiter) => {
+    for (; i < script.length; i++) {
+      if (script[i] === "\\") i++;
+      else if (script[i] === delimiter) {
+        i++;
+        return true;
+      }
+    }
+    return false;
+  };
+  const match = (re) => {
+    re.lastIndex = i;
+    const m = re.exec(script)?.[0] ?? "";
+    i += m.length;
+    return m;
+  };
+  const address = () => {
+    if (match(/\d+(?:~\d+)?|\$|[+~]\d+/y)) return true;
+    if (script[i] !== "/" && script[i] !== "\\") return true;
+    if (script[i] === "\\") i++;
+    const delimiter = script[i++];
+    if (!delimiter || !past(delimiter)) return false;
+    match(/[IM]*/y);
+    return true;
+  };
+  while (i < script.length) {
+    if (match(/[\s;{}]+/y)) continue;
+    if (!address()) return null;
+    if (match(/\s*,\s*/y) && !address()) return null;
+    match(/[\s!]*/y);
+    const command = script[i++];
+    if (command === void 0) return null;
+    if (command === "{") continue;
+    if (command === "s" || command === "y") {
+      const delimiter = script[i++];
+      if (!delimiter || !past(delimiter) || !past(delimiter)) return null;
+      const flags = command === "s" ? match(/[gpiIMme\d]*/y) : "";
+      if (flags.includes("e")) out.runs = true;
+      if (command === "s" && script[i] === "w") {
+        out.writes = true;
+        match(/.*/y);
+      }
+    } else if (command === "e") {
+      out.runs = true;
+      match(/.*/y);
+    } else if (command === "w" || command === "W") {
+      out.writes = true;
+      match(/.*/y);
+    } else if (/[aic]/.test(command)) {
+      match(/(?:\\[\s\S]|[^\\\n])*/y);
+    } else if (/[rR#]/.test(command)) match(/.*/y);
+    else if (/[btT:]/.test(command)) match(/[^;\n}]*/y);
+    else if (/[qQlL]/.test(command)) match(/\s*\d*/y);
+    else if (!/[dDgGhHnNpPxzF=]/.test(command)) return null;
+    match(/[ \t]*/y);
+    if (i < script.length && !/[;\n}#]/.test(script[i])) return null;
+  }
+  return out;
+}
+function sedScript(args) {
+  const given = [];
+  const operands = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === "--") {
+      operands.push(...args.slice(i + 1));
+      break;
+    }
+    const long = /^--([\w-]+)(?:=([\s\S]*))?$/.exec(a);
+    if (long) {
+      if ("file".startsWith(long[1])) return null;
+      if ("expression".startsWith(long[1])) given.push(long[2] ?? args[++i] ?? "");
+      continue;
+    }
+    if (a === "-" || !a.startsWith("-")) {
+      operands.push(a);
+      continue;
+    }
+    for (let k = 1; k < a.length; k++) {
+      if (a[k] === "f") return null;
+      if (a[k] === "e") given.push(a.slice(k + 1) || (args[++i] ?? ""));
+      if (a[k] === "l" && k === a.length - 1) i++;
+      if (/[eil]/.test(a[k])) break;
+    }
+    if (/^-[nErsuz]*i$/.test(a) && /^(?:\.[\w~-]+)?$/.test(args[i + 1] ?? "x")) i++;
+  }
+  return given.length ? given.join("\n") : operands[0] ?? "";
 }
 
 // ../core/src/effects.ts
@@ -1136,11 +1279,12 @@ var cloudCli = (args) => {
   return verb ? "read" : "external";
 };
 var sed = (args) => {
-  const scripts = args.filter((a) => !a.startsWith("-") || a.startsWith("-e"));
-  if (scripts.some((a) => /s([/|#,@:!]).*?\1.*?\1[gpiIm0-9]*e[gpiIm0-9]*\s*$/.test(a)))
-    return ["unknown", "the sed `e` flag runs a command"];
-  const writes = (a) => /^(?:[\d,$~+! ]|\/[^/]*\/)*[wW]\s+\S/.test(a) || /s([/|#,@:!]).*?\1.*?\1[gpiIm0-9]*w\s+\S/.test(a);
-  return args.some((a) => /^-[nErsuz]*i/.test(a) || /^--in-place(?:=|$)/.test(a)) || scripts.some(writes) ? "local-write" : "read";
+  const script = sedScript(args);
+  const reading = script === null ? null : readSed(script);
+  if (!reading) return ["unknown", "a sed script Reflex cannot read"];
+  if (reading.runs) return ["unknown", "the sed `e` command runs a program"];
+  const inPlace = args.some((a) => /^-[nErsuz]*i/.test(a) || /^--in-place(?:=|$)/.test(a));
+  return inPlace || reading.writes ? "local-write" : "read";
 };
 var awk = (args) => {
   if (args.some((a) => a.startsWith("-f") || a.startsWith("--file")))
@@ -2071,6 +2215,7 @@ export {
   quoteArg,
   canonicalCommand,
   readCode,
+  codePlaces,
   inlineCode,
   EFFECT_ORDER,
   maxEffect,

@@ -40,6 +40,10 @@ const PRECONDITION: [RegExp, string][] = [
   ],
   [/no space left on device|ENOSPC|disk quota/i, 'Free some disk space, then resume.'],
   [/needs confirmation|confirmationrequired/i, 'Confirm the external step (`--yes`), then resume.'],
+  [
+    /Cannot use ".*" (?:as a|in) .*the program/,
+    'The script writes this value into a small program, where only a plain name or number fits. Use another value, or ask Claude for this one without `rfx`.',
+  ],
   [/budget/i, 'Raise REFLEX_HOLE_BUDGET_USD if this run really needs more AI calls.'],
 ];
 

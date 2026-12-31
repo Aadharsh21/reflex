@@ -2,6 +2,9 @@
 
 ## 1.2.3 (2026-12-31)
 
+- **Security:** in tasks saved with a small program (`node -e`, `python3 -c`), a value you give is always treated as text. In 1.2.1 and 1.2.2, a crafted value could run as code in some of these scripts and change local files. If you saved such a task with one of those versions, save it again.
+- Keys such as `cart.free-shipping` work in scripts that write `json.cart.promo = ...`.
+- A `sed` script that runs another program (its `e` command) now always asks first.
 - Tasks where Claude changes folder in one step and relies on it in a later one can be saved. Before, Reflex ran the later step in the main folder and refused to save.
 - When a recorded step cannot be repeated, the advice no longer says that files were not committed when they were. A step that used a folder outside the repo is named as the cause.
 

@@ -47,9 +47,14 @@ function coerce(p: ParamCard, v: string): unknown {
 function fits(p: ParamCard, v: string, example?: unknown): boolean {
   if (p.type === 'number') return NUMBER.test(v);
   if (p.type === 'enum') return (p.values ?? []).includes(v.toLowerCase());
-  if (typeof example === 'string' && shapeOf(example) !== 'word')
-    return shapeOf(v) === shapeOf(example);
+  if (typeof example === 'string' && shapeOf(example) !== 'word') return sameShape(v, example);
   return true;
+}
+
+/** `cart.shipping` can be a file or a key, but not a folder: `src/locales` has no dot at its end. */
+function sameShape(v: string, example: string): boolean {
+  const folder = (s: string) => !/[^/\\]\.[^/\\]*$/.test(s);
+  return shapeOf(v) === shapeOf(example) && !(folder(example) && !folder(v));
 }
 
 /** Quoted spans ("Release notes for June") count as one token. */
@@ -268,7 +273,12 @@ export function extractParams(text: string, card: ScriptCard): Extraction {
     const shape =
       typeof example === 'string' ? shapeOf(example) : p.type === 'number' ? 'number' : 'word';
     if (shape !== 'word') {
-      const hits = tokens.filter((t, i) => !used.has(i) && !wording.has(t) && shapeOf(t) === shape);
+      const hits = tokens.filter(
+        (t, i) =>
+          !used.has(i) &&
+          !wording.has(t) &&
+          (typeof example === 'string' ? sameShape(t, example) : shapeOf(t) === shape),
+      );
       if (new Set(hits).size === 1) {
         out.params[p.name] = coerce(p, hits[0]!);
         out.sources[p.name] = 'shape';

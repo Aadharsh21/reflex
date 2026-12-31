@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { allCommands, argv, listEnds, parseBash, quoteArg, tryParseBash } from '@reflex/core/bash';
 import { EFFECT_ORDER, type EffectClass } from '@reflex/core/effects';
-import { inlineCode } from '@reflex/core/inline-code';
+import { codePlaces, inlineCode, type Language } from '@reflex/core/inline-code';
 import type { Action, EditHunk, Episode } from '@reflex/core/ir';
 import { textOf } from '@reflex/core/journal';
 import {
@@ -1192,6 +1192,66 @@ function quotePsDouble(value: string): string {
   return `"${value.replace(/[`"$]/g, '`$&')}"`;
 }
 
+/**
+ * `substitute` for the code of a small program: each reference knows its place in the code. A
+ * value that stands where no other value could be written safely stays as it was recorded.
+ * `quoted`: the text stands between double quotes in Bash, where a backslash hides `"`, `\`,
+ * `$` and a backquote.
+ */
+function programParts(
+  text: string,
+  bindings: Binding[],
+  language: Language,
+  quoted = false,
+): Template {
+  const parts = substitute(text, bindings);
+  if (!parts.some((p) => 'ref' in p)) return parts;
+  // Where each character of the text is in the code.
+  const at: number[] = [];
+  let code = '';
+  for (let i = 0; i < text.length; i++) {
+    at.push(code.length);
+    if (quoted && text[i] === '\\' && /["\\$`\n]/.test(text[i + 1] ?? '')) {
+      at.push(code.length);
+      if (text[++i] === '\n') continue;
+    }
+    code += text[i];
+  }
+  at.push(code.length);
+  const recorded = (p: Part) => ('ref' in p ? bindings.find((b) => b.id === p.ref)!.value : p.lit);
+  let pos = 0;
+  const ranges = parts.map((p) => {
+    const start = pos;
+    pos += recorded(p).length;
+    return { start: at[start]!, end: at[pos]! };
+  });
+  const places = codePlaces(code, language, ranges);
+  const out: Part[] = [];
+  parts.forEach((p, i) => {
+    const place = 'ref' in p ? places[i] : null;
+    const last = out.at(-1);
+    if (!('ref' in p) || !place) {
+      if (last && 'lit' in last) last.lit += recorded(p);
+      else out.push({ lit: recorded(p) });
+      return;
+    }
+    // The dot in front goes with the value: `.promo` or `["free-shipping"]`.
+    if (place === 'member' && last && 'lit' in last) {
+      last.lit = last.lit.slice(0, -1);
+      if (last.lit === '') out.pop();
+    }
+    out.push({ ref: p.ref, code: place });
+  });
+  return out;
+}
+
+/** What a reference is replaced with in the recorded command. */
+function recordedText(p: Part, bindings: Binding[]): string {
+  if ('lit' in p) return p.lit;
+  const value = bindings.find((b) => b.id === p.ref)?.value ?? '';
+  return p.code === 'member' ? `.${value}` : value;
+}
+
 /** PowerShell source for a recorded command with binding references spliced into its words. */
 function powerShellTemplate(command: string, bindings: Binding[]): Template {
   const list = parsePowerShell(command);
@@ -1202,11 +1262,21 @@ function powerShellTemplate(command: string, bindings: Binding[]): Template {
       ...c.redirects.flatMap((r) => (r.target ? [r.target] : [])),
     ]),
   );
+  const programs = new Map<PsWord, Language>();
+  for (const c of list.items.flatMap((i) => i.commands)) {
+    const code = inlineCode(c.words.map((w) => w.value));
+    const word = code && c.words[code.index];
+    if (word) programs.set(word, code.language);
+  }
+  const split = (w: PsWord): Template => {
+    const language = programs.get(w);
+    return language ? programParts(w.value, bindings, language) : substitute(w.value, bindings);
+  };
   const out: Part[] = [];
   let pos = 0;
   for (const w of words.sort((x, y) => x.start - y.start)) {
     if (w.expands) continue;
-    const parts = substitute(w.value, bindings);
+    const parts = split(w);
     if (!parts.some((p) => 'ref' in p)) continue;
     if (w.start > pos) out.push({ lit: command.slice(pos, w.start) });
     // Literal pieces next to a value are quoted. They take double quotes: values are
@@ -1223,15 +1293,14 @@ function powerShellTemplate(command: string, bindings: Binding[]): Template {
     pos = w.end;
   }
   if (pos < command.length) out.push({ lit: command.slice(pos) });
-  const filled = out
-    .map((p) => ('ref' in p ? quotePs(bindings.find((b) => b.id === p.ref)?.value ?? '') : p.lit))
-    .join('');
+  const filled = out.map((p) => ('ref' in p ? quotePs(recordedText(p, bindings)) : p.lit)).join('');
   if (canonicalPowerShell(filled) === canonicalPowerShell(command)) return out;
   const heads = new Set(list.items.flatMap((i) => i.commands.map((c) => c.words[0])));
   return singleQuoted(
     command,
     words.filter((w) => !w.expands && !heads.has(w)),
     bindings,
+    split,
   );
 }
 
@@ -1239,25 +1308,26 @@ function powerShellTemplate(command: string, bindings: Binding[]): Template {
  * The same command with each word that holds a value as one single-quoted string, for words that
  * start with the value: `Add-Content _redirects '/api /v2/api 301'`.
  */
-function singleQuoted(command: string, words: PsWord[], bindings: Binding[]): Template {
+function singleQuoted(
+  command: string,
+  words: PsWord[],
+  bindings: Binding[],
+  split: (w: PsWord) => Template,
+): Template {
   const out: Part[] = [];
   let pos = 0;
   for (const w of words) {
-    const parts = substitute(w.value, bindings);
+    const parts = split(w);
     if (!parts.some((p) => 'ref' in p)) continue;
     out.push({ lit: `${command.slice(pos, w.start)}'` });
     for (const p of parts)
-      out.push(
-        'ref' in p ? { ref: p.ref, raw: true, quote: "'" } : { lit: p.lit.replace(/'/g, "''") },
-      );
+      out.push('ref' in p ? { ...p, raw: true, quote: "'" } : { lit: p.lit.replace(/'/g, "''") });
     out.push({ lit: "'" });
     pos = w.end;
   }
   out.push({ lit: command.slice(pos) });
   const filled = out
-    .map((p) =>
-      'ref' in p ? (bindings.find((b) => b.id === p.ref)?.value ?? '').replace(/'/g, "''") : p.lit,
-    )
+    .map((p) => ('ref' in p ? recordedText(p, bindings).replace(/'/g, "''") : p.lit))
     .join('');
   return canonicalPowerShell(filled) === canonicalPowerShell(command) ? out : lit(command);
 }
@@ -1339,28 +1409,27 @@ function heredocTemplate(command: string, bindings: Binding[]): Template {
     bodies.push({ start, end: start + hit.index });
     op.lastIndex = start + hit.index;
   }
-  const programs = allCommands(tryParseBash(command) ?? { items: [] }).flatMap((c) =>
-    inlineCode(argv(c))?.code === null ? c.redirects.map((r) => r.heredoc?.body) : [],
-  );
+  const programs = new Map<string, Language>();
+  for (const c of allCommands(tryParseBash(command) ?? { items: [] })) {
+    const code = inlineCode(argv(c));
+    if (code?.code !== null) continue;
+    for (const r of c.redirects) if (r.heredoc) programs.set(r.heredoc.body, code.language);
+  }
   const out: Part[] = [];
   let pos = 0;
   for (const b of bodies) {
-    const parts = substitute(
-      command.slice(b.start, b.end),
-      bindings.filter((x) => !x.value.includes('\n')),
-    );
+    const body = command.slice(b.start, b.end);
+    const single = bindings.filter((x) => !x.value.includes('\n'));
+    const language = programs.get(body);
+    const parts = language ? programParts(body, single, language) : substitute(body, single);
     if (!parts.some((p) => 'ref' in p)) continue;
-    const code = programs.includes(command.slice(b.start, b.end)) || undefined;
     if (b.start > pos) out.push({ lit: command.slice(pos, b.start) });
-    for (const p of parts)
-      out.push('ref' in p ? { ref: p.ref, raw: true, ...(code ? { code } : {}) } : p);
+    for (const p of parts) out.push('ref' in p ? { ...p, raw: true } : p);
     pos = b.end;
   }
   if (out.length === 0) return lit(command);
   if (pos < command.length) out.push({ lit: command.slice(pos) });
-  const filled = out
-    .map((p) => ('ref' in p ? (bindings.find((b) => b.id === p.ref)?.value ?? '') : p.lit))
-    .join('');
+  const filled = out.map((p) => recordedText(p, bindings)).join('');
   return filled === command ? out : lit(command);
 }
 
@@ -1415,12 +1484,11 @@ export function shellTemplate(
         : [],
     ),
   );
-  const codes = new Set(
-    allCommands(list).flatMap((c) => {
-      const code = inlineCode(argv(c));
-      return code ? [c.words[code.index]] : [];
-    }),
-  );
+  const programs = new Map<unknown, Language>();
+  for (const c of allCommands(list)) {
+    const code = inlineCode(argv(c));
+    if (code && c.words[code.index]) programs.set(c.words[code.index], code.language);
+  }
   for (const w of words) {
     // `"locales/$l.json ..."`: the shell fills in `$l`, so the text around a value keeps its
     // double quotes and the value goes between them.
@@ -1429,14 +1497,17 @@ export function shellTemplate(
       continue;
     const start = command.indexOf(w.text, pos);
     if (start === -1) continue;
-    const parts = substitute(filledIn ? w.text.slice(1, -1) : w.value, bindings);
+    const text = filledIn ? w.text.slice(1, -1) : w.value;
+    const language = programs.get(w);
+    const parts = language
+      ? programParts(text, bindings, language, filledIn)
+      : substitute(text, bindings);
     if (!parts.some((p) => 'ref' in p)) continue;
     if (start > pos) out.push({ lit: command.slice(pos, start) });
-    const code = codes.has(w) || undefined;
     for (const p of parts)
       out.push(
         'ref' in p
-          ? { ...p, ...(code ? { code } : {}) }
+          ? p
           : { lit: filledIn ? `"${p.lit}"` : quoteArg(p.lit) === p.lit ? p.lit : quoteArg(p.lit) },
       );
     pos = start + w.text.length;
@@ -1444,7 +1515,7 @@ export function shellTemplate(
   if (pos < command.length) out.push({ lit: command.slice(pos) });
   // Sanity: the template must still parse once references are filled with their values.
   const filled = out
-    .map((p) => ('ref' in p ? quoteArg(bindings.find((b) => b.id === p.ref)?.value ?? '') : p.lit))
+    .map((p) => ('ref' in p ? quoteArg(recordedText(p, bindings)) : p.lit))
     .join('');
   try {
     parseBash(filled);

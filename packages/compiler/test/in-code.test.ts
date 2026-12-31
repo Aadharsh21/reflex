@@ -118,7 +118,8 @@ describe('a value written into a sed or awk command stays a value', () => {
       expect(JSON.parse(written)).toEqual({ k: v });
       const found = sed(`s/"${helper('sedPattern')(inJson(v), '/')}"/"found"/`, written);
       expect(JSON.parse(found)).toEqual({ k: 'found' });
-      const added = sed(`1a ${helper('sedText')(`{"k": "${inJson(v)}"}`)}`, '');
+      // macOS only knows `a` with a backslash and a new line.
+      const added = sed(`1a\\\n${helper('sedText')(`{"k": "${inJson(v)}"}`)}`, '');
       expect(JSON.parse(added)).toEqual({ k: v });
     }
   });

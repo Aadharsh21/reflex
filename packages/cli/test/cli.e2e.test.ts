@@ -1945,3 +1945,29 @@ it('writes a value into a small program as text, never as code', () => {
     expect(cart()).toEqual({ promo: 'Promo', 'free-shipping': 'x' });
   }
 });
+
+it('keeps backslashes in a value, so that they cannot undo its escapes', () => {
+  const file = join(repo.dir, 'en.json');
+  writeFileSync(file, '{}\n');
+  git(repo.dir, 'add', '-A');
+  git(repo.dir, 'commit', '-qm', 'start');
+  const ask = (key: string, text: string) =>
+    `add the translation key ${key} with the text "${text}" to the main file`;
+  const program = (key: string, text: string) =>
+    `for l in en; do node -e "const fs=require('fs');const j=JSON.parse(fs.readFileSync('$l.json','utf8'));j['${key}']='${text}';fs.writeFileSync('$l.json',JSON.stringify(j))"; done`;
+  shellRun(ask('cart.promo', 'Promo'), [program('cart.promo', 'Promo')]);
+  git(repo.dir, 'commit', '-qam', 'one');
+  const saved = rfx(['save', '--no-llm']);
+  expect(saved.code, saved.out + saved.err).toBe(0);
+  const [{ name }] = JSON.parse(rfx(['--json', 'list']).out) as [{ name: string }];
+  // On Windows, Git Bash halved the backslashes: the second text ran as code in 1.2.4.
+  for (const text of ['C:\\new\\', "x\\';fs.writeFileSync(`made.txt`,`x`);//", 'a\\\\b']) {
+    const r = rfx(['run', name, '--key', 'cart.x', '--text', text]);
+    expect(r.code, r.out + r.err).toBe(0);
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
+      'cart.promo': 'Promo',
+      'cart.x': text,
+    });
+    expect(existsSync(join(repo.dir, 'made.txt'))).toBe(false);
+  }
+});

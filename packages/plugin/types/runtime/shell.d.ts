@@ -24,6 +24,19 @@ export interface ExecOptions {
     timeoutMs?: number;
     input?: string;
 }
+/**
+ * How to start Bash so that it reads the command exactly as it is written here. Windows hands a
+ * program one line of text, which each program splits itself: Node writes `\\` for programs that
+ * keep it, but Git Bash reads it as one `\`. That changed values, and undid the escapes that keep
+ * them from running as code. So for Git Bash, every backslash and double quote gets a backslash.
+ */
+export declare function bashArgs(bash: string, command: string, platform?: NodeJS.Platform): {
+    args: string[];
+    options: {
+        argv0?: string;
+        windowsVerbatimArguments?: true;
+    };
+};
 /** Run a Bash command and collect its output. Never rejects for a non-zero exit code. */
 export declare function execBash(command: string, opts: ExecOptions): Promise<ShResult>;
 /** Synchronous variant for tiny probes (doctor, git helpers in tests). */

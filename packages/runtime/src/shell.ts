@@ -101,6 +101,24 @@ export interface ExecOptions {
   input?: string;
 }
 
+/**
+ * How to start Bash so that it reads the command exactly as it is written here. Windows hands a
+ * program one line of text, which each program splits itself: Node writes `\\` for programs that
+ * keep it, but Git Bash reads it as one `\`. That changed values, and undid the escapes that keep
+ * them from running as code. So for Git Bash, every backslash and double quote gets a backslash.
+ */
+export function bashArgs(
+  bash: string,
+  command: string,
+  platform = process.platform,
+): { args: string[]; options: { argv0?: string; windowsVerbatimArguments?: true } } {
+  if (platform !== 'win32') return { args: ['-c', command], options: {} };
+  return {
+    args: ['-c', `"${command.replace(/[\\"]/g, '\\$&')}"`],
+    options: { argv0: `"${bash}"`, windowsVerbatimArguments: true },
+  };
+}
+
 /** Run a Bash command and collect its output. Never rejects for a non-zero exit code. */
 export function execBash(command: string, opts: ExecOptions): Promise<ShResult> {
   const bash = findBash();
@@ -114,7 +132,9 @@ export function execBash(command: string, opts: ExecOptions): Promise<ShResult> 
     );
   }
   return new Promise((resolve, reject) => {
-    const child = spawn(bash, ['-c', command], {
+    const { args, options } = bashArgs(bash, command);
+    const child = spawn(bash, args, {
+      ...options,
       cwd: opts.cwd,
       env: { ...process.env, ...opts.env },
       windowsHide: true,
@@ -148,7 +168,8 @@ export function execBash(command: string, opts: ExecOptions): Promise<ShResult> 
 export function execBashSync(command: string, cwd: string): ShResult {
   const bash = findBash();
   if (!bash) throw new Error('bash not found');
-  const r = spawnSync(bash, ['-c', command], { cwd, encoding: 'utf8', windowsHide: true });
+  const { args, options } = bashArgs(bash, command);
+  const r = spawnSync(bash, args, { ...options, cwd, encoding: 'utf8', windowsHide: true });
   return { command, stdout: r.stdout ?? '', stderr: r.stderr ?? '', exitCode: r.status ?? 1 };
 }
 

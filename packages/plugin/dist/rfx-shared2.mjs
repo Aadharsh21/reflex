@@ -524,6 +524,13 @@ function buildCommand(strings, values) {
   });
   return cmd;
 }
+function bashArgs(bash, command, platform = process.platform) {
+  if (platform !== "win32") return { args: ["-c", command], options: {} };
+  return {
+    args: ["-c", `"${command.replace(/[\\"]/g, "\\$&")}"`],
+    options: { argv0: `"${bash}"`, windowsVerbatimArguments: true }
+  };
+}
 function execBash(command, opts) {
   const bash = findBash();
   if (!bash) {
@@ -534,7 +541,9 @@ function execBash(command, opts) {
     );
   }
   return new Promise((resolve2, reject) => {
-    const child = spawn(bash, ["-c", command], {
+    const { args, options } = bashArgs(bash, command);
+    const child = spawn(bash, args, {
+      ...options,
       cwd: opts.cwd,
       env: { ...process.env, ...opts.env },
       windowsHide: true,

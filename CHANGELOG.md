@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.5 (2027-01-01)
+
+- **Security (Windows):** a value with a backslash and a quote could still run as code in some saved tasks with a small program, because Git Bash drops every second backslash of a command. Commands now reach Git Bash unchanged. Tasks do not have to be saved again for this.
+- On Windows, a text with backslashes (`C:\new`) is written as you typed it, also when it ends in one.
+
 ## 1.2.4 (2026-12-31)
 
 - In tasks that change a JSON file with `sed`, a text with double quotes or a backslash (`Don't "wait"`) is escaped for JSON. Before, it left an invalid file and Reflex still showed ✓. Tasks with `sed` have to be saved again for this.

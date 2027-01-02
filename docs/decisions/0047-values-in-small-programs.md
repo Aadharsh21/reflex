@@ -36,3 +36,4 @@ While testing this, the `sed` rule turned out to miss GNU sed's `e` command (`1e
 - `perl -e`, `ruby -e`, `sh -c` and the like are not covered. They ask before every run, as before. In a `jq` filter a value can change what the filter gives, but `jq` cannot write files or run programs.
 - A value in a `sed` pattern keeps `.`, `^` and `$` as they are, so `cart.promo` also matches `cart-promo`, as in the recorded command.
 - Quotes are only counted inside the `sed` command. When it replaces a mark that stands between quotes in the file itself (`s/PLACEHOLDER/New/`), a text with double quotes still breaks the JSON file.
+- On Windows, Git Bash undid some of these escapes until 1.2.5 (ADR 0048).

@@ -35,4 +35,4 @@ For programs that fail: `set -e` for the whole step, or a check after each progr
 - Both runs of the live test save, alone and together, and add a key to a section they had not seen.
 - A script from an older version may now decline a request it used to run with the recorded value.
 - `addJsonEntry` adds at the end of a section. When Claude put a key in the middle, the edit is saved as before.
-- A value that ends in a backslash loses it on the way through Git Bash to `node -e`. This is not fixed.
+- A value that ends in a backslash loses it on the way through Git Bash to `node -e`. Fixed in 1.2.5 (ADR 0048).
